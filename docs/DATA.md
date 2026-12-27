@@ -87,3 +87,19 @@ What the text parser produces, the panel edits and `Human.build` draws:
   animation: 'idle'              // id in anim/index.json
 }
 ```
+
+## From words to a spec
+`src/parse/index.js` exports one function, with no DOM or three.js in it:
+
+```js
+const {spec, chips, notes} = understand(text, {wear, hair, anim}, {seed, choices});
+```
+- `spec`: a complete character spec as above. Anything not mentioned is chosen from the seed.
+- `chips`: what was understood, in text order:
+  `[{id, text, span: [from, to], kind, label, options: [{label, kind}], chosen}]`. `label` is
+  what to show ("Hair: black"). When a word could mean several things ("black"), `options` lists
+  the readings and `chosen` is the index used; one option otherwise.
+- `notes`: `[{level: 'info'|'warn', text}]`, for example words that were not understood.
+- `choices`: `{[chipId]: optionIndex | 'off'}`, the person's corrections. Chip ids depend only on
+  the word and its position among equal words, so they survive edits elsewhere in the text.
+- `seed`: everything not mentioned is drawn from it; the same input always gives the same spec.
