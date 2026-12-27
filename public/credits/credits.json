@@ -1,0 +1,41 @@
+{
+  "works": [
+    {"name": "GNM Body", "author": "Google", "url": "https://github.com/google/GNM", "license": "gnm-apache-2.0",
+      "use": "The body, face shapes, expressions and skeleton of every person. Changed: combined with MakeHuman's body shapes and packed for the browser."},
+    {"name": "Hueman", "author": "Google", "url": "https://github.com/google/hueman", "license": "hueman-apache-2.0",
+      "use": "The model of human skin colour from melanin and blood. Changed: its published coefficients are evaluated by our own code."},
+    {"name": "Microsoft Rocketbox avatars", "author": "Microsoft", "url": "https://github.com/microsoft/Microsoft-Rocketbox", "license": "rocketbox-mit",
+      "use": "Clothes, outfits and movements. Changed: taken off their original figures and fitted to GNM Body."},
+    {"name": "MakeHuman and MPFB", "author": "the MakeHuman community", "url": "https://github.com/makehumancommunity/mpfb2", "license": "CC0-1.0",
+      "use": "Body shapes for age, weight and muscle, skin textures, clothes and hair."},
+    {"name": "HumanForge assets", "author": "Abdul Rehman and the MakeHuman community", "url": "https://github.com/abdulrehman043/humanforge", "license": "CC0-1.0",
+      "use": "Clothes and hair."},
+    {"name": "VRM Avatar Maker assets", "author": "Flemming Funch and the MakeHuman community", "url": "https://github.com/ffunch/vrm-avatar-maker", "license": "CC0-1.0",
+      "use": "Clothes, hair, brows and beards from the MakeHuman community, collected there."},
+    {"name": "Digital Human textures", "author": "Robo Poets", "url": "https://github.com/RoboPoets/digital_human", "license": "CC0-1.0",
+      "use": "Iris and eyeball textures."},
+    {"name": "Mesh2Motion", "author": "Scott Petrovic, Quaternius and others", "url": "https://github.com/Mesh2Motion/mesh2motion-app", "license": "CC0-1.0",
+      "use": "Movements. Changed: carried over to GNM Body's skeleton."},
+    {"name": "three.js", "author": "the three.js authors", "url": "https://threejs.org", "license": "three-mit",
+      "use": "Draws everything you see, and writes the GLB files."},
+    {"name": "Tuft", "author": "Briton Baker", "url": "https://github.com/britonbaker/tuft-three", "license": "tuft-three-mit",
+      "use": "Grows and simulates hair strand by strand on WebGPU."},
+    {"name": "three-vrm spring bones", "author": "pixiv Inc.", "url": "https://github.com/pixiv/three-vrm", "license": "three-vrm-mit",
+      "use": "Lets long hair and loose parts swing."},
+    {"name": "Anybody", "author": "Tyler Finck, Etcetera Type Company", "url": "https://github.com/Etcetera-Type-Co/Anybody", "license": "anybody-ofl",
+      "use": "The typeface of the headings, which can be thin, wide or strong like the people it describes."},
+    {"name": "Atkinson Hyperlegible Next", "author": "Braille Institute of America", "url": "https://www.brailleinstitute.org/freefont/", "license": "atkinson-hyperlegible-next-ofl",
+      "use": "The typeface of everything else."}
+  ],
+  "licences": [
+    {"id": "gnm-apache-2.0", "name": "Apache License 2.0 (GNM Body)", "file": "gnm-apache-2.0.txt"},
+    {"id": "hueman-apache-2.0", "name": "Apache License 2.0 (Hueman)", "file": "hueman-apache-2.0.txt"},
+    {"id": "rocketbox-mit", "name": "MIT License (Microsoft Rocketbox)", "file": "rocketbox-mit.txt"},
+    {"id": "three-mit", "name": "MIT License (three.js)", "file": "three-mit.txt"},
+    {"id": "tuft-three-mit", "name": "MIT License (Tuft)", "file": "tuft-three-mit.txt"},
+    {"id": "three-vrm-mit", "name": "MIT License (three-vrm)", "file": "three-vrm-mit.txt"},
+    {"id": "anybody-ofl", "name": "SIL Open Font License 1.1 (Anybody)", "file": "anybody-ofl.txt"},
+    {"id": "atkinson-hyperlegible-next-ofl", "name": "SIL Open Font License 1.1 (Atkinson Hyperlegible Next)", "file": "atkinson-hyperlegible-next-ofl.txt"},
+    {"id": "CC0-1.0", "name": "CC0 1.0 (public domain)", "file": "cc0-1.0.txt"}
+  ]
+}

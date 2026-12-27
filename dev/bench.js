@@ -6,7 +6,9 @@ import {Library} from '../src/engine/library.js';
 import {Stage} from '../src/engine/stage.js';
 
 const query = new URLSearchParams(location.search);
-const stage = await new Stage(document.querySelector('#c'), {forceWebGL: query.get('gl') !== 'webgpu'}).init();
+const stage = await new Stage(document.querySelector('#c'), {
+  forceWebGL: query.get('gl') !== 'webgpu', transparent: query.has('transparent')
+}).init();
 const library = new Library();
 const human = new Human(library);
 stage.scene.add(human.group);

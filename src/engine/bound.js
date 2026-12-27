@@ -34,18 +34,23 @@ function weld(P) {
   return out;
 }
 
+/** Normals of the whole garment (also of parts left out of the drawing); uv seams share one. */
+export function finishNormals(geometry, pak) {
+  const P = geometry.attributes.position.array, {index} = pak.arrays;
+  const same = pak.weld ??= weld(pak.arrays.position), tri = new Uint32Array(index.length);
+  for (let i = 0; i < tri.length; i++) tri[i] = same[index[i]];
+  const N = normalsOf(P, tri);
+  for (let i = 0; i < same.length; i++) if (same[i] !== i) N.set(N.subarray(same[i] * 3, same[i] * 3 + 3), i * 3);
+  geometry.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+}
+
 /** Geometry with uv, normals, skin attributes and material groups. */
 export function boundGeometry(pak, model, V) {
   const {arrays: a, meta} = pak;
   const P = fitTo(pak, model, V);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
-  // uv seams share a normal
-  const same = pak.weld ??= weld(a.position), tri = new Uint32Array(a.index.length);
-  for (let i = 0; i < tri.length; i++) tri[i] = same[a.index[i]];
-  const N = normalsOf(P, tri);
-  for (let i = 0; i < same.length; i++) if (same[i] !== i) N.set(N.subarray(same[i] * 3, same[i] * 3 + 3), i * 3);
-  geometry.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  finishNormals(geometry, pak);
   geometry.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2, a.uv instanceof Uint16Array));
   geometry.setAttribute('skinIndex', new THREE.BufferAttribute(a.skinIndex, 4));
   geometry.setAttribute('skinWeight', new THREE.BufferAttribute(a.skinWeight, 4, true));

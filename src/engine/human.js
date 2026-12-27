@@ -1,16 +1,26 @@
 // Turns a character spec (docs/DATA.md) into a posed, dressed three.js group.
 import * as THREE from 'three/webgpu';
 import {mulberry32, normalsOf} from './body.js';
-import {addFaceMorphs, boundGeometry} from './bound.js';
+import {boundGeometry} from './bound.js';
 import {bodyControls, faceWeights} from './figure.js';
-import {garmentMaterials} from './cloth.js';
-import {Hair} from './hair.js';
+import {garmentMaterials, separate} from './cloth.js';
+import {Contact} from './contact.js';
+import {Hair, loadHair} from './hair.js';
 import {Player} from './motion.js';
 import {Rig} from './rig.js';
 import {paintEyes, paintSkin} from './skin.js';
+import {stageOf} from './stage.js';
 
 // Movements that run on top of the chosen expression.
 const LIVE = ['blink', 'talk_a', 'talk_o', 'talk_e'];
+
+/** Frees the materials and textures that one part was painted with. */
+function release(made) {
+  for (const m of Object.values(made.maps ?? made)) {
+    if (m?.isMaterial) for (const v of Object.values(m)) if (v?.isTexture && !v.userData.shared) v.dispose();
+    m?.dispose?.();
+  }
+}
 
 export class Human {
   constructor(library) {
@@ -20,6 +30,7 @@ export class Human {
     this.job = 0;
     this.time = 0;
     this.morphed = [];
+    this.paints = new Map(); // what it was made from -> promise of materials, or of hair with its textures
     this.live = {blink: 0, talk_a: 0, talk_o: 0, talk_e: 0};
     this.nextBlink = 2;
     this.talking = false;
@@ -29,16 +40,40 @@ export class Human {
   async build(spec) {
     const job = ++this.job, {library} = this;
     const model = this.model = await library.body();
-    const [wear, hair, skin, eyes] = await Promise.all([
-      Promise.all((spec.wear ?? []).map(async w => ({...w, pak: await library.pak(`wear/${w.id}.pak`)}))),
-      Promise.all((spec.hair ?? []).map(async h => ({...h, pak: await library.pak(`hair/${h.id}.pak`)}))),
-      paintSkin(library, spec), paintEyes(library, spec)
+    const stage = stageOf(this.group), strandy = spec.strands && stage?.webgpu;
+    const wear = await Promise.all((spec.wear ?? []).map(async w => ({...w, pak: await library.pak(`wear/${w.id}.pak`)})));
+    // Pictures take longest to make, so whatever did not change keeps its own.
+    const paints = new Map(), paint = (make, ...facts) => {
+      const key = JSON.stringify(facts), made = this.paints.get(key) ?? paints.get(key) ?? make();
+      paints.set(key, made);
+      return made;
+    };
+    // All loading happens before anything on screen is touched, so nobody is ever seen half dressed.
+    const [hair, skin, eyes, strands] = await Promise.all([
+      Promise.all((spec.hair ?? []).map(h => paint(() => loadHair(library, h), 'hair', h.id, h.color))),
+      paint(() => paintSkin(library, spec), 'skin', spec.skin, spec.ancestry, spec.gender, spec.age, spec.hair, wear.some(w => w.pak.meta.hair === 'hide')),
+      paint(() => paintEyes(library, spec), 'eyes', spec.eyes, spec.skin?.color),
+      strandy ? import('./strands.js').then(async m => ({...m, scalp: await m.StrandHair.load(library)})) : null,
+      ...wear.map(async w => { w.materials = await paint(() => garmentMaterials(library, w), 'wear', w.id, w.colors); })
     ]);
     if (job !== this.job) return false;
+    const stale = [...this.paints].filter(([key]) => !paints.has(key)).map(([, made]) => made), ids = list => (list ?? []).map(i => i.id);
+    this.paints = paints;
+
+    // New colours alone leave the shape, the clothes and the swing of the hair as they are.
+    const form = JSON.stringify({...spec, skin: null, eyes: null, animation: null, wear: ids(spec.wear), hair: ids(spec.hair)});
+    if (form === this.form && !strandy && !this.strands) {
+      this.recolour(wear, hair, skin, eyes);
+      this.spec = spec;
+      stale.forEach(made => made.then(release));
+      return true;
+    }
+    this.form = form;
 
     const face = faceWeights(model, spec);
     const {V, J} = model.shape({controls: bodyControls(model, spec), face, expression: spec.expression});
     this.clear();
+    stale.forEach(made => made.then(release));
     this.rig ??= new Rig(model);
     this.player ??= new Player(this.rig);
     const {rig} = this;
@@ -53,30 +88,42 @@ export class Human {
     const skeleton = this.skeleton = rig.skeleton();
     this.addBody(V, live, skin, eyes, skeleton, wear.map(w => w.pak.arrays.cover));
 
-    let sole = 0;
     for (const [i, w] of wear.entries()) {
-      const geometry = boundGeometry(w.pak, model, V);
+      w.geometry = boundGeometry(w.pak, model, V);
       const above = wear.slice(i + 1).filter(o => (o.pak.meta.layer ?? 0) > (w.pak.meta.layer ?? 0));
-      this.trim(geometry, w.pak, above.map(o => o.pak.arrays.cover));
+      this.trim(w.geometry, w.pak, above.map(o => o.pak.arrays.cover));
+    }
+    separate(wear, V, model);
+    let sole = 0;
+    const worn = [];
+    for (const {geometry, materials, ...w} of wear) {
       geometry.computeBoundingBox();
       sole = Math.min(sole, geometry.boundingBox.min.y);
-      const mesh = this.addSkinned(geometry, await garmentMaterials(library, w), skeleton, w.id);
+      const mesh = this.addSkinned(geometry, materials, skeleton, w.id);
       mesh.userData.wear = w;
+      worn.push({position: geometry.attributes.position.array, skinIndex: w.pak.arrays.skinIndex, skinWeight: w.pak.arrays.skinWeight});
     }
     this.hair = [];
     const hidden = wear.map(w => w.pak.meta.hair).find(rule => rule && rule !== 'keep') ?? 'keep';
     for (const h of hair) {
-      if (hidden === 'hide' && h.pak.meta.kind === 'hair') continue;
+      if ((hidden === 'hide' || strandy) && h.pak.meta.kind === 'hair') continue;
       const strands = new Hair(this, h, V, hidden);
       if (h.pak.meta.followFace) {
-        addFaceMorphs(strands.mesh.geometry, h.pak, live);
+        strands.addLive(live);
         this.morphed.push(strands.mesh);
       }
       this.group.add(strands.mesh);
       this.hair.push(strands);
     }
+    this.player.contact = new Contact(rig, model, V, worn, sole);
     this.group.position.y = -sole; // stand on the soles, not in them
     this.update(0);
+    if (strandy && hidden !== 'hide') {
+      this.strands = strands.StrandHair.wear(this.strands, this, strands.scalp, stage);
+    } else {
+      this.strands?.dispose();
+      this.strands = null;
+    }
     return true;
   }
 
@@ -114,28 +161,49 @@ export class Human {
     // Skin under clothes is left out, so nothing pokes through.
     const covered = i => covers.some(c => c && (c[i >> 3] >> (i & 7)) & 1);
     const index = [];
-    const parts = {skin: skin.material, eyes: eyes.material, mouth: skin.mouth, tongue: skin.tongue};
-    const materials = [];
     for (const g of meta.groups) {
       const start = index.length;
       for (let i = g.start; i < g.start + g.count; i += 3) {
         if (g.name === 'skin' && covered(triangles[i]) && covered(triangles[i + 1]) && covered(triangles[i + 2])) continue;
         index.push(a.index[i], a.index[i + 1], a.index[i + 2]);
       }
-      geometry.addGroup(start, index.length - start, materials.length);
-      materials.push(parts[g.name]);
+      geometry.addGroup(start, index.length - start, geometry.groups.length);
     }
     geometry.setIndex(index);
-    this.body = this.addSkinned(geometry, materials, skeleton, 'body');
+    this.body = this.addSkinned(geometry, this.bodyMaterials(skin, eyes), skeleton, 'body');
     this.body.morphTargetDictionary = Object.fromEntries(LIVE.map((name, i) => [name, i]));
     this.morphed.push(this.body);
+  }
+
+  bodyMaterials(skin, eyes) {
+    const parts = {skin: skin.material, eyes: eyes.material, mouth: skin.mouth, tongue: skin.tongue};
+    return this.model.meta.groups.map(g => parts[g.name]);
+  }
+
+  /** Gives the parts on show new materials and touches nothing else. */
+  recolour(wear, hair, skin, eyes) {
+    this.body.material = this.bodyMaterials(skin, eyes);
+    for (const mesh of this.group.children) {
+      const now = mesh.userData.wear && wear.find(w => w.id === mesh.name);
+      if (now) mesh.material = now.materials;
+    }
+    for (const h of this.hair) {
+      for (const m of [h.mesh.material].flat()) m.dispose();
+      h.item = hair.find(i => i.id === h.item.id);
+      h.mesh.material = h.paint();
+    }
   }
 
   /** Drops the parts of a garment that lie wholly under garments worn over it. */
   trim(geometry, pak, covers) {
     if (!covers.length) return;
-    const {bindIndex} = pak.arrays, k = bindIndex.shape[1], index = geometry.index.array, keep = [];
-    const under = v => { const i = bindIndex[v * k]; return covers.some(c => c && (c[i >> 3] >> (i & 7)) & 1); };
+    const {bindIndex, bindWeight} = pak.arrays, k = bindIndex.shape[1], index = geometry.index.array, keep = [];
+    const hides = i => covers.some(c => c && (c[i >> 3] >> (i & 7)) & 1);
+    const under = v => { // loose cloth hangs on many small weights: only their sum tells
+      let shown = 0;
+      for (let j = v * k; j < v * k + k; j++) if (!hides(bindIndex[j])) shown += bindWeight[j];
+      return shown < 6000;
+    };
     const groups = geometry.groups.map(g => {
       const start = keep.length;
       for (let i = g.start; i < g.start + g.count; i += 3) {
@@ -161,6 +229,7 @@ export class Human {
     this.animateFace(dt);
     this.group.updateMatrixWorld(true);
     for (const h of this.hair) h.update(dt);
+    this.strands?.update(dt);
   }
 
   animateFace(dt) {
@@ -179,15 +248,15 @@ export class Human {
   }
 
   clear() {
-    for (const h of this.hair ?? []) h.dispose();
+    for (const h of this.hair ?? []) {
+      h.dispose();
+      for (const m of [h.mesh.material].flat()) m.dispose();
+    }
     for (const child of [...this.group.children]) {
       if (!child.isMesh) continue;
       this.group.remove(child);
       child.geometry.dispose();
-      for (const m of [child.material].flat()) {
-        for (const v of Object.values(m)) if (v?.isTexture && !v.userData.shared) v.dispose();
-        m.dispose();
-      }
+      if (child.userData.strands) child.material.dispose();
     }
     this.skeleton?.dispose();
     this.morphed = [];
@@ -197,6 +266,10 @@ export class Human {
   dispose() {
     this.job++;
     this.clear();
+    for (const made of this.paints.values()) made.then(release);
+    this.paints.clear();
+    this.strands?.dispose();
+    this.strands = null;
     this.group.removeFromParent();
   }
 }

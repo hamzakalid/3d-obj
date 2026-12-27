@@ -9,6 +9,7 @@ export class Clip {
     this.meta = meta;
     this.rot = arrays.rot;
     this.root = arrays.root;
+    this.low = arrays.low;
     this.duration = (meta.frames - (meta.loop ? 0 : 1)) / meta.fps;
     this.slots = meta.joints.map(name => model.jointIndex.get(name));
     this.n = meta.joints.length;
@@ -26,13 +27,14 @@ export class Clip {
       Q.slerp(R, u).toArray(pose.rot, o);
     }
     for (let k = 0; k < 3; k++) pose.root[k] = this.root[a * 3 + k] * (1 - u) + this.root[b * 3 + k] * u;
+    pose.low = this.low[a] * (1 - u) + this.low[b] * u;
   }
 }
 
 const emptyPose = () => {
   const rot = new Float32Array(64 * 4);
   for (let i = 3; i < rot.length; i += 4) rot[i] = 1;
-  return {rot, root: new Float32Array(3)};
+  return {rot, root: new Float32Array(3), low: 0};
 };
 
 export class Player {
@@ -42,6 +44,7 @@ export class Player {
     this.scratch = emptyPose();
     this.pose = emptyPose();
     this.speed = 1;
+    this.contact = null; // fits movements to the person's own shape, see contact.js
   }
 
   play(clip, fade = 0.35, onEnd = null) {
@@ -68,6 +71,7 @@ export class Player {
     let total = 0;
     pose.rot.fill(0);
     pose.root.fill(0);
+    pose.low = 0;
     for (const t of this.tracks) {
       scratch.rot.fill(0);
       for (let i = 3; i < 256; i += 4) scratch.rot[i] = 1;
@@ -81,6 +85,7 @@ export class Player {
         for (let k = 0; k < 4; k++) pose.rot[i + k] += s * scratch.rot[i + k];
       }
       for (let k = 0; k < 3; k++) pose.root[k] += w * scratch.root[k];
+      pose.low += w * scratch.low;
     }
     for (let j = 0; j < 64; j++) rig.bones[j].quaternion.fromArray(pose.rot, j * 4).normalize();
     const h = rig.restHips.y / total;
@@ -88,5 +93,6 @@ export class Player {
     rig.root.position.set(
       rig.restHips.x + pose.root[0] * h, rig.restHips.y + pose.root[1] * h, rig.restHips.z + pose.root[2] * h);
     rig.updateTwist();
+    this.contact?.fit(pose.low / total, dt);
   }
 }
