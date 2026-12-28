@@ -61,7 +61,7 @@ export class Coat {
     m.colorNode = dry.mul(mix(1, .8, wet.mul(outside).mul(painted.oneMinus())));
     const rough = mix(stuff.x, mix(mix(float(lacquer ? .5 : .16), float(lacquer ? .36 : .2), metallic), float(.52), matt), painted);
     m.roughnessNode = mix(mix(rough, .85, dirt), .16, wet.mul(outside).mul(.6));
-    m.metalnessNode = mix(stuff.y, metallic.mul(lacquer ? .55 : .3), painted).mul(dirt.oneMinus());
+    m.metalnessNode = mix(stuff.y, metallic.mul(lacquer ? .55 : .3).mul(mix(1, .3, pearl)), painted).mul(dirt.oneMinus());
     const lens = on(1).add(on(2)).add(on(3)).add(on(4)).add(on(6)).add(on(7));
     if (lacquer) { // mirrors more than it does in nature where one looks straight at it, because the sky of a picture is never as bright as the real one
       m.clearcoatNode = max(shiny.mul(gap), lens).mul(dirt.mul(.9).oneMinus()).mul(mix(1, 2.6, smoothstep(.12, .5, facing))); m.clearcoatRoughnessNode = mix(.035, .3, dirt); m.clearcoatNormalNode = normalView;
@@ -71,7 +71,7 @@ export class Coat {
     m.aoNode = mix(1, clamp(shade.g.mul(1.15), 0, 1).mul(mix(.35, 1, gap)), painted);
     // Lamps.
     const turn = max(step(abs(lamps.z.sub(side.mul(2).sub(1))), .1), step(1.5, lamps.z)), blue = on(6).mul(step(abs(more.w.sub(1)), .4)).add(on(7).mul(step(abs(more.w.sub(2)), .4)));
-    m.emissiveNode = rgb.mul(on(1).mul(lamps.x).mul(1.6).add(on(2).mul(lamps.y)).add(on(3).mul(turn)).add(on(4).mul(lamps.w)).add(on(5).mul(.35)).add(blue.mul(3))).mul(this.power);
+    m.emissiveNode = rgb.add(on(2).mul(vec3(.34, .008, .005))).add(on(1).mul(vec3(.16, .155, .14))).mul(on(1).mul(lamps.x).mul(1.6).add(on(2).mul(lamps.y)).add(on(3).mul(turn)).add(on(4).mul(lamps.w)).add(on(5).mul(.35)).add(blue.mul(3))).mul(this.power);
     const letters = plain.or(skin.a.greaterThan(.5));
     m.maskShadowNode = letters; m.maskNode = letters.and(interleavedGradientNoise(screenCoordinate.xy).lessThan(dress.w)).and(far.add(interleavedGradientNoise(screenCoordinate.xy).mul(EDGE)).lessThan(this.edge)); // comes out of the haze grain by grain, not all at once, and goes like that when it is taken away
     return this.under(m, close ? 'car' : 'car far off');
@@ -86,7 +86,7 @@ export class Coat {
     const tyre = rubber.mul(wheel).mul(inside.oneMinus()), high = tyre.mul(near).mul(groove.mul(-.002).add(wall.mul(rings.mul(.0007).add(marks.mul(smoothstep(.012, .006, abs(r.sub(.262)))).mul(.0012)))));
     const disc = rubber.mul(inside).mul(smoothstep(.055, .065, r)).mul(smoothstep(.168, .16, r)).mul(smoothstep(.09, .03, lum(skin.rgb))), brushed = sin(r.mul(1500)).mul(.12).add(.5);
     const spots = this.patches(p.mul(2.3), float(.31)), dust = tyre.mul(mix(.03, .2, spots)).add(step(.5, stuff.y).mul(spots).mul(.1));
-    m.colorNode = mix(mix(mix(rgb, vec3(.034).mul(groove.mul(.75).oneMinus()), tyre.mul(step(PLAIN - .5, layer))), vec3(brushed.mul(.7)), disc).mul(mix(1, 1.7, step(.5, stuff.y))).mul(mix(1, .55, tyre.mul(select(plain, float(0), float(1))))), vec3(.13, .115, .095), dust).mul(mix(1, .7, wet.mul(rubber)));
+    m.colorNode = mix(mix(mix(rgb, vec3(.042).add(wall.mul(near).mul(rings.mul(.016).add(marks.mul(smoothstep(.012, .006, abs(r.sub(.262)))).mul(.05)))).mul(groove.mul(.8).oneMinus()), tyre.mul(step(PLAIN - .5, layer))), vec3(brushed.mul(.7)), disc).mul(mix(1, 1.7, step(.5, stuff.y))).mul(mix(1, .55, tyre.mul(select(plain, float(0), float(1))))), vec3(.13, .115, .095), dust).mul(mix(1, .7, wet.mul(rubber)));
     m.roughnessNode = mix(mix(mix(stuff.x, .78, tyre), .34, disc), .3, wet.mul(rubber).mul(.7)); m.metalnessNode = mix(stuff.y, .8, disc).mul(dust.oneMinus());
     m.normalNode = raised(high, normalView);
     return this.under(m, 'car parts');

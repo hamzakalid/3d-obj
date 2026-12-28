@@ -8,7 +8,7 @@ for id in ('compact','hatchback','saloon','minivan','suv','van','bus')+MORE:
     t=f'veh_{id}';slot(f'paint:{id}',.32,0,tex=t,paint=1);slot(f'trim:{id}',.35,0,tex=t);slot(f'plastic:{id}',.65,0,tex=t);slot(f'chrome:{id}',.18,1,tex=t);slot(f'metal:{id}',.4,.9,tex=t);slot(f'rubber:{id}',.9,0,tex=t)
 slot('rubber',.92,0,tex='veh_parts');slot('metal',.35,.9,tex='veh_parts')
 slot('light_front',.08,0,tex='veh_parts',emit=1);slot('light_back',.12,0,tex='veh_parts',emit=2);slot('light_turn',.12,0,tex='veh_parts',emit=3);slot('light_reverse',.12,0,tex='veh_parts',emit=4)
-slot('rim',.35,.9,tex='veh_rims');slot('rimrubber',.92,0,tex='veh_rims');slot('blue_a',.1,0,color=(.02,.09,.75),emit=6);slot('blue_b',.1,0,color=(.02,.09,.75),emit=7);slot('mark',.5,0,tex='signs2',blend=1);slot('plate2',.5,0,tex='signs2')
+slot('rim',.35,.9,tex='veh_rims');slot('rimrubber',.92,0,tex='veh_rims');slot('blue_a',.1,0,color=(.02,.09,.75),emit=6);slot('blue_b',.1,0,color=(.02,.09,.75),emit=7);slot('mark',.5,0,tex='signs2',blend=1);slot('dials',.3,0,tex='signs2',emit=5);slot('plate2',.5,0,tex='signs2')
 slot('under',.95,0,color=(.045,.045,.05));slot('lining',.9,0,color=(.30,.30,.31));slot('dash',.75,0,color=(.10,.10,.11));slot('carpet',1,0,color=(.09,.09,.10));slot('fabric',.95,0,color=(.23,.24,.27));slot('leather',.6,0,color=(.50,.40,.30));slot('gauge',.5,0,color=(.06,.06,.07));slot('screen',.15,0,color=(.10,.22,.28),emit=5)
 slot('plate',.5,0,tex='signs');slot('sign',.4,0,tex='signs',emit=5);slot('decal',.5,0,tex='signs',blend=1);slot('glass',.04,0,color=(.10,.13,.13),blend=2,opacity=.42)
 SEATC=dict(sport='leather',coupe='leather',pickup='fabric',offroad='fabric',wagon='fabric',police='fabric',ambulance='fabric',garbage='fabric',compact='fabric',hatchback='fabric',saloon='leather',minivan='fabric',suv='leather',van='fabric',bus='fabric')
@@ -31,6 +31,7 @@ def rect(m,slot,p,right,up,w,h,uv,off=0):
 PLATES={'compact':(0,512),'hatchback':(256,512),'saloon':(512,512),'minivan':(768,512),'suv':(0,576),'van':(256,576),'bus':(512,576),'taxi':(768,576),
  'sport':(0,512),'coupe':(256,512),'pickup':(512,512),'offroad':(768,512),'wagon':(0,576),'police':(256,576),'ambulance':(512,576),'garbage':(768,576)}
 
+def screen_uv(x0,y0,x1,y1): a,b,c,d=[(v+q)/1024 for v,q in((x0,2),(y0,2),(x1,-2),(y1,-2))];return [[a,d],[c,d],[c,b],[a,b]]
 def seat(m,x,y,z,w=.5,slot='fabric',lean=20,back=.62,head=True,depth=.48):
     """A seat whose hip point is x,y,z: cushion below, back rest behind."""
     box(m,slot,(w,.13,depth),(x,y-.135,z+.13),.045,M=rot('x',-7));R=rot('x',-lean)
@@ -69,7 +70,7 @@ def build(id,taxi=False):
         if 'ptics' in name:
             r=cls(lamp,q['T'],F);z=P[F].mean(1)[:,2];blue=np.zeros(len(F),bool)
             if id in('police','ambulance'): # what flashes on the roof and in the grille, all in blue
-                y=P[F].mean(1)[:,1];blue=(r[:,2]>.12)&(r[:,2]>r[:,0]*2)|(y>1.75)&(r[:,0]>.12)&(r[:,1]<r[:,0]*.4);x=P[F].mean(1)[:,0];put(near,q,blue&(x>0),'blue_a');put(near,q,blue&(x<=0),'blue_b');q=dict(q,F=F[~blue]);F=q['F'];r=r[~blue];z=z[~blue]
+                y=P[F].mean(1)[:,1];blue=(r[:,2]>.12)&(r[:,2]>r[:,0]*2)|((y>1.75)|(id=='ambulance')&(z>0))&(r[:,0]>.12)&(r[:,1]<r[:,0]*.4);x=P[F].mean(1)[:,0];put(near,q,blue&(x>0),'blue_a');put(near,q,blue&(x<=0),'blue_b');q=dict(q,F=F[~blue]);F=q['F'];r=r[~blue];z=z[~blue]
             red=(r[:,0]>.22)&(r[:,1]<r[:,0]*.33)&(r[:,2]<r[:,0]*.4);org=(r[:,0]>.35)&~red&(r[:,2]<r[:,0]*.45);T=cell(q['T'],0 if p=='p1' else 1)
             put(near,q,(z>0)&~org&~red,'light_front',T);put(near,q,org,'light_turn',T);put(near,q,red,'light_back',T);put(near,q,(z<=0)&~org&~red,'light_reverse',T);continue
         if 'decal' in name.lower(): continue
@@ -147,8 +148,8 @@ def build(id,taxi=False):
         # dashboard: one profile across the car, a hood over the dials, vents, a screen
         d=sw[2]+.13;prof=[(zf+.02,sill+.005),(d+.10,sill+.015),(d+.02,sill-.02),(d,sill-.07),(d+.05,sill-.19),(d+.16,sill-.34),(zfl,sill-.40)]
         for i in range(len(prof)-1): (z0,y0),(z1,y1)=prof[i],prof[i+1];w0,w1=wall(y0-.02,z0),wall(y1-.02,z1);m.add([[w0,y0,z0],[-w0,y0,z0],[-w1,y1,z1],[w1,y1,z1]],[[0,1,2],[0,2,3]],'dash',C=(1.15,1.15,1.15) if i in(0,1) else (1,1,1))
-        box(m,'dash',(.36,.10,.16),(cx,sill-.005,d+.05),.035);rectp=np.array([cx,sill-.025,d-.034]);m.add([rectp+[.15,-.04,0],rectp+[-.15,-.04,0],rectp+[-.15,.035,0],rectp+[.15,.035,0]],[[0,1,2],[0,2,3]],'screen')
-        box(m,'dash',(.23,.14,.03),(0,sill-.05,d-.005),.01);m.add([[.1,sill-.105,d-.0215],[-.1,sill-.105,d-.0215],[-.1,sill+.005,d-.0215],[.1,sill+.005,d-.0215]],[[0,1,2],[0,2,3]],'screen')
+        box(m,'dash',(.36,.10,.16),(cx,sill-.005,d+.05),.035);rectp=np.array([cx,sill-.025,d-.034]);m.add([rectp+[.15,-.04,0],rectp+[-.15,-.04,0],rectp+[-.15,.035,0],rectp+[.15,.035,0]],[[0,1,2],[0,2,3]],'dials',T=screen_uv(0,640,640,840))
+        box(m,'dash',(.23,.14,.03),(0,sill-.05,d-.005),.01);m.add([[.1,sill-.105,d-.0215],[-.1,sill-.105,d-.0215],[-.1,sill+.005,d-.0215],[.1,sill+.005,d-.0215]],[[0,1,2],[0,2,3]],'dials',T=screen_uv(640,640,1024,850))
         for x in(-hw+.13,hw-.13): box(m,'gauge',(.15,.06,.02),(x,sill-.085,d+.005),.01)
         if not van: box(m,'dash',(.17,hip[1]-.06-FLOOR,.72),(0,(FLOOR+hip[1]-.06)/2,hip[2]+.16),.03);tube(m,'dash',[(0,hip[1]-.08,hip[2]+.36),(0,hip[1]+.06,hip[2]+.34)],[.010,.010],6);lathe(m,'dash',[(.0,-.03),(.022,-.015),(.026,.01),(.0,.03)],8,at=(0,hip[1]+.07,hip[2]+.34))
         xs=abs(cx);w=min(.50,hw-.10) if not van else .5
@@ -189,7 +190,8 @@ def build(id,taxi=False):
         for sd in(1,-1):
             h0=ray((sd*3,.60,.35),(-sd,0,0));h1=ray((sd*3,.74,.35),(-sd,0,0));up=h1[0]-h0[0];up/=np.linalg.norm(up);rect(near,'decal',(h0[0]+h1[0])/2,(0,0,-sd),up,.66,.165,(512,384,1024,512),.006)
     st=wheelsteer(rad);sm=dict(at=[round(float(v),4) for v in sw],tilt=round(tilt,2))
-    d=near.get();solid={g for g in d['G'] if g not in('glass','decal','mark','plate','plate2','sign')};occlusion(d,40,.9,.75,True,solid,.12)
+    d=near.get();solid={g for g in d['G'] if g not in('glass','decal','mark','plate','plate2','sign','dials')};occlusion(d,40,.9,.75,True,solid,.12)
+    for g,least in dict(lining=.5,dash=.42,fabric=.4,leather=.4,carpet=.4,gauge=.5,dials=1).items(): k=np.unique(d['F'][d['G']==g]);d['C'][k]=np.maximum(d['C'][k],least) # light comes in through the windows, which these rays do not know
     inside=np.isin(d['G'],['under']);W1=wm.get();occlusion(W1,24,.35,.6,False,None,.3);lv=dict(near=d,wheel=W1,steer=occlusion(st.get(),24,.2,.5,False))
     if wm2.n: lv['wheel2']=occlusion(wm2.get(),24,.35,.6,False,None,.3)
     # far: the outside only, glass closed, wheels fixed

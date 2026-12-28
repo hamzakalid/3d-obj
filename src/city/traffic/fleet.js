@@ -118,10 +118,21 @@ export class Fleet {
         light.geometry.attributes.glow.array.set(front ? [.17 * night, .155 * night, .12 * night, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
       }
     }
+    beams = this.blue(list, night, beams);
     for (const s of sets.values()) { fill(s.far, s.fars); fill(s.solid, s.nears); fill(s.clear, s.nears); for (const w of s.wheels) fill(w.mesh, s.nears * w.of.length); }
     fill(this.steer, near); fill(this.shadows, shadows); fill(this.treads, treads); if (wide) fill(wide, near); fill(ground, dark); fill(light, beams);
     if (this.fresh) { this.fresh--; for (const o of this.group.children) if (!o.count) { o.count = 1; o.visible = true; } } // at first each kind is drawn once as nothing, so that no shader is missing when a car comes near
     stats.near = near; stats.far = list.length - near;
+  }
+
+  /** What blue lights throw on the road, to the side on which they flash. */
+  blue(list, night, beams) {
+    const {beams: {instanceMatrix: at, geometry: {attributes: {glow}}}} = this; if (night < .15) return beams;
+    for (const car of list) if (car.flash && car.driver && car.seen && car.far < 90 && beams + 1 < at.count) for (const [side, power] of [[car.flash === 1 ? 1 : -1, .5], [car.flash === 1 ? -1 : 1, .12]]) {
+      M.copy(car.matrix).multiply(T.makeRotationY(side * Math.PI / 2)).multiply(T.makeTranslation(0, .035, car.wide / 2 + 3.4)).multiply(W.makeScale(car.long * 2, 1, 7)).toArray(at.array, beams * 16);
+      glow.array.set([.012 * power * night, .05 * power * night, .55 * power * night, 0], beams++ * 4);
+    }
+    return beams;
   }
 
   /** A near car: its body rocks on the springs, its wheels stay on the ground. */
