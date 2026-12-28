@@ -95,3 +95,8 @@
   [dir='rtl'] .first .top { right: calc(min(52vw, 440px) + 14px); }
   .panel:has(h1:focus) { outline: 0; }
 }
+/* A phone on its side with its keyboard open: all of it scrolls, to the field that one types into (ui.js). */
+@media (max-height: 279.98px) {
+  .panel, .panel.brief { overflow: hidden auto; }
+  .panel .pick { flex: none; min-height: 0; overflow: visible; }
+}

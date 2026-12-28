@@ -56,7 +56,7 @@ export class Ui {
     on('travel', going => { clearTimeout(this.veilFor); if (going) { this.veil.textContent = t('travelling'); this.veil.hidden = false; this.veil.classList.remove('going'); } else { this.veil.classList.add('going'); this.veilFor = setTimeout(() => { this.veil.hidden = true; }, 500); } });
     this.stops.push(settings.on('change', patch => this.apply(patch)));
 
-    addEventListener('resize', () => this.first?.arrange(), {signal});
+    addEventListener('resize', () => { this.first?.arrange(); const {activeElement: field} = document; if (field?.matches('input, textarea')) requestAnimationFrame(() => field.scrollIntoView({block: 'nearest'})); }, {signal}); // the keyboard of a phone leaves little of the page
     // Fingers or keys: whatever was used last decides which hints and buttons there are.
     addEventListener('pointerdown', e => { this.hand = {pointer: e.pointerType, at: performance.now()}; this.with(e.pointerType === 'touch' ? 'touch' : 'keys'); }, {signal, capture: true});
     addEventListener('keydown', e => { this.hand = {pointer: null, at: performance.now()}; if (!e.target.closest?.('input, textarea')) this.with('keys'); }, {signal, capture: true});
