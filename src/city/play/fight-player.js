@@ -217,10 +217,12 @@ export class Fight {
     return {x: start.x + d.x * t, y: start.y + d.y * t, z: start.z + d.z * t, one, wall, far: t};
   }
   shot() {
-    const {play: {walker: {at}, view}, gun, show, sight, city: {solids}} = this, from = gun.mouth(), to = {x: sight.x, y: sight.y, z: sight.z}, clear = solids.ray(from, to) > .96; // something may stand between the hand and what the eye sees
-    gun.fire(); this.noise('shot', at); this.shake = Math.max(this.shake, .7); view.up -= .022; view.around += (Math.random() - .5) * .012; this.aimFor = Math.max(this.aimFor, 1.2);
-    if (clear) { show.shot(from, to, sight.wall); if (sight.one) { this.lands(sight.one, sight.y - sight.one.y > 1.45 ? 3 : 2, 2.6, .3, sight.y - sight.one.y, 'gun'); this.hud?.met(); } } else show.shot(from, to, null);
-    this.stir(sight.one?.p ?? null, 34);
+    const {play: {walker: {at}, view}, gun, show, sight, city: {solids}} = this, from = gun.mouth(), {x, y, z} = sight, long = Math.hypot(x - from.x, y - from.y, z - from.z) || 1, d = {x: (x - from.x) / long, y: (y - from.y) / long, z: (z - from.z) / long}, start = {x: at.x, y: from.y, z: at.z};
+    let to = {x, y, z}, {one, wall} = sight, far = long; if (solids.ray(from, to) < .96) one = wall = null; // a wall between the hand and what the eye sees, or somebody
+    else for (const o of this.others(long + 1)) { const s = meetsLine(start, d, o, far - .4); if (s < far) { far = s; one = o; wall = null; to = {x: at.x + d.x * s, y: from.y + d.y * s, z: at.z + d.z * s}; } }
+    gun.fire(); this.noise('shot', at); this.shake = Math.max(this.shake, .7); view.up -= .022; view.around += (Math.random() - .5) * .012; this.aimFor = Math.max(this.aimFor, 1.2); show.shot(from, to, wall);
+    if (one) { const high = to.y - one.y; this.lands(one, high > 1.45 ? 3 : 2, 2.6, .3, high, 'gun'); this.hud?.met(); }
+    this.stir(one?.p ?? null, 34);
   }
   lower() { if (this.arm) { this.arm.goal = 0; this.arm.fade = .25; this.arm = null; this.play.view.passing = true; this.sight = null; if (this.play.doing?.i === 'aim') this.play.doing = null; } }
 
