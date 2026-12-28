@@ -391,19 +391,22 @@ export class Stage {
   /**
    * A picture as a 2D canvas, showing what the screen shows; if that is all of the person, the picture does so in its own shape.
    * paper: '#hex', null for a see-through picture; left out, as on the stage. stands: with the ends of the paper and what it hangs on.
+   * side: seen from this far to the person's left, in radians, at the height of the eyes, and all of what `frame` names ('body', 'bust' or
+   * 'face'), whatever the screen shows; left out, as on the screen.
    */
-  snapshot({width, height, paper, stands = false}) {
+  snapshot({width, height, paper, stands = false, side = null, frame = this.frameName}) {
     const {renderer, camera, view} = this, ratio = renderer.getPixelRatio(), {width: w, height: h} = renderer.getSize(new THREE.Vector2()), {top, bottom} = view.insets;
     const {zoom} = camera, place = camera.position.clone(), target = view.target.clone(), pivot = this.set && view.whole?.target;
     const copy = Object.assign(document.createElement('canvas'), {width, height}), pen = copy.getContext('2d');
     if (!pen) throw new Error('Out of memory');
     camera.clearViewOffset();
     camera.aspect = width / height;
-    if (this.zoomed) camera.zoom = h / Math.max(1, h - top - bottom);
+    if (this.zoomed && side === null) camera.zoom = h / Math.max(1, h - top - bottom);
     else {
-      const high = SLOPE * .9, goal = view.frameOf(this.frameName, {azimuth: view.theta, polar: view.phi, room: {high, wide: high * width / height}});
+      const [azimuth, polar] = side === null ? [view.theta, view.phi] : [side, Math.PI / 2 - .03];
+      const high = SLOPE * .9, goal = view.frameOf(frame, {azimuth, polar, room: {high, wide: high * width / height}});
       target.copy(goal.target);
-      camera.position.setFromSphericalCoords(goal.distance, view.phi, view.theta).add(target);
+      camera.position.setFromSphericalCoords(goal.distance, polar, azimuth).add(target);
     }
     camera.updateProjectionMatrix();
     camera.lookAt(target);

@@ -5,6 +5,7 @@ import {Pick} from '../engine/pick.js';
 import {Portraits} from '../engine/portraits.js';
 import {LIGHTS} from '../engine/set.js';
 import {graphicsSupport} from '../engine/stage.js';
+import {forgetMove, keepMove, ownMoves} from '../lib/moves.js';
 import {load, parsePak} from '../lib/pak.js';
 import {carryOver, findCode, isAmendment, taken} from './character.js';
 import {still} from './dom.js';
@@ -42,7 +43,8 @@ export async function studio({canvas, first, lost, tell, page}) {
   const body = library.once('body.pak', () => loadBody(library, tell));
   const engine = viewer.init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'})
     .then(() => { viewer.stage.renderer.onDeviceLost = lost; });
-  const lists = Promise.all(['wear', 'hair', 'anim'].map(name => library.index(name))).then(([wear, hair, anim]) => new PersonReader({wear, hair, anim}, LIGHTS.map(l => l.id)));
+  const lists = Promise.all([...['wear', 'hair', 'anim'].map(name => library.index(name)), ownMoves()])
+    .then(([wear, hair, anim, own]) => new PersonReader({wear, hair, anim}, LIGHTS.map(l => l.id), own));
   first.then(async who => {
     const reader = await lists, {spec} = who.packed ? await reader.unpack(who.packed) : reader.read(who.text, who.seed, {});
     viewer.human.prepare(spec);
@@ -51,13 +53,14 @@ export async function studio({canvas, first, lost, tell, page}) {
   const [reader, thumb] = await Promise.all([lists, thumbs(library), engine, body]);
   tell(.95);
   reader.expressions = (await library.body()).meta.expressions;
+  for (const about of reader.moves) if (about.picture) thumb.add('anim', about.id, about.picture);
   return new App({library, viewer, store, reader, thumb, ...page});
 }
 
 class App {
   constructor(parts) {
     Object.assign(this, parts);
-    this.catalogues = this.reader.catalogues;
+    this.catalogues = {...this.reader.catalogues, anim: this.reader.moves}; // for choosing; words are read with the reader's own
     this.stage = this.viewer.stage;
     this.pick = new Pick(this.stage, this.viewer.human, this.library);
     this.portraits = new Portraits(this.stage, this.library);
@@ -65,6 +68,30 @@ class App {
     this.code = ''; // of the person on the stage, kept ready because copying has to happen within the click
     this.named = null; // {seed, text, name}: the last person on the stage who hangs in My people
     this.packing = 0;
+  }
+
+  /**
+   * Takes the movements out of a file that somebody brings (FBX or GLB), keeps them on this device and has the person on the stage do
+   * the first. Resolves with their entries in the catalogue; rejects with an Error whose words are for the person.
+   */
+  async bringMove(file) {
+    const [{bringMotion}, model] = await Promise.all([import('../motion/import.js'), this.library.body()]), all = [];
+    for (const move of await bringMotion(file, model)) {
+      const {about} = await keepMove(move);
+      this.reader.bring(about);
+      this.thumb.add('anim', about.id, about.picture);
+      all.push(about);
+    }
+    this.store.edit(spec => { spec.animation = all[0].id; });
+    return all;
+  }
+
+  /** Takes a movement that somebody brought off this device. Whoever did it stands again. */
+  async dropMove(id) {
+    await forgetMove(id);
+    this.reader.drop(id);
+    if (this.store.state.spec.animation === id) this.store.edit(spec => { spec.animation = this.reader.moves[0].id; });
+    this.library.forget(id);
   }
 
   /** Puts somebody on the stage: {packed}, or {text, seed}. */

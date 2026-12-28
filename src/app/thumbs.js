@@ -16,11 +16,16 @@ export function backgroundOf(url, n) {
   return `background-image: url("${url}"); background-position: ${share(x / (wide - width))} ${share(y / (high - height))}; background-size: ${share(wide / width)} ${share(high / height)}`;
 }
 
-/** Loads the index. The result gives thumb(folder, id): the style of a picture, or null where there is none. */
+/**
+ * Loads the index. The result gives thumb(folder, id): the style of a picture, or null where there is none.
+ * thumb.add(folder, id, url) gives something that is on no sheet a picture of its own.
+ */
 export async function thumbs(library) {
-  const index = await library.json('thumbs/index.json').catch(() => ({}));
-  return (folder, id) => {
+  const index = await library.json('thumbs/index.json').catch(() => ({})), own = new Map();
+  const thumb = (folder, id) => {
     const place = index[folder]?.[id];
-    return place ? backgroundOf(`${library.base}thumbs/${folder}-${place[0]}.webp`, place[1]) : null;
+    return place ? backgroundOf(`${library.base}thumbs/${folder}-${place[0]}.webp`, place[1]) : own.get(`${folder}/${id}`) ?? null;
   };
+  thumb.add = (folder, id, url) => own.set(`${folder}/${id}`, `background-image: url("${url}"); background-position: center; background-size: contain; background-repeat: no-repeat`);
+  return thumb;
 }

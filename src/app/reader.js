@@ -35,12 +35,19 @@ export function movesFor(anim, {gender, animation}) {
 
 export class PersonReader {
   /** expressions: the names there are; known once the body model is there. */
-  constructor(catalogues, lights) {
+  constructor(catalogues, lights, own = []) {
     Object.assign(this, {catalogues, lights, expressions: []});
+    // All movements there are here: the catalogue's, and after them those that somebody brought, which no words ask for.
+    this.moves = [...catalogues.anim, ...own];
   }
 
+  /** Lists a movement that somebody brought, or takes it off the list. */
+  bring(about) { this.moves.push(about); }
+
+  drop(id) { this.moves.splice(0, Infinity, ...this.moves.filter(i => i.id !== id)); }
+
   check(raw) {
-    const {wear} = this.catalogues, spec = checkSpec(raw, {...this.catalogues, expressions: this.expressions, strandStyles: STRAND_STYLES});
+    const {wear} = this.catalogues, spec = checkSpec(raw, {...this.catalogues, anim: this.moves, expressions: this.expressions, strandStyles: STRAND_STYLES});
     spec.wear = dressed(spec.wear, wear, spec.gender);
     return spec;
   }

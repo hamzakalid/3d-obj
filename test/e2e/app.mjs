@@ -3,7 +3,7 @@
 // --out keeps pictures of every screen and the saved files; --url tests an app that is already being served;
 // --only runs the steps whose names contain one of the words.
 import assert from 'node:assert/strict';
-import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {createServer as createPage} from 'node:http';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -459,6 +459,53 @@ try {
     await page.waitForFunction(() => { const c = document.querySelector('#person'); return Math.abs(c.width - c.clientWidth * Math.min(2, devicePixelRatio)) < 2; });
   });
 
+  await step('guide: leads through every panel step by step, and follows whoever goes their own way', async () => {
+    await start();
+    const begin = page.getByRole('button', {name: 'Step by step'}), guide = page.locator('.guide'), opened = () => page.evaluate(() => document.documentElement.dataset.panel);
+    const heading = n => guide.getByRole('heading', {name: new RegExp(`^Step ${n} of 7: `)});
+    await begin.click();
+    const seen = [];
+    for (let i = 1; i <= 7; i++) {
+      await heading(i).waitFor();
+      seen.push(await opened());
+      assert.ok(await guide.evaluate(e => e.parentElement.id === `panel-${document.documentElement.dataset.panel}` && e.nextElementSibling === e.parentElement.lastElementChild), 'the guide is not at the top of the open panel');
+      assert.ok(await begin.isHidden());
+      if (i === 3) await picture(page, '11-guide');
+      if (i < 7) await guide.locator('.solid').click();
+    }
+    assert.deepEqual(seen, ['words', 'body', 'face', 'hair', 'clothes', 'moves', 'backdrop']);
+    assert.deepEqual(await tooWide(page), []);
+    // Whoever goes their own way is followed, and Back leads back.
+    await panel(page, 'Hair');
+    await heading(4).waitFor();
+    await guide.getByRole('button', {name: 'Back'}).click();
+    await heading(3).waitFor();
+    assert.equal(await opened(), 'face');
+    assert.ok(await guide.getByRole('heading').evaluate(e => e === document.activeElement), 'the keyboard is lost');
+    // On a phone it is two rows and leaves room for what it is about.
+    await page.setViewportSize({width: 390, height: 844});
+    await page.waitForTimeout(400);
+    const [high, room, back] = await guide.evaluate(e => [e.offsetHeight, e.nextElementSibling.offsetHeight, e.querySelector('.back').checkVisibility()]);
+    assert.ok(high < 120 && room > 180 && !back, `the guide is ${high} high and leaves ${room}`);
+    assert.deepEqual(await tooWide(page), []);
+    await picture(page, '11-guide-phone');
+    await page.setViewportSize({width: 1280, height: 800});
+    // With no panel open it waits; the last step ends it.
+    await page.keyboard.press('Escape');
+    assert.equal(await guide.count(), 0);
+    assert.ok(await begin.isHidden());
+    await panel(page, 'Backdrop');
+    await guide.getByRole('button', {name: 'Done'}).click();
+    await page.getByText(/^That is a whole person\./).waitFor();
+    assert.equal(await guide.count(), 0);
+    assert.ok(await begin.isVisible());
+    // It can be stopped on the way, too.
+    await begin.click();
+    await heading(7).waitFor();
+    await guide.getByRole('button', {name: 'Stop the guide'}).click();
+    assert.equal(await guide.count(), 0);
+  });
+
   await step('my people: keeps somebody, with a name, over a reload', async () => {
     await start();
     await page.getByRole('button', {name: 'Keep', exact: true}).click();
@@ -500,6 +547,31 @@ try {
     assert.equal(png.toString('latin1', 1, 4), 'PNG');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 1600]);
     await picture(page, '14-export');
+  });
+
+  await step('export: a character sheet shows the person from all sides', async () => {
+    await start();
+    const desk = page.locator('dialog.export');
+    if (!await desk.isVisible()) await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /Picture/}).check({force: true});
+    await desk.locator('.choices').getByText('Character sheet', {exact: true}).click();
+    assert.deepEqual(await desk.locator('.choices legend').allTextContents(), ['Shape', 'Size'], 'a sheet has its own views and always its paper');
+    assert.equal(await page.getByRole('switch', {name: /See-through/}).count(), 0);
+    assert.deepEqual(await desk.locator('.pack li').allTextContents(), ['2400 × 1500 pixels', 'Front, three-quarter, side and back', 'The face, twice', 'Name and height']);
+    const png = await saved(page, 'Save picture', 'sheet.png');
+    assert.deepEqual([png.toString('latin1', 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ['PNG', 2400, 1500]);
+    // Six pictures that are not one and the same: the middles of the four sides and of the two faces.
+    const middles = await page.evaluate(async bytes => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], {type: 'image/png'})), pen = Object.assign(document.createElement('canvas'), {width: 2400, height: 1500}).getContext('2d');
+      pen.drawImage(image, 0, 0);
+      return [[270, 700], [710, 700], [1150, 700], [1590, 700], [2090, 400], [2090, 1000], [30, 700]].map(([x, y]) => [...pen.getImageData(x - 40, y - 40, 80, 80).data].reduce((sum, v, i) => sum + v * (i % 7 + 1), 0));
+    }, [...png]);
+    assert.equal(new Set(middles).size, 7, 'views are the same or missing');
+    await picture(page, '14-export-sheet');
+    assert.deepEqual(await tooWide(page), []);
+    await desk.locator('.choices').getByText('Portrait', {exact: true}).click();
+    assert.deepEqual(await desk.locator('.choices legend').allTextContents(), ['View', 'Shape', 'Size']);
+    assert.ok(await page.getByRole('switch', {name: /See-through/}).isVisible());
   });
 
   await step('export: can be stopped, and then nothing is saved', async () => {
@@ -548,6 +620,65 @@ try {
     console.log(`      ${(glb.length / 1e6).toFixed(1)} MB, ${report.meshes.length} meshes, ${report.bones} bones, “${report.animations[0].name}” ${report.animations[0].seconds.toFixed(1)} s`);
   });
   await page?.keyboard.press('Escape');
+
+  await step('moves: a movement comes in from a file of one’s own, and goes again', async () => {
+    await start();
+    // A file with a skeleton that moves: the person as this app saves them, with the movement they are doing.
+    const file = join(out, 'person.glb');
+    if (!existsSync(file)) {
+      await page.getByRole('button', {name: 'Export', exact: true}).click();
+      await page.getByRole('radio', {name: /Blender/}).check({force: true});
+      await saved(page, 'Save for Blender', 'person.glb');
+      await page.keyboard.press('Escape');
+    }
+    const before = state.spec.animation, moves = page.locator('.panel.moves'), told = moves.locator('.bring [role=status]'), tiles = moves.locator('.items .item');
+    await panel(page, 'Moves');
+    await moves.getByLabel('Find a move', {exact: true}).fill(''); // an earlier step may have looked for one
+    await moves.getByText('Yours', {exact: true}).click();
+    await moves.getByText('Nothing of your own is here yet.').waitFor();
+    assert.ok(await moves.getByRole('button', {name: 'Remove this one'}).isHidden());
+    const chooser = moves.locator('.bring input[type=file]');
+    await chooser.setInputFiles({name: 'notes.fbx', mimeType: 'application/octet-stream', buffer: Buffer.from('nothing that moves')});
+    await moves.getByText('This file could not be opened. It has to be an FBX or a GLB file with a skeleton that moves.').waitFor();
+    assert.equal(await tiles.count(), 0);
+    await chooser.setInputFiles({name: 'Happy_Wave (2).glb', mimeType: 'model/gltf-binary', buffer: readFileSync(file)});
+    await moves.getByText(/^“Happy wave” is here: it (repeats|plays once), [\d.]+ seconds\.$/).waitFor();
+    assert.deepEqual(await tiles.locator('.lab').allTextContents(), ['Happy wave']);
+    assert.match(await tiles.locator('.thing').getAttribute('style'), /^background-image: url\("data:image\/svg\+xml,/);
+    state = await current(page);
+    assert.match(state.spec.animation, /^own-[0-9a-z]+$/);
+    const gate = page.getByRole('slider', {name: 'Moment in the movement'}), look = async () => (await page.locator('#person').screenshot()).toString('base64');
+    await gate.focus();
+    const poses = [await look()];
+    for (let i = 0; i < 2; i++) { await page.keyboard.press('PageUp'); await page.waitForTimeout(400); poses.push(await look()); }
+    assert.equal(new Set(poses).size, 3, 'the person does not move');
+    await picture(page, '15-moves-own');
+    assert.deepEqual(await tooWide(page), []);
+    // It is in the list of all, and a file can be saved with it.
+    await moves.getByText('All', {exact: true}).click();
+    assert.equal(await tiles.locator('.lab').first().textContent(), 'Happy wave');
+    // On a device that does not have it, the person stands.
+    const elsewhere = await open(1280, 800, {hash: new URL(page.url()).hash});
+    assert.equal((await current(elsewhere)).spec.animation, catalogues.anim[0].id);
+    await elsewhere.context().close();
+    // After a new start it is still there; then it goes.
+    await page.reload();
+    await ready(page);
+    assert.equal((await current(page)).spec.animation, state.spec.animation);
+    await panel(page, 'Moves');
+    await moves.getByText('Yours', {exact: true}).click();
+    assert.deepEqual(await tiles.locator('.lab').allTextContents(), ['Happy wave']);
+    await moves.getByRole('button', {name: 'Remove this one'}).click();
+    await moves.getByText('“Happy wave” is off this device.').waitFor();
+    assert.equal(await tiles.count(), 0);
+    state = await current(page);
+    assert.equal(state.spec.animation, catalogues.anim[0].id);
+    await page.getByLabel('Find a move').fill('');
+    await moves.getByText('All', {exact: true}).click();
+    await moves.locator(`.items input[value="${before}"]`).check({force: true});
+    state = await current(page);
+    assert.equal(state.spec.animation, before);
+  });
 
   await step('link: brings back exactly the same person', async () => {
     await start();

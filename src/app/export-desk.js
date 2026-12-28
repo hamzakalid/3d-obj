@@ -4,6 +4,7 @@ import {controls, searchItems} from './controls.js';
 import {room} from './dialogs.js';
 import {h, icon, iconButton, narrow, still} from './dom.js';
 import {movesFor} from './reader.js';
+import {characterSheet, SHEET} from './sheet.js';
 import {picky, saveFile} from './share.js';
 import {recall, retain} from './storage.js';
 
@@ -11,7 +12,7 @@ const PICTURE = {
   id: 'picture', name: 'Picture', file: 'PNG file', blurb: 'To post, print or send. With the paper behind the person, or see-through.',
   steps: ['Turn and zoom the person on the stage first, if you want another view.', 'Choose a shape and a size.', 'Save. The picture is in your downloads.']
 };
-const SHAPES = {portrait: ['Portrait', 1200, 1600], square: ['Square', 1600, 1600], tall: ['Tall', 1080, 1920], wide: ['Wide', 1920, 1080]};
+const SHAPES = {portrait: ['Portrait', 1200, 1600], square: ['Square', 1600, 1600], tall: ['Tall', 1080, 1920], wide: ['Wide', 1920, 1080], sheet: ['Character sheet', SHEET.width, SHEET.height]};
 const VERSIONS = {vrm: 'VRM 1.0', vrm0: 'VRM 0, for VSeeFace'}; // two targets, one card
 const DETAILS = {full: ['Everything', 'All the detail there is. The biggest file.'], game: ['For games', 'A lighter file for games and apps.'], light: ['For crowds', 'The lightest file, for many people at once.']};
 const POSES = [['rest', 'Relaxed'], ['t', 'Straight out']];
@@ -54,11 +55,14 @@ export function exportDesk(app) {
 
   // The picture
 
-  /** What the stage shows, as a canvas. */
-  const shoot = (width, height, clear = false) => viewer.stage.snapshot({width, height, paper: clear ? null : store.state.scene.paper});
+  const isSheet = () => isPicture() && own.shape === 'sheet';
+  /** What the stage shows, as a canvas; or the person from all sides, as they stand there. */
+  const shoot = (width, height, clear = false) => (isSheet()
+    ? characterSheet(viewer.stage, {name: app.called, words: store.state.text.trim(), heightCm: store.state.spec.heightCm, paper: store.state.scene.paper, scale: width / SHEET.width})
+    : viewer.stage.snapshot({width, height, paper: clear ? null : store.state.scene.paper}));
   function showPrint() {
     const [, w, high] = isPicture() ? SHAPES[own.shape] : [0, 1200, 1500], scale = 560 / Math.max(w, high);
-    const see = isPicture() && own.clear;
+    const see = isPicture() && own.clear && !isSheet();
     shot.style.aspectRatio = `${w} / ${high}`;
     shot.classList.toggle('clear', see);
     shot.replaceChildren(shoot(Math.round(w * scale), Math.round(high * scale), see));
@@ -69,7 +73,13 @@ export function exportDesk(app) {
   const field = (...children) => h('div.option', children);
   const detail = () => own.detail.get(own.target) ?? target().detail, meaning = h('p.soft.small'), explain = () => { meaning.textContent = DETAILS[detail()][1]; };
   const views = {
-    shape: ui.choice({label: 'Shape', options: Object.entries(SHAPES).map(([id, [name]]) => [id, name]), get: () => own.shape, choose: v => { own.shape = v; showPrint(); tell(); }}),
+    shape: ui.choice({label: 'Shape', options: Object.entries(SHAPES).map(([id, [name]]) => [id, name]), get: () => own.shape, choose: v => {
+      const turned = (v === 'sheet') !== (own.shape === 'sheet');
+      own.shape = v;
+      if (turned) fill(); // a sheet has its own views and always its paper
+      showPrint();
+      tell();
+    }}),
     view: ui.choice({label: 'View', options: [['body', 'Whole person'], ['face', 'Face']], get: () => viewer.stage.frameName, choose: v => { viewer.stage.frame(v, {seconds: 0}); showPrint(); }}),
     print: ui.choice({label: 'Size', options: [['screen', 'For screens'], ['print', 'For print']], get: () => (own.print ? 'print' : 'screen'), choose: v => { own.print = v === 'print'; tell(); }}),
     clear: ui.toggle({label: 'See-through background', get: () => own.clear, set: on => { own.clear = on; showPrint(); tell(); }}),
@@ -89,7 +99,8 @@ export function exportDesk(app) {
   function tell() {
     const {spec} = store.state, name = id => anim.find(a => a.id === id)?.name ?? id;
     const [, w, high] = SHAPES[own.shape], k = own.print ? 2 : 1;
-    parts.replaceChildren(...(isPicture() ? [`${w * k} × ${high * k} pixels`, own.clear ? 'No background' : 'The paper and the light']
+    parts.replaceChildren(...(isSheet() ? [`${w * k} × ${high * k} pixels`, 'Front, three-quarter, side and back', 'The face, twice', 'Name and height']
+      : isPicture() ? [`${w * k} × ${high * k} pixels`, own.clear ? 'No background' : 'The paper and the light']
       : ['Body, face and hair', count(spec.wear.length, 'piece of clothing', 'pieces of clothing'),
         ...(can('clips') ? own.clips.length > 4 ? [`${own.clips.length} movements`] : own.clips.length ? own.clips.map(name) : ['No movement'] : own.target === 'ar' ? ['The pose on the stage, with its objects'] : ['Moving lips and swinging hair'])
       ]).map(text => h('li', text)));
@@ -100,7 +111,7 @@ export function exportDesk(app) {
     const now = target(), held = document.activeElement;
     title.textContent = now.name;
     blurb.textContent = now.blurb;
-    options.replaceChildren(...(isPicture() ? ['view', 'shape', 'print', 'clear'] : [own.target === 'vrm' && 'version', can('detail') && 'detail', can('pose') && 'pose'].filter(Boolean)).map(name => field(views[name].node, name === 'detail' && meaning)));
+    options.replaceChildren(...(isSheet() ? ['shape', 'print'] : isPicture() ? ['view', 'shape', 'print', 'clear'] : [own.target === 'vrm' && 'version', can('detail') && 'detail', can('pose') && 'pose'].filter(Boolean)).map(name => field(views[name].node, name === 'detail' && meaning)));
     if (can('clips')) options.prepend(field(movements.node));
     options.hidden = !options.childElementCount;
     if (options.contains(held)) held.focus({preventScroll: true}); // it was out of the page for a moment
@@ -227,7 +238,7 @@ export function exportDesk(app) {
     go.disabled = true;
     try {
       const [, w, high] = SHAPES[own.shape], k = own.print ? 2 : 1;
-      const blob = await new Promise((done, fail) => shoot(w * k, high * k, own.clear).toBlob(b => (b ? done(b) : fail(new Error('Out of memory'))), 'image/png'));
+      const blob = await new Promise((done, fail) => shoot(w * k, high * k, own.clear && !isSheet()).toBlob(b => (b ? done(b) : fail(new Error('Out of memory'))), 'image/png'));
       const {saved, why} = await saveFile(blob, filename);
       if (saved) report(savedAs(filename, megabytes(blob.size)));
       else report(why ?? 'If no file arrived, the page around this one does not allow saving. Press and hold the picture, or right-click it, to save it yourself.',
@@ -270,7 +281,7 @@ export function exportDesk(app) {
 
 /** The movements for the file: the chosen ones, and all others behind a button, with a search. */
 function clipPicker({anim, all, thumb, ui, get, set}) {
-  const byId = new Map(anim.map(a => [a.id, a])), chosen = h('ul.chosen'), list = h('ul.clips'), hint = h('p.soft.small', {hidden: true});
+  const byId = {has: id => anim.some(a => a.id === id), get: id => anim.find(a => a.id === id)}, chosen = h('ul.chosen'), list = h('ul.clips'), hint = h('p.soft.small', {hidden: true});
   const row = a => [h('span.thing', {style: thumb('anim', a.id) ?? ''}), h('span', a.name)];
   const fill = text => {
     const found = searchItems(all(), text), on = new Set(get());

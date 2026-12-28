@@ -24,6 +24,8 @@ behind it: a small reader turns your words into numbers, and your own computer d
 - **See how your words were read.** Every word that counted is listed. A word with several meanings can be switched with one
   press: `black` may be the ancestry, the skin, the hair, the eyes or the clothes. A word can also be left out.
 - **Choose between six.** The same words give six different people on a contact sheet, and *Six more* gives six others.
+- **Be led through it.** *Step by step* goes from one part to the next in seven steps: who they are, body, face, hair, clothes, movement
+  and scene, each with a sentence on what to do there. Nothing needs to be known about 3D programs.
 - **Change them.** Words, clothes, hair, face, body, moves and backdrop each have a panel. Or touch the person: a click on
   the hair opens the hair, a click on the shoes opens the shoes. On the paper behind them a red line shows their height; drag it.
 - **Shape the face.** Main sliders for the size and width of face, nose, eyes, mouth and ears; 76 ready-made parts with pictures; 66 fine
@@ -31,9 +33,15 @@ behind it: a small reader turns your words into numbers, and your own computer d
   skin, lips, eyes and a nose that go together. Skin has lightness, undertone, redness, shine, pores and more, and lips and nose their own colours.
 - **Let them move.** The film along the bottom shows the movement in six frames. Drag through it, change the speed, or
   choose from all the others.
+- **Bring a movement of your own.** Under *Moves*, *Yours* takes an FBX or GLB file with a skeleton that moves, for example one from Mixamo.
+  It is read on your device and fitted to the person on the stage: every limb points where it points in the file, the legs are bent again
+  for this body so that the feet stand where they stood, what all but repeats is made to repeat, and a walk on the spot learns how fast
+  the ground would pass. A file with several movements brings them all. They stay on your device and can be saved in files like any other.
 - **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
 - **Keep them.** *Keep* hangs a print in *My people*, in your browser. *Copy link* puts everything about a person into a link;
   whoever opens it sees exactly the same person.
+- **Hand them on as a character sheet.** *Export*, *A picture*, *Character sheet* draws the person from the front, three-quarter, side and
+  back and the face twice, with name and height, on one picture.
 - **Export them.** See below.
 
 It works on phones, in light and dark, and with the keyboard alone: arrow keys turn the person, `+` and `-` zoom, the space
@@ -95,6 +103,11 @@ spelling mistakes are repaired.
   sharp as one photo gives it.
 - Inside another app the camera may not be allowed to run in the page. Then the phone's own camera takes the photos or the film.
 - The skin taken from a photo stays in the browser it was made in. A link brings back the same person with a painted skin; files hold the real one.
+- A movement of your own needs a skeleton whose joints are named as Mixamo, Unity, Unreal Engine, VRM or this app name them, and that
+  rests standing with straight arms and legs (a T-pose or an A-pose). A file without its model may not say how the skeleton rests; then
+  download it once more with the model (on Mixamo: *With Skin*). Hands that hold or lean on something, sitting and lying are not fitted to
+  the body as they are for the movements that come with the app. It stays in the browser it was brought to: a link shows the same person
+  standing. Whether you may use a file in what you make is for its own terms to say; nothing of it is sent anywhere.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
 - The first visit loads about 14 MB, each new person about 1 to 2 MB more, and the first photo 20 to 30 MB once. All data together is about 100 MB.
@@ -105,7 +118,7 @@ spelling mistakes are repaired.
 
 | For | You get |
 | --- | --- |
-| A picture | PNG in four shapes and two sizes, with the paper behind the person or see-through |
+| A picture | PNG in four shapes and two sizes, with the paper behind the person or see-through; or a character sheet from all sides |
 | Unity | ZIP with FBX and textures: a humanoid character with its movements |
 | Unreal Engine | ZIP with FBX files and textures: the bone names of the Unreal mannequin, one file per movement |
 | Godot | GLB, bones named as in Godot's humanoid profile |
@@ -162,8 +175,9 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | `src/parse` | Reads the words. No machine learning: word lists, grammar rules and spelling repair. |
 | `src/engine` | Body, face, skin, hair, cloth, movement, the paper and the light, camera, small portraits. Uses three.js on WebGPU, or WebGL where that is missing. Skin and cloth are painted in background workers. |
 | `src/photo` | Reads a photo: finds the face, fits the head, takes over skin, hair and colours. Runs Google's models with LiteRT.js in a worker. |
+| `src/motion` | Reads a movement out of an FBX or GLB file that somebody brings and carries it over to this app's skeleton, feet on the ground. |
 | `src/export` | Writes the files for other programs. |
-| `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail. |
+| `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail, `guide.js` the way through them step by step, `sheet.js` the character sheet. |
 | `pipeline` | Python and Node scripts that made `public/data` from open sources. Only needed to change the data. |
 | `tools` | Pictures for the galleries and the first visit (`thumbs.mjs`), test pictures (`shoot.mjs`), the picture above (`preview.mjs`). |
 | `test` | `npm test` runs the unit tests; `node test/e2e/app.mjs` uses the page in a real browser (needs [Playwright](https://playwright.dev)). |
@@ -208,6 +222,7 @@ the full licence texts, which are in `public/credits`.
 | [VRM Avatar Maker assets](https://github.com/ffunch/vrm-avatar-maker) | Flemming Funch and the MakeHuman community | CC0 1.0 |
 | [Digital Human textures](https://github.com/RoboPoets/digital_human) | Robo Poets | CC0 1.0 |
 | [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) | Scott Petrovic, Quaternius and others | CC0 1.0 |
+| [Humanoit](https://github.com/azakhary/humanoit) | Avetis Zakharyan and Humanoit contributors | MIT |
 | [three.js](https://threejs.org) | the three.js authors | MIT |
 | [Tuft](https://github.com/britonbaker/tuft-three) | Briton Baker | MIT |
 | [SCOWL word lists](http://wordlist.aspell.net) | Kevin Atkinson | SCOWL licence (free use with notice) |

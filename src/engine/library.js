@@ -1,4 +1,5 @@
 // Loads and caches everything under public/data.
+import {isOwnMove, moveOf} from '../lib/moves.js';
 import {load, loadPak, openBundle, packedImage, parsePak} from '../lib/pak.js';
 import {BodyModel} from './body.js';
 import {filesOf, learn} from './face.js';
@@ -53,8 +54,12 @@ export class Library {
 
   image(path) { return this.once(path, () => load(this.base + path, async response => createImageBitmap(await response.blob()))); }
 
-  /** The pack of a movement: a file of its own, or in the finished app one of several in a bundle, which the catalogue names. */
+  /**
+   * The pack of a movement: a file of its own, or in the finished app one of several in a bundle, which the catalogue names. One that
+   * somebody brought is on their device.
+   */
   async movement(id) {
+    if (isOwnMove(id)) return this.once(`anim/${id}.pak`, async () => await moveOf(id) ?? Promise.reject(new Error(`The movement ${id} is not on this device.`)));
     const {bundle} = (await this.index('anim')).find(item => item.id === id) ?? {};
     if (!bundle) return this.pak(`anim/${id}.pak`);
     const all = await this.once(`anim/${bundle}`, () => load(`${this.base}anim/${bundle}`, async response => openBundle(await response.arrayBuffer())));
@@ -86,9 +91,12 @@ export class Library {
     const model = await this.body();
     return this.once(`clip ${id}`, async () => {
       const [pak, index] = await Promise.all([this.movement(id), this.index('anim')]);
-      return new Clip(pak, model, index.find(item => item.id === id));
+      return new Clip(pak, model, pak.about ?? index.find(item => item.id === id));
     });
   }
+
+  /** After a movement that somebody brought was taken off the device. */
+  forget(id) { for (const key of [`anim/${id}.pak`, `clip ${id}`]) this.cache.delete(key); }
 
   /** index('wear') | index('hair') | index('anim'): the catalogue of one folder. */
   index(folder) { return this.json(`${folder}/index.json`); }

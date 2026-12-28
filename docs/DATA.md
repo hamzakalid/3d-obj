@@ -182,6 +182,29 @@ the lowest point of this body and these shoes is at `low`, bends the legs until 
 ground are as high as `feet` says, brings hands that carry weight to the ground (the back bends if
 the arms are too short), and pushes arms and hands out of a wider body and its clothes.
 
+## Movements that somebody brings
+`src/motion` makes the same pack in the browser from an FBX or GLB file, in three steps:
+
+1. `read.js` opens the file with three.js, with a loader that fetches nothing the file names. It finds the joints by the names that Mixamo,
+   Unity, Unreal Engine, VRM and this app's own files give them (`namesFor`), takes how the skeleton rests (for FBX what its skin was bound
+   to, otherwise how the nodes stand before anything moves) and writes down where every joint is and how it is turned, 30 times a second, for
+   every movement in the file.
+2. `retarget.js` carries one movement over to GNM's joints the way `pipeline/motion.py` does for the movements that come with the app. The
+   skeleton is turned to look our way. Each of our joints gets the turn that the source's joint made since it rested, after the rest poses
+   were lined up: limbs by their direction and the hinge of elbow and knee, hands by the palm, fingers by the line of the knuckles, feet by
+   where they point; the trunk as it is. So a T-pose and an A-pose both do, and bones may lie any way about themselves. The hips follow the
+   source's, scaled by the length of the legs, and the legs are bent again so that the ankles are where the source has them. A forearm does
+   not roll at the elbow: the wrist takes it. If the last picture is all but the first, the difference is spread over the whole and the
+   movement repeats (`loop`); steady travel is taken out, and a walk on the spot gets its `travel` from how fast the standing foot slides.
+   `feet` come from the points under our own soles, `low` also from the joints that may touch the ground. Hands that carry weight and seats
+   (`hands`, `seat`) are not worked out.
+3. `import.js` gives each a name from its file and a small picture drawn with a few strokes, and `src/lib/moves.js` keeps
+   `{about, meta, arrays}` in IndexedDB under an id `own-<time>`: `about` is the entry for the catalogue (`category: 'own'`, no keywords).
+
+`PersonReader.moves` lists them after the catalogue's, for choosing and for `checkSpec`; words are read with the catalogue alone, so the
+same words give the same person everywhere. `Library.movement` takes such a pack from the device. Elsewhere the id is unknown and the
+person stands.
+
 ## skin/
 See `pipeline/s10_skin.py` and `src/engine/skin.js`. `sites` in its `index.json` are the places where moles and
 other blemishes may be: `[[u, v, image widths per metre, zone]]` (`src/engine/blemishes.js`).
@@ -248,7 +271,7 @@ What the text parser produces, the panel edits and `Human.build` draws:
   look: {eyes_up: .5},           // optional: eyes_side, eyes_up, head_turn, head_nod, head_tilt, -1 .. 1, on top of any movement;
                                  // positive is right (as seen from the front) or up
   google: {head_012: 1.5},       // optional: any of GNM's 636 directions, -3 .. 3
-  animation: 'idle',             // id in anim/index.json
+  animation: 'idle',             // id in anim/index.json, or of a movement that somebody brought (own-...), which only their device has
   props: false                   // only to hide the things a movement needs (chair, phone, tool); shown otherwise
 }
 ```

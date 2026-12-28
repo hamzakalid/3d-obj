@@ -63,6 +63,11 @@
 .moving .thing { background-color: var(--paper); }
 .moving .foot { padding: 6px 20px 10px; border-top: 1px solid var(--line); }
 .moving .foot .deck { display: none; }
+.bring { margin-top: 10px; }
+.bring .row { flex-wrap: wrap; gap: 0 16px; }
+.bring p { margin-top: 6px; text-wrap: pretty; }
+.bring p:empty { display: none; }
+.bring .wrong { padding-left: 12px; border-left: 3px solid var(--pencil); font-weight: 500; }
 
 /* Body: the numbers and the handle of the chart that is printed on the paper */
 .chart { color: var(--on-paper); }
