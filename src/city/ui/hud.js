@@ -112,7 +112,7 @@ export class Hud {
     if (keys && Math.hypot(...keys.look) > .004) { this.turned = (this.turned ?? 0) + Math.hypot(...keys.look); if (this.turned > .6) this.used('look'); }
     if (keys?.run && play.walker.pace > 2) this.used('run');
     if (!play.walker.standing && play.state === 'walk') this.used('jump');
-    if (play.fight?.bout) this.used('hit'); if (play.fight?.armed) this.used('arm');
+    if (play.fight?.bout.now) this.used('hit'); if (play.fight?.armed) this.used('arm');
     if (performance.now() - this.hintFrom > STAY * 1000) { this.hintFrom = performance.now(); for (const [id] of HINTS[this.hinted] ?? []) this.used(id); }
   }
 
