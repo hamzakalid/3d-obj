@@ -22,7 +22,7 @@ add('tshirt_fitted', 'Fitted T-shirt', 'top', 2.5, "fitted t-shirt, slim t-shirt
     {'shirt': '#b9626e'}, dict(shape='tee', neck='scoop', deep=.05, wide=.085, sleeve=.11, hem=.875, ease=.005, taper=.8, cuff=.004, close=.0045),
     gender='female')
 add('tshirt_tucked', 'Tucked-in T-shirt', 'top', 1, 'tucked t-shirt, tucked in shirt, grey t-shirt, plain tee', 'casual',
-    {'shirt': '#838383'}, dict(shape='tee', ease=.007, taper=.7, hem=.93))
+    {'shirt': '#838383'}, dict(shape='tee', ease=.007, taper=.7, hem=.84))
 add('tshirt_ringer', 'Ringer T-shirt', 'top', 2.5, 'ringer t-shirt, blue t-shirt, two-tone t-shirt, retro t-shirt, football shirt', 'casual sport',
     {'shirt': '#2c548b', 'trim': '#e88130'}, dict(shape='tee', sleeve=.15), trims=[('neck', .014, 1), ('sleeve', .018, 1)])
 add('long_sleeve_shirt', 'Long-sleeved T-shirt', 'top', 2.5,
@@ -38,7 +38,8 @@ add('sweatshirt', 'Sweatshirt', 'top', 4, 'sweatshirt, jumper, crew neck sweater
 
 # --- dresses, robes ---
 add('dress_shift', 'Shift dress', 'dress', 3.1, 'shift dress, little black dress, black dress, cocktail dress, sleeveless dress, sheath dress, short dress, mini dress',
-    'formal work casual', {'dress': '#26262a'}, dict(shape='dress', neck='boat', hem=.56, flare=.0, taper=.5, ease=.007, shoulder=.135),
+    'formal work casual', {'dress': '#26262a'}, dict(shape='dress', neck='scoop', deep=.055, wide=.095, hem=.56, flare=.0, taper=.2,
+                                                 ease=.008, shoulder=.142),
     'crepe', 'crepe', gender='female')
 add('dress_plain', 'Plain dress', 'dress', 3.1, 'dress, simple dress, plain dress, blue dress, a-line dress, knee-length dress, day dress',
     'casual work', {'dress': '#3f5e8c'}, dict(shape='dress', neck='scoop', deep=.075, wide=.085, sleeve=.15, hem=.46, flare=.2, fold=(7, .02)),
@@ -95,12 +96,12 @@ add('joggers', 'Joggers', 'bottom', 2, 'joggers, sweatpants, jogging bottoms, lo
 add('trousers_track', 'Track trousers', 'bottom', 2, 'track pants, track trousers, tracksuit, training pants, sporty', 'sport casual',
     {'trousers': '#26282d', 'stripe': '#f2f2f2'}, dict(shape='trousers', ease=.014, taper=.1), 'jersey', 'crepe', trims=[('seam', .013, 1)])
 add('shorts_gym', 'Gym shorts', 'bottom', 2, 'gym shorts, running shorts, football shorts, basketball shorts, swim shorts, sports shorts, shorts',
-    'sport casual swim sleep', {'shorts': '#23355a', 'trim': '#e9e9ea'}, dict(shape='trousers', ease=.022, taper=-.07, hem=.5, seat=.012),
+    'sport casual swim sleep', {'shorts': '#23355a', 'trim': '#e9e9ea'}, dict(shape='trousers', ease=.014, taper=.05, hem=.5, seat=.012),
     'jersey', 'crepe', trims=[('seam', .016, 1)])
 
 # --- capes, costumes, hats ---
-add('hero_suit', 'Hero suit', 'suit', 2.5, 'superhero, hero suit, super hero, hero costume, comic hero, red suit, spandex', 'fantasy',
-    {'suit': '#a81c22', 'trim': '#1d2c5c', 'belt': '#d3a436'}, dict(shape='bodysuit'), 'jersey', 'spandex',
+add('hero_suit', 'Hero suit', 'suit', 1.3, 'superhero, hero suit, super hero, hero costume, comic hero, red suit, spandex', 'fantasy',
+    {'suit': '#a81c22', 'trim': '#1d2c5c', 'belt': '#d3a436'}, dict(shape='bodysuit', hem=.035), 'jersey', 'spandex',
     trims=[('sleeve', .13, 1), ('briefs', 0, 1), ('belt', .018, 2)], gap=.002)
 add('cape', 'Cape', 'outer', 6, 'cape, cloak, red cape, hero cape, royal cape, king cape, vampire cape', 'fantasy',
     {'cape': '#8c1c24', 'clasp': '#c9a24b'}, dict(shape='cape'), weaves=['satin', 'metal'], fabrics=['silk', 'metal'], trims=[('gold', 0, 1)], swing=.25)
@@ -120,3 +121,22 @@ add('bandana', 'Bandana', 'head', 8, 'bandana, pirate, pirate bandana, head kerc
     {'bandana': '#a3252c'}, dict(shape='bandana'), 'cotton', hair='cap', rigid=True)
 add('turban', 'Turban', 'head', 8, 'turban, dastar, pagri, sikh turban, wrapped turban', 'traditional modest', {'turban': '#d2762c'},
     dict(shape='turban'), 'cotton', hair='cap', rigid=True)
+add('bucket_hat', 'Bucket hat', 'head', 8, 'bucket hat, sun hat, fishing hat, summer hat, festival hat, fisherman hat', 'casual sport swim',
+    {'hat': '#6d7450', 'band': '#4d5339'}, dict(shape='bucket_hat'), 'cotton', 'canvas', trims=[('band', .02, 1)], hair='cap', rigid=True)
+add('santa_hat', 'Santa hat', 'head', 8, 'santa hat, christmas hat, santa, xmas, father christmas, elf hat', 'fantasy casual',
+    {'hat': '#b3161f', 'trim': '#f4f1ea'}, dict(shape='santa_hat'), 'felt', 'wool', tile=.1, trims=[('white', 0, 1)], hair='cap', rigid=True)
+add('visor', 'Glowing visor', 'face', 6.5, 'visor, cyber visor, futuristic glasses, vr headset, cyberpunk glasses, robot visor', 'fantasy',
+    {'visor': '#101318', 'light': '#35e0f2'}, dict(shape='visor'), 'metal', 'plastic', trims=[('light', 0, 1)], rigid=True)
+add('hero_hood', 'Hero hood', 'head', 7, 'hero hood, balaclava, superhero hood, racing hood, cowl', 'fantasy',
+    {'hood': '#7a1015'}, dict(shape='hood'), fabric='spandex', tile=.03, hair='hide')
+add('mask_devil', 'Devil mask', 'head', 8, 'devil mask, devil, demon mask, masked hero, masked, horned mask', 'fantasy',
+    {'mask': '#b5100f', 'horns': '#3b0808'}, dict(shape='devil'), fabric='spandex', tile=.03, trims=[('horns', 0, 1)], hair='hide')
+add('mask_cat', 'Cat mask', 'face', 6.5, 'cat mask, cat, bat mask, cat ears, halloween mask, black cat', 'fantasy',
+    {'mask': '#17171b'}, dict(shape='cat'), 'felt', 'spandex', tile=.1)
+add('space_suit', 'Space suit', 'suit', 2.5, 'space suit, astronaut, cosmonaut, pilot suit, racing suit, race driver, sci-fi suit, space uniform, space officer, galactic uniform, starship',
+    'fantasy', {'suit': '#dcdcd6', 'panels': '#4a5362', 'stripes': '#c8441a'}, dict(shape='spacesuit'), 'cotton', 'canvas', tile=.08,
+    trims=[('trim', 0, 1), ('band', 0, 2)])
+add('neon_suit', 'Neon bodysuit', 'suit', 1.3, 'neon suit, cyber suit, cyberpunk, futuristic, rave, glowing suit, hacker, sci-fi', 'fantasy',
+    {'suit': '#14161c', 'light': '#22d3ee'}, dict(shape='neon', hem=.035), fabrics=['spandex', 'plastic'], trims=[('light', 0, 1)], tile=.03)
+add('sunglasses_round', 'Round sunglasses', 'face', 6.5, 'round glasses, round sunglasses, hippie glasses, gold glasses, tinted glasses', 'casual',
+    {'frame': '#c9a24b', 'lenses': '#3b2a12'}, dict(shape='round_glasses'), 'metal', fabrics=['metal', 'plastic'], trims=[('lenses', 0, 1)], rigid=True)

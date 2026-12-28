@@ -1,0 +1,40 @@
+/* The film strip along the bottom. */
+.reel { position: fixed; z-index: 3; right: 0; bottom: 0; left: var(--left); display: grid; grid-template-rows: 14px 1fr 14px; height: var(--reel); border-top-left-radius: 4px; }
+.reel .holes { height: 14px; }
+.lane { display: flex; align-items: stretch; gap: 12px; min-width: 0; padding-left: 12px; }
+.deck { display: grid; flex: none; align-content: center; justify-items: center; gap: 4px; width: 48px; }
+.deck .main { background: #ffffff1a; }
+.icon-button.main:hover { background: #ffffff2e; }
+.speed { min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-weight: 500; font-size: var(--t14); font-variant-numeric: tabular-nums; }
+.speed:hover { background: var(--tint); }
+.gate { flex: 0 1 336px; min-width: 110px; font-size: var(--t14); line-height: 18px; cursor: ew-resize; touch-action: none; user-select: none; }
+.gate:focus-visible { outline-offset: 4px; }
+.frames { position: relative; }
+.strip { display: grid; grid-template-columns: repeat(6, 1fr); height: 84px; background: var(--paper); }
+.strip .shot { overflow: hidden; border-right: 1px solid rgb(0 0 0 / .35); }
+.strip canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.playhead { position: absolute; top: -6px; bottom: -4px; left: -1px; width: 3px; border-radius: 2px; background: var(--pencil); }
+.gate .label { display: flex; justify-content: space-between; gap: 12px; padding-top: 4px; font-weight: 600; }
+.gate .label span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gate .time { flex: none; color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
+.lane .more { display: flex; flex: 1; gap: 10px; min-width: 0; padding: 0 26px 0 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; mask: linear-gradient(90deg, #000 calc(100% - 26px), transparent); }
+.more .cell { flex: none; width: 88px; }
+.more .shot { height: 84px; }
+.more .shot > * { width: 88px; height: 110px; }
+.reel .all { display: grid; flex: none; place-content: center; justify-items: center; gap: 6px; width: 92px; padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--film); font-size: var(--t14); font-weight: 500; }
+.reel .all:hover { background: #26282a; }
+@media (max-height: 560px) and (min-width: 768px), (max-height: 480px) and (min-width: 560px) {
+  .reel { grid-template-rows: 1fr; }
+  .reel .holes, .deck .speed, .more .name { display: none; }
+  .strip, .more .shot { height: 60px; }
+}
+@media (max-width: 1180px) { .gate { flex-basis: 240px; } }
+@media (max-width: 1000px) { :root[data-panel]:not([data-panel='']) .lane .more { display: none; } }
+@media (max-width: 767.98px) { :root[data-panel]:not([data-panel='']) .reel .all { display: none; } .lane { padding-right: 12px; } .gate { min-width: 80px; } } /* the tab for moves is right beside it */
+@media (max-width: 559.98px), (max-width: 767.98px) and (min-height: 480.02px) {
+  .reel { left: 0; bottom: var(--tabs); height: var(--reel); border-radius: 0; }
+  :root[data-panel]:not([data-panel='']) .reel { display: none; }
+  .lane { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .gate { flex: none; width: 240px; }
+  .lane .more { flex: none; padding-right: 4px; overflow: visible; mask: none; }
+}

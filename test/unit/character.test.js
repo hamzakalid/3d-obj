@@ -4,7 +4,7 @@ import test from 'node:test';
 import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
 import {parsePak} from '../../src/lib/pak.js';
 import {understand} from '../../src/parse/index.js';
-import {carryOver, checkSpec, findCode, isAmendment, packLink, unpackLink} from '../../src/app/character.js';
+import {SCENE, carryOver, checkScene, checkSpec, findCode, isAmendment, packLink, unpackLink} from '../../src/app/character.js';
 
 const hair = [{id: 'bob', kind: 'hair'}, {id: 'afro', kind: 'hair'}, {id: 'brows', kind: 'brows'}];
 const known = {
@@ -27,6 +27,16 @@ test('a link brings back the same character', async () => {
   assert.deepEqual(checkSpec(back.spec, known), spec);
 });
 
+test('the paper and the light travel along, and links from before them still open', async () => {
+  const state = {text: 'chef', seed: 5, choices: {}, spec, scene: {paper: '#e8a93a', light: 'sunset'}}, lights = ['soft', 'sunset'];
+  assert.deepEqual(await unpackLink(await packLink(state)), state);
+  assert.deepEqual(checkScene(state.scene, lights), state.scene);
+  const {scene, ...old} = state;
+  assert.equal((await unpackLink(await packLink(old))).scene, undefined);
+  for (const wild of [undefined, null, 'x', [], {paper: 'red; }', light: 'laser'}, {paper: 7, light: {}}]) assert.deepEqual(checkScene(wild, lights), SCENE);
+  assert.deepEqual(checkScene({paper: '#E8A93A', light: 'soft', more: 1}, lights), {paper: '#e8a93a', light: 'soft'});
+});
+
 test('a code is made of letters, digits and hyphens, and is found in what people paste', async () => {
   for (let seed = 1; seed < 40; seed++) {
     const state = {text: 'رجل / + é', seed, choices: {}, spec: {...spec, seed}}, packed = await packLink(state);
@@ -34,6 +44,10 @@ test('a code is made of letters, digits and hyphens, and is found in what people
     assert.equal((await unpackLink(packed)).seed, seed);
     for (const pasted of [`p-${packed}`, `#p-${packed}`, ` p-${packed.slice(0, 60)}\n${packed.slice(60)} `, `https://example.org/anybody/?a=1#p-${packed}`]) assert.equal(findCode(pasted), packed);
   }
+  const packed = await packLink({text: 'chef', seed: 5, choices: {}, spec});
+  for (const pasted of [`(https://example.org/#p-${packed})`, `Look: https://example.org/#p-${packed}.`]) assert.equal(findCode(pasted), packed, 'with what a chat puts around it');
+  const first = Buffer.from(packed.replaceAll('-0', '+').replaceAll('-1', '/'), 'base64').toString('base64url');
+  assert.equal(findCode(`https://example.org/#p=${first}`), packed, 'the very first kind of link');
   for (const other of ['', 'tall old man', '#', '#p-short', 'pirate p-', 'a woman with a very long description that goes on and on p-and has more words']) assert.equal(findCode(other), null, other);
 });
 

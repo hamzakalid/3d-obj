@@ -8,8 +8,18 @@ import {Props} from './props.js';
 import {Rig} from './rig.js';
 import {stageOf} from './stage.js';
 
-const breath = () => new Promise(next => setTimeout(next)); // lets the page draw a frame
+const AT_ONCE = 7; // milliseconds of work between two pauses
 const ids = list => (list ?? []).map(i => i.id);
+
+/** Makes a function to await between steps of work: it lets the page draw a frame as soon as enough of them came together. */
+function breather() {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < AT_ONCE) return;
+    await new Promise(next => setTimeout(next));
+    since = performance.now();
+  };
+}
 
 /** Frees the materials and textures that one part was painted with. */
 function release(made) {
@@ -30,6 +40,7 @@ export class Human {
     this.props = new Props(this);
     this.paints = new Map(); // what it was made from -> promise of materials, or of the textures of hair
     this.life = new Life();
+    this.unhurried = false; // true: even the first build lets the page draw between its steps
     this.lively = true; // false: exactly the movement and the expression, for still pictures and files
     this.talks = null; // true or false as chosen; null: whenever the movement is one of talking
   }
@@ -102,7 +113,7 @@ export class Human {
     const job = ++this.job, late = () => job !== this.job, {library, figure} = this;
     const model = this.model = await library.body();
     const stage = stageOf(this.group), strandy = Boolean(spec.strands && stage?.webgpu);
-    const later = job => { if (stage) stage.later(job); else job(); };
+    const later = job => { if (stage && figure) stage.later(job); else job(); };
     const worn = JSON.stringify([ids(spec.wear), ids(spec.hair)]);
     const form = JSON.stringify({...spec, skin: null, eyes: null, animation: null, props: null, wear: null, hair: null});
     if (quick && figure && worn === this.worn && form !== this.form) {
@@ -134,15 +145,17 @@ export class Human {
     }
 
     // Strand hair is tied to the bones it grew on, so it stays with them.
-    const rig = strandy && this.strands ? this.rig : new Rig(model), aside = stage && figure && !strandy;
+    const rig = strandy && this.strands ? this.rig : new Rig(model), aside = stage && (figure || this.unhurried) && !strandy;
     this.player ??= new Player(rig);
-    const next = new Build(model, spec, rig, this.player), pause = aside ? breath : null;
+    const next = new Build(model, spec, rig, this.player), pause = aside ? breather() : null;
     // The clothes are cut while the workers still paint.
     if (!await next.cut(await clothes, pause, late)) return false;
     const {strands, ...parts} = await all;
+    await pause?.();
     if (late()) return false;
     if (!await next.dress({...parts, strandy}, pause, late)) return next.dispose(), false;
     if (aside) {
+      await pause();
       await stage.prepare(next.group);
       if (late()) return next.dispose(), false;
     }
@@ -191,6 +204,7 @@ export class Human {
     const {face} = life;
     for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = face[name] * (i ? 1 : this.figure.blink); });
     this.group.updateMatrixWorld(true);
+    for (const s of this.figure.skirts) s.update(this.props.seat(), dt);
     for (const h of this.hair) h.update(dt);
     this.strands?.update(dt);
   }

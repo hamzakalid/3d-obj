@@ -16,7 +16,7 @@ stage.scene.add(human.group);
 
 window.bench = {
   THREE, stage, library, human, webgpu: stage.webgpu,
-  /** spec, {clip, time, yaw (0 = face on, 90 = their left side), look: [x,y,z], span (metres of height shown)} */
+  /** spec, {clip, time, yaw (0 = face on, 90 = their left side), look: [x,y,z] or the name of a joint, span (metres of height shown)} */
   async show(spec, {clip = null, time = 0, yaw = 0, look = [0, .9, 0], span = 2, settle = 0} = {}, type = 'image/jpeg') {
     await human.build(spec);
     human.player.tracks = [];
@@ -31,6 +31,11 @@ window.bench = {
   },
   async view({yaw = 0, look = [0, .9, 0], span = 2} = {}, type = 'image/jpeg') {
     await new Promise(requestAnimationFrame); // the renderer reads bones once per frame, so a new pose needs a new one
+    if (typeof look === 'string') {
+      const joint = human.rig.byName.get(look);
+      joint.updateWorldMatrix(true, false);
+      look = new THREE.Vector3().setFromMatrixPosition(joint.matrixWorld).toArray();
+    }
     const {camera, controls} = stage, a = yaw * Math.PI / 180;
     const d = span / 2 / Math.tan(camera.fov * Math.PI / 360);
     controls.target.set(...look);

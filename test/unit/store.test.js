@@ -54,3 +54,12 @@ test('edits leave earlier states alone', () => {
   store.edit(spec => { spec.n = 4; });
   assert.deepEqual(before, {spec: {n: 0}});
 });
+
+test('a patch changes the rest of the state, one key of the scene at a time', () => {
+  const store = new Store();
+  store.state = {text: 'a', spec: {n: 1}, scene: {paper: '#ffffff', light: 'soft'}};
+  store.edit({scene: {light: 'party'}});
+  assert.deepEqual(store.state, {text: 'a', spec: {n: 1}, scene: {paper: '#ffffff', light: 'party'}});
+  store.undo();
+  assert.equal(store.state.scene.light, 'soft');
+});

@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {normalsOf} from './body.js';
 import {finishNormals} from './bound.js';
+import {hangs} from './skirt.js';
 
 // --- materials -----------------------------------------------------------------
 
@@ -126,7 +127,7 @@ export async function garmentMaterials(library, wear) {
   return Promise.all((meta.groups ?? [{}]).map(async g => {
     const material = new THREE.MeshPhysicalMaterial({
       ...FABRICS[g.fabric ?? 'cotton'], alphaTest: g.cut ?? 0,
-      side: g.sides === 2 || g.cut ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide
+      side: g.sides === 2 || g.cut && g.sides !== 1 || hangs(wear.pak) ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide
     });
     material.name = `${wear.id} ${g.fabric ?? 'cotton'}`;
     if (material.sheen) material.sheenColor.set('#ffffff').multiplyScalar(.35);
@@ -139,6 +140,25 @@ export async function garmentMaterials(library, wear) {
     if (g.opacity !== undefined) Object.assign(material, {transparent: true, opacity: g.opacity, depthWrite: false});
     return material;
   }));
+}
+
+/** The mean colour of what hangs at the legs, for plain cloth that can take its place. Vertices that `keep` refuses do not count. */
+export function toneOf({index, groups, attributes: {uv}}, materials, keep, tone = new THREE.Color()) {
+  const sum = [0, 0, 0];
+  let n = 0;
+  materials.forEach(({map}, i) => {
+    if (!map) return;
+    const {data, width, height} = map.image.data ? map.image : pixels(map.image), {start, count} = groups[i] ?? {start: 0, count: index.count};
+    for (let t = start; t < start + count; t += 3) {
+      const v = index.getX(t);
+      if (!keep(v)) continue;
+      const at = (c, size) => Math.floor((c - Math.floor(c)) * size), o = (at(uv.getY(v), height) * width + at(uv.getX(v), width)) * 4;
+      if (data[o + 3] < 128) continue;
+      for (let k = 0; k < 3; k++) sum[k] += linear[data[o + k]];
+      n++;
+    }
+  });
+  return n ? tone.setRGB(...sum.map(v => v / n)) : tone.copy(materials[0].color);
 }
 
 // --- layers ----------------------------------------------------------------------
@@ -211,7 +231,7 @@ class Grid {
         const h = (fx * rx + fy * ry + fz * rz) / det;
         if (h < from || h > to || (first ? h >= best : h <= best)) continue;
         best = h;
-        this.hit = t;
+        this.hit = t; this.u = u; this.v = v;
       }
     }
     return best;
@@ -233,7 +253,7 @@ function outward(pak, N) {
   return out;
 }
 
-const GAP = .0035;
+const GAP = .0035, CLOSE = .025, WAIST = 1.04; // metres; the waist of the average body
 
 /** How far inner and outer cloth overlap, per vertex of each. Deeper than `deep` is something else. */
 function overlaps(inner, outer, deep) {
@@ -326,14 +346,35 @@ function boxOf(P, used) {
   return {lo, hi};
 }
 
+/** What lies below a loose top at the hips moves along with it. Else a waistband comes through the top when a leg is lifted. */
+function follow(inner, outer) {
+  const over = outer.grid ??= new Grid(outer.P, outer.index, outer.out), {P, out, geometry, pak} = inner, names = ['skinIndex', 'skinWeight'];
+  const [from, amount] = names.map(n => outer.geometry.attributes[n].array), [bones, weights] = names.map(n => geometry.attributes[n].clone());
+  for (const v of inner.used) {
+    const i = v * 3, share = new Map();
+    if (pak.arrays.position[i + 1] > WAIST || !(over.meet(P[i], P[i + 1], P[i + 2], out[i], out[i + 1], out[i + 2], -CLOSE, CLOSE, true) <= CLOSE)) continue;
+    [1 - over.u - over.v, over.u, over.v].forEach((part, c) => {
+      for (let k = 0, o = outer.index[over.hit + c] * 4; k < 4; k++, o++) share.set(from[o], (share.get(from[o]) ?? 0) + amount[o] * part);
+    });
+    const most = [...share].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = most.reduce((s, [, w]) => s + w, 0);
+    for (let k = 0; k < 4; k++) {
+      bones.array[v * 4 + k] = most[k]?.[0] ?? 0;
+      weights.array[v * 4 + k] = Math.round((most[k]?.[1] ?? 0) / sum * 65535);
+    }
+  }
+  geometry.setAttribute('skinIndex', bones);
+  geometry.setAttribute('skinWeight', weights);
+}
+
 /**
  * Keeps layers apart. Inner cloth is first pressed towards the skin as far as there is room, then
  * outer cloth is pushed off the skin and off what lies below it. Shoes, hats and other rigid
  * things keep their shape and pull in whatever is inside them. Garments must be sorted by layer
  * and already trimmed (parts hidden under others removed), so only what shows is worked on.
  *   garments: [{geometry, pak}], V: the person's vertices
+ * Yields between its steps, for whoever wants to pause there; separate() goes through without a stop.
  */
-export function separate(garments, V, model) {
+export function* separating(garments, V, model) {
   if (!garments.length) return;
   const {start, count} = model.meta.groups.find(g => g.name === 'skin');
   const triangles = model.triangles.subarray(start, start + count);
@@ -370,18 +411,24 @@ export function separate(garments, V, model) {
   }
   const usedSkin = [...new Set(bare)];
   const skin = {P: V, index: bare, used: usedSkin, out: N, box: boxOf(V, usedSkin), layer: -1};
+  yield;
 
   for (let round = 0; round < 2; round++) {
-    layers.forEach((outer, i) => {
+    for (const [i, outer] of layers.entries()) {
       for (const inner of [skin, ...layers.slice(0, i)]) {
         if (inner.layer === outer.layer || (outer.rigid && (inner.rigid || inner === skin))) continue;
         const found = overlaps(inner, outer, inner === skin ? .02 : .045);
+        yield;
         if (!found) continue;
         if (outer.rigid) shift(inner, found.pull, -1, spread);
         else if (round || inner.rigid || inner === skin) shift(outer, found.push, 1, spread);
         else shift(inner, found.pull, -1, spread, roomBelow(inner, V));
       }
-    });
+    }
   }
   for (const {geometry, pak, moved} of layers) if (moved) finishNormals(geometry, pak);
+  const tops = layers.filter(l => l.layer > 2 && l.layer < 6 && !l.rigid && !hangs(l.pak));
+  for (const inner of layers) if (inner.layer <= 2 && !inner.rigid) for (const outer of tops) follow(inner, outer);
 }
+
+export const separate = (...args) => void [...separating(...args)];

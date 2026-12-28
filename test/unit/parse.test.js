@@ -598,3 +598,13 @@ test('the built catalogues take any words too', {skip: !real}, () => {
     assertComplete(read(text, i, {}, real), real, text);
   }
 });
+
+test('emojis and other signs are no words', () => {
+  for (const text of ['\u{1F600}\uFE0F\u{1F3FD}\u200D\u{1F9D4}\uFE0F', '...!', '\u060C\u061F']) {
+    const {chips, notes} = read(text);
+    assert.equal(chips.length, 0);
+    assert.deepEqual(notes.map(n => n.text), ['There are no words in this, so it could be anybody.'], text);
+  }
+  assert.deepEqual(read('\u{1F3B8}\uFE0F tall man').notes, []);
+  assert.deepEqual(read('  ').notes, []);
+});

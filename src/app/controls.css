@@ -1,0 +1,65 @@
+/* The controls of controls.js. What is chosen gets the red pencil loop (.mark, in css/base.css). */
+.field > legend { font-weight: 600; }
+
+/* A few words to choose one of */
+.seg { display: flex; flex-wrap: wrap; margin: 0 -10px; }
+.opt { position: relative; display: inline-flex; }
+.opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.opt .mark { --mi: 3px -1px; display: grid; place-items: center; min-height: 44px; padding: 0 11px; color: var(--soft); white-space: nowrap; }
+.opt:hover .mark { color: var(--ink); }
+.opt input:checked + .mark { color: var(--ink); font-weight: 600; }
+.opt input:focus-visible + .mark { outline: 2px solid var(--pencil); border-radius: 8px; }
+
+/* Colours */
+.swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin: 4px -6px 0; }
+.field:disabled .swatches { opacity: .4; }
+.sw { position: relative; display: grid; place-items: center; height: 44px; }
+.sw input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.sw .mark { --mi: -6px; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; background: var(--c); }
+.sw .none { background: linear-gradient(to top right, transparent 47%, var(--soft) 47% 53%, transparent 53%); }
+.sw .mix { background: linear-gradient(135deg, #c4261a, #e8a93a 30%, #5f8f5a 55%, #3f7fb5 78%, #8a5fb0); }
+.sw.own .mix { background: var(--c); }
+.sw.own .mark::after { content: ''; }
+.sw input:focus-visible + .mark { outline: 2px solid var(--pencil); outline-offset: 3px; }
+
+/* A slider */
+.range { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 12px; }
+.range label { font-weight: 500; }
+.range output { font: 600 var(--t16)/1.3 var(--display); font-variation-settings: 'wdth' var(--out-wdth, 100); }
+.range input { grid-column: 1 / -1; width: 100%; height: 44px; margin: -4px 0; appearance: none; background: none; cursor: pointer; touch-action: pan-y; }
+.range input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--ink) calc(var(--at) * 100%), var(--line) 0); }
+.range input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: -10px; appearance: none; border: 2px solid var(--sheet); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.range input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+.range input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--ink); }
+.range input::-moz-range-thumb { width: 20px; height: 20px; border: 2px solid var(--sheet); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.range input:focus-visible { outline: 0; }
+.range input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--pencil); outline-offset: 3px; }
+.range input:focus-visible::-moz-range-thumb { outline: 2px solid var(--pencil); outline-offset: 3px; }
+.range .ends { grid-column: 1 / -1; display: flex; justify-content: space-between; margin-top: -8px; font-size: var(--t14); color: var(--soft); }
+
+/* On and off */
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; cursor: pointer; }
+.switch small { display: block; font-size: var(--t14); color: var(--soft); }
+.switch input { position: relative; flex: none; width: 46px; height: 28px; margin: 0; appearance: none; border: 1.5px solid var(--rim); border-radius: 14px; cursor: pointer; transition: background-color var(--quick); }
+.switch input::before { content: ''; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: var(--rim); transition: transform var(--quick); }
+.switch input:checked { border-color: var(--solid); background: var(--solid); }
+.switch input:checked::before { transform: translateX(18px); background: var(--on-solid); }
+
+.search { position: relative; display: block; }
+.search .icon { position: absolute; left: 13px; top: 12px; color: var(--soft); pointer-events: none; }
+.search input { width: 100%; height: 44px; padding: 0 14px 0 42px; appearance: none; border: 1px solid var(--rim); border-radius: 10px; background: var(--field); }
+.search ::-webkit-search-cancel-button { width: 18px; height: 18px; appearance: none; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4 4l10 10M14 4L4 14' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); cursor: pointer; }
+
+/* Pictures to choose one of. `.thing` shows one place on a sheet of small pictures (thumbs.js). */
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }
+.thing { display: block; background-repeat: no-repeat; }
+.item { position: relative; font-size: var(--t14); line-height: 1.25; text-align: center; }
+.item input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.item .mark { --mi: -2px -3px -1px; display: block; height: 100%; padding: 4px 5px 8px; border-radius: 10px; }
+.item:hover .mark { background: var(--tint); }
+.item input:checked + .mark { font-weight: 600; }
+.item input:focus-visible + .mark { outline: 2px solid var(--pencil); }
+.item .thing { width: 100%; margin-bottom: 4px; aspect-ratio: 4 / 5; }
+.item .empty { display: grid; place-items: center; color: var(--soft); }
+.item .lab { display: block; padding: 0 3px; overflow-wrap: break-word; text-wrap: balance; }
+@media (max-width: 767.98px) { .opt .mark { min-width: 44px; } }

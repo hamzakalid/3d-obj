@@ -10,6 +10,8 @@ const CENTRE = [0, 1.6, .035]; // middle of the skull on the average body
 const HEAD_BONE = 5;
 const W = 72, H = 40; // cells of a Dome
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Cells of a Dome's row that lie as far apart as neighbours do at its middle: they get narrow towards the crown. */
+const apart = row => Math.min(W / 2, Math.ceil(.9 / Math.max(.02, Math.sin(row / (H - 1) * Math.PI))));
 
 /** Loads what a hair item needs: {...item, pak, maps}. */
 export async function loadHair(library, item) {
@@ -44,8 +46,10 @@ function readStrands(bitmap) {
 function dye({width, height, light, alpha}, color) {
   const base = new THREE.Color(color), hsl = base.getHSL({}, THREE.SRGBColorSpace);
   const warm = hsl.h > .04 && hsl.h < .2 && hsl.s > .08, grey = Math.max(0, 1 - hsl.s * 6);
-  const dark = new THREE.Color().setHSL(warm ? hsl.h * .72 : hsl.h, Math.min(1, hsl.s * 1.12), hsl.l * (.24 + .3 * hsl.l + .12 * grey * hsl.l), THREE.SRGBColorSpace);
-  const pale = new THREE.Color().setHSL(hsl.h, hsl.s * .86, Math.min(1, hsl.l * (1.25 - .2 * hsl.l) + .035), THREE.SRGBColorSpace);
+  // In fair hair every strand shows, ash beside gold; in one even yellow it looks like plastic.
+  const fair = warm ? clamp((hsl.l - .4) / .25, 0, 1) : 0, spread = 1 + .6 * fair;
+  const dark = new THREE.Color().setHSL(warm ? hsl.h * (.72 + .16 * fair) : hsl.h, Math.min(1, hsl.s * (1.12 - .42 * fair)), hsl.l * (.24 + .3 * hsl.l + .12 * grey * hsl.l), THREE.SRGBColorSpace);
+  const pale = new THREE.Color().setHSL(hsl.h, hsl.s * (.86 - .14 * fair), Math.min(1, hsl.l * (1.25 - .2 * hsl.l) + .035), THREE.SRGBColorSpace);
   // The stage's tone mapping takes away a few percent of grey, which would turn dark browns orange.
   for (const c of [dark, base, pale]) {
     const low = Math.min(c.r, c.g, c.b), veil = .7 * (low < .04 ? Math.sqrt(low / 6.25) - low : .04);
@@ -54,7 +58,8 @@ function dye({width, height, light, alpha}, color) {
   // stored relative to the brightest shade, so dark hair keeps its fine steps
   const top = Math.min(1, Math.max(pale.r, pale.g, pale.b)), table = new Uint8Array(1024), c = new THREE.Color();
   for (let i = 0; i < 256; i++) {
-    if (i < MIDDLE) c.copy(dark).lerp(base, i / MIDDLE); else c.copy(base).lerp(pale, (i - MIDDLE) / (255 - MIDDLE));
+    const t = clamp(MIDDLE + (i - MIDDLE) * spread, 0, 255);
+    if (t < MIDDLE) c.copy(dark).lerp(base, t / MIDDLE); else c.copy(base).lerp(pale, (t - MIDDLE) / (255 - MIDDLE));
     c.multiplyScalar(1 / top).convertLinearToSRGB();
     table.set([c.r, c.g, c.b].map(v => 255 * Math.min(1, v)), i * 4);
   }
@@ -95,7 +100,7 @@ class Dome {
   finish() {
     this.known = new Dome(this.centre, true);
     this.r.forEach((r, i) => { if (r !== this.none) this.known.r[i] = 1; });
-    this.known.soften(2);
+    this.known.around(Math.max).around(Math.min).soften(2);
     for (let round = 0; round < 5; round++) {
       const from = this.r.slice();
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -103,7 +108,7 @@ class Dome {
         if (own !== this.none && round < 4) continue;
         let sum = 0, weight = 0;
         for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-          const r = from[clamp(j + b, 0, H - 1) * W + (i + a + W) % W], w = a || b ? 1 : 4;
+          const r = from[clamp(j + b, 0, H - 1) * W + (i + a * apart(j) + W) % W], w = a || b ? 1 : 4;
           if (r !== this.none) { sum += r * w; weight += w; }
         }
         if (weight) this.r[j * W + i] = own === this.none ? sum / weight : this.pick(own, sum / weight);
@@ -119,11 +124,11 @@ class Dome {
     }
   }
 
-  /** Takes the innermost of each cell and its neighbours, so nothing between them is missed. */
-  tighten() {
+  /** Gives each cell the most or the least of itself and its neighbours. */
+  around(pick) {
     const from = this.r.slice();
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-      this.r[j * W + i] = Math.min(this.r[j * W + i], from[clamp(j + b, 0, H - 1) * W + (i + a + W) % W]);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) for (let b = -1; b <= 1; b++) for (let a = -apart(j); a <= apart(j); a++) {
+      this.r[j * W + i] = pick(this.r[j * W + i], from[clamp(j + b, 0, H - 1) * W + (i + a + W) % W]);
     }
     return this;
   }
@@ -145,12 +150,14 @@ class Dome {
   }
 }
 
+const isEar = (T, o) => Math.abs(T[o]) > .076 && T[o + 1] > 1.53 && T[o + 1] < 1.615 && T[o + 2] < .07;
+
 /** Domes of a head: the skull alone, and with its ears. */
 function headDomes(model, V, centre) {
   const T = model.a.position, skull = new Dome(centre, true), ears = new Dome(centre, true);
   for (const v of model.headSkin) {
-    const o = v * 3, ear = Math.abs(T[o]) > .076 && T[o + 1] > 1.53 && T[o + 1] < 1.615 && T[o + 2] < .07;
-    if (!ear) skull.add(V[o], V[o + 1], V[o + 2]);
+    const o = v * 3;
+    if (!isEar(T, o)) skull.add(V[o], V[o + 1], V[o + 2]);
     ears.add(V[o], V[o + 1], V[o + 2]);
   }
   return [skull.finish(), ears.finish()];
@@ -175,7 +182,7 @@ function hatDome(human, centre) {
       dome.add(...p);
     }
   }
-  return dome.tighten().flare(.7);
+  return dome.around(Math.min).flare(.45); // so that nothing between the points is missed
 }
 
 export class Hair {
@@ -213,26 +220,72 @@ export class Hair {
     // the middle moves with the skull, whatever the person's height
     for (const v of skin) for (let k = 0; k < 3; k++) centre[k] += (V[v * 3 + k] - T[v * 3 + k]) / skin.length;
     const usual = model.headDomes ??= headDomes(model, T, CENTRE), own = headDomes(model, V, centre), hat = capped ? hatDome(this.human, centre) : null;
+    const drawn = new Set(); // short hair on the skin itself, which it cannot leave
+    for (const {start, count, soft} of pak.meta.groups) if (soft) for (const v of geometry.index.array.subarray(start, start + count)) drawn.add(v);
     for (let o = 0; o < P.length; o += 3) {
-      if (P0[o + 1] < 1.48) continue;
+      if (P0[o + 1] < 1.48 || drawn.has(o / 3)) continue;
       const [u0, v0, r0] = usual[0].place(P0[o], P0[o + 1], P0[o + 2]);
-      const fade = clamp((P0[o + 1] - 1.48) / .06, 0, 1) * clamp(usual[0].known.at(u0, v0) * 2 - 1, 0, 1); // the domes say nothing about the neck
-      if (!fade) continue;
+      const high = clamp((P0[o + 1] - 1.48) / .06, 0, 1), [fade, under] = usual.map(d => high * clamp(d.known.at(u0, v0) * 2 - 1, 0, 1)); // the domes say nothing about the neck
+      if (!under) continue;
       const [u, v, r] = own[0].place(P[o], P[o + 1], P[o + 2]);
       let to = r;
       for (let d = 0; d < 2; d++) {
         const gap = r0 - usual[d].at(u0, v0), out = own[d].at(u, v) + clamp(gap, .002, .008) - r;
         if (out > 0) to = Math.max(to, r + out * clamp(1 + gap / .005, 0, 1)); // hair under or behind the ear stays there
       }
+      to = r + Math.min(to - r, .03) * fade;
       if (hat) {
         const skin = own[0].at(u, v), room = Math.max(.0015, hat.at(u, v) - .005 - skin), x = (to - skin) / room;
         const ear = Math.min(to, own[1].at(u, v) + .003, hat.at(u, v) - .005);
-        if (x > .5) to = Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x)));
+        if (x > .5) to += (Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x))) - to) * under;
       }
-      const s = 1 + (clamp(to - r, -.4, .03) * fade) / r;
+      const s = to / r;
       for (let k = 0; k < 3; k++) P[o + k] = centre[k] + (P[o + k] - centre[k]) * s;
     }
+    if (pak.meta.overEars && !capped) this.overEars(V, usual[0]);
     finishNormals(geometry, pak);
+    const N = geometry.attributes.normal.array, n = new THREE.Vector3(), out = new THREE.Vector3(), done = new Set();
+    for (const {start, count, round} of pak.meta.groups) if (round) { // lit like the ball of hair they stand in
+      for (const v of geometry.index.array.subarray(start, start + count)) {
+        if (done.has(v)) continue;
+        done.add(v);
+        out.fromArray(P, v * 3).sub(n.fromArray(centre)).normalize();
+        n.fromArray(N, v * 3).multiplyScalar(.45).add(out).normalize().toArray(N, v * 3);
+      }
+    }
+  }
+
+  /** Lays hair that hangs beside the head over this person's ears, however far they stick out. */
+  overEars(V, skull) {
+    const {human: {model}, item: {pak}, geometry} = this, T = model.a.position, P = geometry.attributes.position.array, P0 = pak.arrays.position;
+    const on = pak.meta.groups[0], loose = [...new Set(geometry.index.array.subarray(on.start, on.start + on.count))].filter(v => {
+      const [x, y, z] = P0.subarray(v * 3, v * 3 + 3);
+      if (Math.abs(x) < .05 || Math.abs(y - 1.57) > .08 || Math.abs(z - .03) > .06) return false;
+      const [u, down, r] = skull.place(x, y, z);
+      return r - skull.at(u, down) > .003;
+    });
+    for (const side of [-1, 1]) {
+      const ear = model.headSkin.filter(v => T[v * 3] * side > 0 && isEar(T, v * 3));
+      const hair = loose.filter(v => P[v * 3] * side > 0).map(v => {
+        const x = P[v * 3] * side, y = P[v * 3 + 1], z = P[v * 3 + 2];
+        let least = 0;
+        for (const e of ear) {
+          const dy = y - V[e * 3 + 1], dz = z - V[e * 3 + 2];
+          least = Math.max(least, V[e * 3] * side + .005 - (dy > 0 ? .9 : .6) * Math.max(0, Math.hypot(dy, dz) - .008));
+        }
+        return {o: v * 3, x, y, z, need: .004 * Math.log1p(Math.exp((least - x) / .004))};
+      });
+      // the outermost hair says how far, and what lies beneath moves with it, so that no layer comes through another
+      const top = hair.filter(a => !hair.some(b => b.x > a.x + .002 && Math.hypot(a.y - b.y, a.z - b.z) < .006));
+      for (const a of hair) {
+        let sum = 0, weight = 1e-9;
+        for (const b of top) {
+          const w = Math.exp(-((a.y - b.y) ** 2 + (a.z - b.z) ** 2) / .006 ** 2);
+          sum += w * b.need; weight += w;
+        }
+        P[a.o] += side * sum / weight;
+      }
+    }
   }
 
   /** Materials, and shading per vertex: darker between locks and at the roots, lighter at the tips. */
@@ -251,7 +304,7 @@ export class Hair {
     const make = (g, soft) => {
       const map = maps[g.image], gain = Math.min(1, 1.15 * map.userData.top), gloss = g.gloss ?? 1;
       return new THREE.MeshPhysicalMaterial({
-        color: new THREE.Color(gain, gain, gain), map, vertexColors: !!tone, side: THREE.DoubleSide,
+        color: new THREE.Color(gain, gain, gain), map, vertexColors: !!tone, side: g.round ? THREE.FrontSide : THREE.DoubleSide,
         // a high ior with little intensity: bright highlights, but no grey sheen at grazing angles
         roughness: .85 - .4 * gloss, ior: 1.45 + .4 * gloss, specularIntensity: (.3 + .25 * gloss) * sheen, specularColorMap: map,
         ...(g.normal === undefined ? {bumpMap: map, bumpScale: .4} : {normalMap: maps[g.normal]}),
@@ -348,7 +401,7 @@ const HEAD = new THREE.Quaternion(), Q0 = new THREE.Quaternion(), Q1 = new THREE
 function samples(model) {
   if (model.hairSamples) return model.hairSamples;
   const {position: T, skinIndex, skinWeight} = model.a, {start, count} = model.meta.groups[0], names = model.meta.bones;
-  const kinds = {head: [.07, .05], neck: [.045, .035], other: [.055, .045]}, taken = new Map(), out = [], seen = new Set();
+  const kinds = {head: [.07, .05], neck: [.045, .03], other: [.06, .035]}, taken = new Map(), out = [], seen = new Set();
   const cell = (x, y, z) => `${Math.floor(x / .05)},${Math.floor(y / .05)},${Math.floor(z / .05)}`;
   for (let i = start; i < start + count; i += 7) {
     const v = model.triangles[i], x = T[v * 3], y = T[v * 3 + 1], z = T[v * 3 + 2];

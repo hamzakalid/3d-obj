@@ -12,16 +12,17 @@ import sys
 
 import numpy as np
 from PIL import Image, ImageFilter
-from scipy.ndimage import binary_dilation, gaussian_filter
+from scipy.ndimage import binary_dilation, gaussian_filter, gaussian_filter1d, map_coordinates
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.spatial import cKDTree
 
 import shape
-from bind import Host, attach, save_bound, top
+from bind import Host, attach, save_bound, top, weld
 from common import CACHE, HM_BODY, OUT, SRC, Surface, dump_json, smoothstep, vertex_normals
 from garments import (buried, carry, carve, clear_body, close_slits, compact, crop_uv, cut_off, decimate, dyed, flood, hexcolor,
                       hidden_skin, keep_height, lengthen, paint_parts, pieces, refine, shrink, soften, webp)
 from pak import read_pak
+from tailor import edges, glasses_links, smooth
 from wear_items import ITEMS
 
 AVATAR = SRC / 'vrm-avatar-maker' / 'web' / 'assets'
@@ -355,33 +356,6 @@ def shoe_links(P, F):
     return {**links, 'skinIndex': i.astype(np.uint8), 'skinWeight': w}
 
 
-def glasses_links(P):
-    """Hangs glasses on the nose bridge, temples and ears: they widen with the face but never warp."""
-    skin = np.where(host.ext & np.isin(host.joint_of, joints('head')))[0]
-    front, back = P[:, 2].max(), P[:, 2].min()
-    rim = P[P[:, 2] > front - .02]
-    half, y = rim[:, 0].max(), np.median(rim[:, 1])
-    tree = cKDTree(V[skin])
-
-    def spot(*p):
-        return skin[tree.query(p, k=2)[1]]
-    nose = spot(0, y, front - .015)
-    temple = [spot(s * half, y, front - .03) for s in (1, -1)]
-    ear = [spot(s * half, y, back + .02) for s in (1, -1)]
-    side = np.where(P[:, 0] > 0, 0, 1)
-    a = np.clip(np.abs(P[:, 0]) / half, 0, 1)
-    b = smoothstep(front - .03, back + .02, P[:, 2]) * (a > .8)
-    bi, bw = np.zeros((len(P), 8), np.int64), np.zeros((len(P), 8))
-    bi[:, 0:2], bw[:, 0:2] = nose, ((1 - a) * (1 - b))[:, None] / 2
-    bi[:, 2:4], bw[:, 2:4] = np.array(temple)[side], (a * (1 - b))[:, None] / 2
-    bi[:, 4:6], bw[:, 4:6] = np.array(ear)[side], b[:, None] / 2
-    bi[:, 6:] = bi[:, :1]
-    q = np.round(bw * 65535).astype(np.int64)
-    q[np.arange(len(P)), q.argmax(1)] += 65535 - q.sum(1)
-    return {'bindIndex': bi.astype(np.uint16), 'bindWeight': q.astype(np.uint16),
-            **bone_links({'head': np.ones(len(P))})}
-
-
 def fit(item, m):
     """Lifts the garment off the skin, ties it to the body and finds the skin it hides."""
     P, F, kind = m['P'], m['F'], item.get('fit', 'tight')
@@ -389,22 +363,23 @@ def fit(item, m):
     if kind == 'body':
         return P, m['links'], m['hides']
     if kind == 'glasses':
-        return P, glasses_links(P), None
+        return P, glasses_links(host, P), None
     if kind == 'hat':
         head = host.ext & np.isin(host.joint_of, joints('head'))
         P = clear_body(host, P, F, gap, [(np.ones(len(P), bool), head)])
         links = attach(host, P, F, loose=(-1, 0), smooth=40, zones=[(np.ones(len(P), bool), head)])
         links |= bone_links({'head': np.ones(len(P))})
         return P, links, hidden_skin(host, P, F, reach=.09, rim=.012, slack=.5)
-    if kind == 'mask':
-        P = clear_body(host, P, F, gap)
-        links = attach(host, P, F, smooth=10) | bone_links({'head': np.ones(len(P))})
-        return P, links, hidden_skin(host, P, F, rim=.006)
     if kind == 'shoe':
         left = P[:, 0] > 0
         z = [(left, LEGS['left'] & host.ext), (~left, LEGS['right'] & host.ext)]
         P = clear_body(host, P, F, gap, z)
         return P, shoe_links(P, F), hidden_skin(host, P, F, reach=.06, rim=.012, slack=.6)
+    if 'straight' in item:
+        P = hang_straight(P, (np.abs(P[:, 0]) < .3) & ~np.isin(REGION[m['ref']], ARM_LABELS), item['straight'])
+    if 'iron' in item:
+        lo, hi = item['iron']
+        P = smooth(P, F, np.prod(smoothstep(0, .025, np.minimum(P - lo, hi - P)), 1), 60)
     if kind == 'drape':
         P = clear_body(host, P, F, gap, zones(P, m, None), deep, spread=30)
         links = attach(host, P, F, loose=(.002, .03), smooth=20, skin_smooth=20, zones=zones(P, m, None), spacing=.035, k=12)
@@ -415,6 +390,8 @@ def fit(item, m):
     if kind == 'skirt':
         links = attach(host, P, F, loose=(.002, .025), smooth=24, skin_smooth=45, zones=z, spacing=.05, k=16)
         return P, skirt_links(P, links), hidden_skin(host, P, F, reach=.8, rim=.03, skirt=True)
+    if 'over' in item:
+        P = lay_over(P, F, m['part'], item['over'])
     if kind == 'loose':
         links = attach(host, P, F, loose=(.004, .04), smooth=14, skin_smooth=10, zones=z)
         return P, links, hidden_skin(host, P, F, reach=.12)
@@ -540,6 +517,104 @@ def swatches(item, m):
 
 # --- putting an item together --------------------------------------------------------
 
+def level_hem(P, goal, top, turn=None):
+    """Draws the cloth around the trunk out, from the height `top` down, until its hem lies level at the height `goal`.
+    turn: only so many degrees to each side of the front."""
+    on = (np.abs(P[:, 0]) < .24) & (P[:, 1] < top)
+    at, step = np.arctan2(P[:, 0], P[:, 2] - .02), np.pi / 36
+    turns = np.arange(-np.pi, np.pi, step)
+    low = np.array([P[on & (np.cos(at - t) > np.cos(step)), 1].min(initial=top - .01) for t in turns])
+    low = gaussian_filter1d(low, 1.5, mode='wrap')
+    aim = goal if turn is None else goal + (low - goal) * smoothstep(np.radians(turn - 25), np.radians(turn), np.abs(turns))
+    long = (top - aim) / (top - low)
+    Q = P.copy()
+    Q[on, 1] = top - (top - P[on, 1]) * np.interp(at[on], turns, long, period=2 * np.pi)
+    skin = host.F[host.ext[host.F].all(1)]
+    body = V, skin, smooth_normals(V, skin)
+    P = P.copy()
+    P[on] = keep_height(Q[on], (P[on], *body), body)
+    return P
+
+
+def hang_straight(P, trunk, top, lean=.05):
+    """Below the height `top` a jacket falls straight from the chest and the shoulder blades: it does not follow the waist in.
+    All layers of cloth at one spot (pockets, lining) move together."""
+    axis = np.array([0, .02])
+    out = P[:, [0, 2]] - axis
+    far, at = np.linalg.norm(out, axis=1), np.arctan2(out[:, 0], out[:, 1])
+    low = P[trunk, 1].min()
+    turns, rows = 60, int((top + .06 - low) / .015) + 1
+    i, j = ((at + np.pi) / (2 * np.pi) * turns).astype(int) % turns, ((top + .06 - P[:, 1]) / .015).astype(int)
+    own = trunk & (j >= 0)
+    R = np.full((turns, rows), -np.inf)
+    np.maximum.at(R, (i[own], j[own]), far[own])
+    seen = np.isfinite(R)
+    R = np.where(seen, R, 0)
+    share = gaussian_filter(np.float64(seen), 1.2, mode=('wrap', 'nearest'))
+    R = gaussian_filter(R, 1.2, mode=('wrap', 'nearest')) / np.maximum(share, 1e-6)
+    drop = np.arange(rows) * .015 * lean
+    straight = np.maximum.accumulate(np.where(share > .05, R, 0) + drop, 1) - drop
+    push = gaussian_filter(np.where(share > .05, straight - R, 0), 1.5, mode=('wrap', 'nearest'))
+    x, y = (at + np.pi) / (2 * np.pi) * turns - .5, (top + .06 - P[:, 1]) / .015 - .5
+    move = map_coordinates(push, [x, y], order=1, mode='grid-wrap') * smoothstep(0, .06, top + .03 - P[:, 1]) * own
+    move *= smoothstep(.01, .06, cKDTree(P[~trunk]).query(P)[0])  # the armholes stay closed
+    P = P.copy()
+    P[:, [0, 2]] += out / np.maximum(far, 1e-6)[:, None] * move[:, None]
+    return P
+
+
+def lay_over(P, F, part, over, gap=.003):
+    """Lifts belts and buckles (the pieces `over`) clear of the cloth they lie on, keeping their own thickness."""
+    P, on = P.copy(), np.isin(part, over)
+    under = F[~on[F[:, 0]]]
+    cloth = Surface(P, under)
+    N_under = smooth_normals(P, under)
+    near = cKDTree(P[on]).query_ball_point(P[on], .03)
+    for _ in range(3):
+        Q, f, b, _ = cloth.query(P[on])
+        n = np.einsum('ij,ijk->ik', b, N_under[under[f]])
+        S, g, c, _ = Surface(host.gnm.V, host.F).query(P[on])
+        n *= np.sign((n * np.einsum('ij,ijk->ik', c, host.N[host.F[g]])).sum(1, keepdims=True))
+        need = np.clip(gap - ((P[on] - Q) * n).sum(1), 0, .04)
+        need = np.array([need[k].max() for k in near])
+        P[on] += n * np.array([need[k].mean() for k in near])[:, None]
+    return P
+
+
+def along_arm(P, start, end):
+    """Metres from one joint of the arm on the same side of the body towards the next."""
+    out = np.empty(len(P))
+    for side, mine in (('left', P[:, 0] >= 0), ('right', P[:, 0] < 0)):
+        a, b = (host.gnm.joint(f'{side}_{j}') for j in (start, end))
+        out[mine] = (P[mine] - a) @ (b - a) / np.linalg.norm(b - a)
+    return out
+
+
+def off_the_arms(P, F, width):
+    """How far each point is from being cut when a strip of this width comes off the hem of a drape over the arms."""
+    first, at = weld(P)
+    e = np.sort(np.r_[at[F][:, [0, 1]], at[F][:, [1, 2]], at[F][:, [2, 0]]], 1)
+    e, n = np.unique(e, axis=0, return_counts=True)
+    a, b = P[first][e[n == 1]].transpose(1, 0, 2)
+    hem = np.concatenate([a + (b - a) * t for t in np.linspace(0, 1, 5)])
+    hem = hem[(np.abs(hem[:, 0]) > .1) & (hem[:, 1] < 1.45)]
+    return cKDTree(hem).query(P)[0] - width * smoothstep(1.12, 1.25, P[:, 1]) * smoothstep(.1, .16, np.abs(P[:, 0]))
+
+
+def even_rim(P, F, rounds=60):
+    """Takes the nicks out of a cut edge below the shoulders, and out of the cloth beside it."""
+    first, at = weld(P)
+    e = at[edges(P, F)]
+    A = coo_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(first),) * 2).tocsr()
+    Q, n = P[first], np.asarray(A.sum(1)).ravel()
+    share = ((n == 2) * smoothstep(1.42, 1.38, Q[:, 1]))[:, None]
+    A = A.multiply(1 / np.maximum(n, 1)[:, None]).tocsr()
+    for _ in range(rounds):
+        Q = Q + share * .5 * (A @ Q - Q)
+    near = cKDTree(P[first][n > 0]).query(P)[0]
+    return smooth(Q[at], F, (1 - smoothstep(0, .03, near)) * (n[at] == 0), 6)
+
+
 def build(item):
     source, name = item['src'].split(':')
     if source == 'body':
@@ -560,6 +635,14 @@ def build(item):
         P, uv, F, ref, part = compact(P, uv, F, ref, part)
         if 'zip' in item:
             P = close_slits(P, F, item['zip'], P[:, 1] < 1.35)
+        if 'short' in item:
+            P, uv, F, ref, part = cut_off(P, uv, F, off_the_arms(P, F, item['short']), ref, part)
+        if 'cuffs' in item:
+            P, uv, F, ref, part = cut_off(P, uv, F, item['cuffs'] - along_arm(P, 'elbow', 'hand'), ref, part)
+        if 'hem' in item:
+            P = level_hem(P, *item['hem'])
+        if 'zip' in item:
+            P = even_rim(P, F)
         if 'tuck' in item:
             P, uv, F, ref, part = lengthen(P, uv, F, host, item['tuck'], ref, part)
         P, uv, F, ref, part = decimate(P, uv, F, item.get('triangles', 9000), ref, part)
@@ -577,6 +660,10 @@ def build(item):
         s = m['part'][F[:, 0]] == k
         if facing[s].sum() < 0:
             F[s] = F[s][:, ::-1]
+    if 'over' in item:  # belts keep their front only: a rim this thin would bend the shading of the whole belt
+        n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        F = F[((n * out[F].mean(1)).sum(1) > .3) | ~np.isin(m['part'][F[:, 0]], item['over'])]
     images, group, mask, regions = cloth_tile(item, item['weave']) if 'weave' in item else \
         swatches(item, m) if 'swatches' in item else painted(item, m)
     group |= {'fabric': item['fabric']} | ({'sides': 2} if item.get('sides', 1) == 2 else {})

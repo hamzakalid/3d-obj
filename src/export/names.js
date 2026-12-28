@@ -59,6 +59,9 @@ export const hairName = (chain, at, naming) => {
   return naming === 'unreal' ? `hair_${c}_${k}` : `Hair_${c}_${k}`;
 };
 
+/** The name of joint `at` in the skirt's string number `chain`. */
+export const skirtName = (chain, at, naming) => hairName(chain, at, naming).replace(/^hair/i, h => (h === 'hair' ? 'skirt' : 'Skirt'));
+
 /** A name that is safe in every file system and program: `Black suit (slim)` -> `Black_suit_slim`. */
 export const safeName = (text, other = 'Character') =>
   (text.normalize('NFKD').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || other).replace(/^(con|prn|aux|nul|(com|lpt)\d)$/i, '$&_'); // Windows keeps these

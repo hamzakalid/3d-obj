@@ -4,17 +4,25 @@ export const SLOTS = [
   ['outfit', 'Outfits', ['full', 'suit']],
   ['dress', 'Dresses', ['dress']],
   ['top', 'Tops', ['top']],
-  ['bottom', 'Trousers and skirts', ['bottom']],
-  ['outer', 'Jackets and coats', ['outer']],
+  ['bottom', 'Trousers, skirts', ['bottom']],
+  ['outer', 'Jackets, coats', ['outer']],
   ['shoes', 'Shoes', ['shoes']],
-  ['head', 'Hats and headwear', ['head']],
+  ['head', 'Hats', ['head']],
   ['scarf', 'Scarves', ['scarf']],
-  ['face', 'Glasses and masks', ['face']],
-  ['neck', 'Neck', ['neck']],
+  ['face', 'Glasses, masks', ['face']],
+  ['neck', 'Around the neck', ['neck']],
   ['hands', 'Gloves', ['hands']],
-  ['socks', 'Socks and tights', ['socks']],
+  ['socks', 'Socks, tights', ['socks']],
   ['under', 'Underwear', ['under']]
 ];
+
+const COLOURED = /^(?:(?:pale|dark|light|bright) )?(?:brown|red|blue|navy|grey|green|black|white|pink|purple|beige|yellow)(?: leather)? /i;
+export const colourOf = (w, region) => w.colors?.[region.name] ?? region.color ?? '#888888';
+/** What to call a garment as it is worn: a “White dress shirt” in blue is a “Dress shirt”. */
+export function nameOf(w, item) {
+  const [region, more] = item.regions ?? [];
+  return !region || more || colourOf(w, region) === region.color ? item.name : item.name.replace(COLOURED, '').replace(/^./, c => c.toUpperCase());
+}
 
 // Putting on the first takes off the rest.
 const REPLACES = {
@@ -27,7 +35,8 @@ const REPLACES = {
 };
 // Hats, hoods that are up and headscarves: one at a time.
 const onHead = item => item?.slot === 'head' || Boolean(item?.hood);
-const fits = (item, gender) => !item.gender || item.gender === 'any' || (item.gender === 'male') === (gender >= .5);
+/** Whether something was made for somebody like this. */
+export const fits = (item, gender) => !item.gender || item.gender === 'any' || (item.gender === 'male') === (gender >= .5);
 
 /** Which halves of the body an item covers. Thin layers under the clothes tell by their words. */
 function covers(item) {
@@ -54,7 +63,10 @@ export function dressed(wear, all, gender) {
 export function putOn(wear, item, all, gender) {
   const of = w => all.find(i => i.id === w.id), slotOf = w => of(w)?.slot, gone = REPLACES[item.slot] ?? [item.slot];
   const lost = wear.some(w => ['full', 'suit', 'dress'].includes(slotOf(w)));
-  const next = wear.filter(w => !gone.includes(slotOf(w))).flatMap(w => {
+  // What was only there so that nobody goes without is not needed under something real.
+  const stopgap = w => item.slot !== 'under' && slotOf(w) === 'under' && covers(of(w)).some(half => covers(item).includes(half))
+    && dressed(wear.filter(i => i !== w), all, gender).some(i => i.id === w.id);
+  const next = wear.filter(w => !gone.includes(slotOf(w)) && !stopgap(w)).flatMap(w => {
     if (!onHead(item) || !onHead(of(w))) return [w];
     // A hoodie makes room for a hat, but something else has to take its place.
     const instead = covers(of(w)).some(half => half !== 'head' && half !== 'scarf') && plain(all.filter(i => i.slot === slotOf(w) && !i.hood), gender);

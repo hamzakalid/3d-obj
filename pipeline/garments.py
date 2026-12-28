@@ -171,7 +171,8 @@ def clear_body(host, P, F, gap, zones=None, deep=.035, above=.05, fade=(.02, .1)
             n = np.einsum('ij,ijk->ik', b, N[tri[f]])
             n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
             h = ((P[s] - Q) * n).sum(1)
-            lack = np.where(h > -deep, np.maximum(gap - h, 0), 0)
+            close = np.linalg.norm(P[s] - Q, axis=1) < deep + gap  # not cloth between the legs, far beside the skin
+            lack = np.where(close & (h > -deep), np.maximum(gap - h, 0), 0)
             for k in range(3):
                 np.maximum.at(need, tri[f][:, k], np.where(b[:, k] > .15, lack, 0))
             spots.append((s, tri[f], b, n, h))

@@ -96,6 +96,8 @@ def cut(body, field, offset, bridge=8, inside=None, values=()):
     """The skin where field (metres from the edge, per GNM vertex) > 0, moved out by `offset`.
     values: arrays over the GNM vertices to bring along. Returns P, uv, F, the open edges and the values."""
     i, j, s, F, rims = clip(body.tri, field[body.vmap])
+    corner = np.where(s > 1 - 1e-9, body.vmap[j], -1 - np.arange(len(s)))[F]  # where field is 0 at a corner, faces shrink to nothing
+    F = F[(corner != np.roll(corner, 1, 1)).all(1)]
     lift = body.bridged(field > (-.03 if inside is None else inside), bridge) if bridge else 0
     a, b, t = body.vmap[i], body.vmap[j], s[:, None]
     out = body.V + body.N * np.broadcast_to(offset + lift, len(body.V))[:, None]
@@ -229,10 +231,11 @@ def fall(outline, y, ease, taper, flare):
 
 
 def hang(body, y, start=None, mask=None, centre=(0, .025), ease=.008, taper=.2, flare=0, wave=None, columns=132,
-         join=.05, hem=.018, bands=()):
+         join=.05, hem=.008, bands=(), repeat=.05):
     """A tube of cloth with rows at heights y (falling). start: ring of points it hangs from, else y[0]
     is a free upper edge. wave: (function of angle, amplitude per height). bands: [(from, to, thickness)],
-    belts and waistbands that stand out. Returns P, uv in metres and F; the first ring keeps the order of `start`."""
+    belts and waistbands that stand out. repeat: metres after which a print starts anew. Returns P, uv in metres and F;
+    the first ring keeps the order of `start`."""
     mask = body.ext & ~body.arms if mask is None else mask
     y = np.asarray(y, float)
     if start is None:
@@ -267,11 +270,11 @@ def hang(body, y, start=None, mask=None, centre=(0, .025), ease=.008, taper=.2, 
     if hem:  # turned in; the edge itself is double, so that each side keeps its own direction
         d = (P[-1] - [centre[0], y[-1], centre[1]]) * [1, 0, 1]
         d /= np.linalg.norm(d, axis=1, keepdims=True)
-        P = np.r_[P, (P[-1] - d * .0004)[None], (P[-1] - d * .003 + [0, hem, 0])[None]]
+        P = np.r_[P, (P[-1] - d * .0004)[None], (P[-1] - d * .0015 + [0, hem, 0])[None]]
     rows, n = P.shape[:2]
     size = np.linalg.norm(np.roll(P, -1, 1) - P, axis=2)
     k = len(y) // 2  # prints are neither squeezed at the waist nor stretched at the hem too much
-    u = np.r_[0, np.cumsum(size[k])] * np.round(1 / .05 * size[k].sum()) * .05 / size[k].sum()
+    u = np.r_[0, np.cumsum(size[k])] * max(np.round(size[k].sum() / repeat), 1) * repeat / size[k].sum()
     v = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1))]
     P = np.concatenate([P, P[:, :1]], 1)
     uv = np.stack(np.broadcast_arrays(u[None], v[:, None]), -1)
@@ -367,9 +370,55 @@ def on_head(body, P):
     head = body.head & ~(body.host.gnm.group('ears') > .1)
     links = attach(body.host, P, np.zeros((0, 3), int), loose=(-1, 0), smooth=0, skin_smooth=0, zones=[(np.ones(len(P), bool), head)],
                    spacing=.06)
-    bone = np.zeros((len(P), 4), np.uint8), np.zeros((len(P), 4), np.uint16)
-    bone[0][:], bone[1][:, 0] = body.host.bones.index('head'), 65535
-    return {**links, 'skinIndex': bone[0], 'skinWeight': bone[1]}
+    return {**links, **with_head(body.host, len(P))}
+
+
+def with_head(host, count):
+    """Bones for things that move with the head and nothing else."""
+    index, weight = np.zeros((count, 4), np.uint8), np.zeros((count, 4), np.uint16)
+    index[:], weight[:, 0] = host.bones.index('head'), 65535
+    return {'skinIndex': index, 'skinWeight': weight}
+
+
+def glasses_links(host, P):
+    """Hangs glasses on the nose bridge, temples and ears: they widen with the face but never warp."""
+    skin = np.where(host.ext & (host.joint_of == host.gnm.names.index('head')))[0]
+    front, back = P[:, 2].max(), P[:, 2].min()
+    rim = P[P[:, 2] > front - .02]
+    half, y = rim[:, 0].max(), np.median(rim[:, 1])
+    tree = cKDTree(host.gnm.V[skin])
+
+    def spot(*p):
+        return skin[tree.query(p, k=2)[1]]
+    nose = spot(0, y, front - .015)
+    temple = [spot(s * half, y, front - .03) for s in (1, -1)]
+    ear = [spot(s * half, y, back + .02) for s in (1, -1)]
+    side = np.where(P[:, 0] > 0, 0, 1)
+    a = np.clip(np.abs(P[:, 0]) / half, 0, 1)
+    b = smoothstep(front - .03, back + .02, P[:, 2]) * (a > .8)
+    bi, bw = np.zeros((len(P), 8), np.int64), np.zeros((len(P), 8))
+    bi[:, 0:2], bw[:, 0:2] = nose, ((1 - a) * (1 - b))[:, None] / 2
+    bi[:, 2:4], bw[:, 2:4] = np.array(temple)[side], (a * (1 - b))[:, None] / 2
+    bi[:, 4:6], bw[:, 4:6] = np.array(ear)[side], b[:, None] / 2
+    bi[:, 6:] = bi[:, :1]
+    q = np.round(bw * 65535).astype(np.int64)
+    q[np.arange(len(P)), q.argmax(1)] += 65535 - q.sum(1)
+    return {'bindIndex': bi.astype(np.uint16), 'bindWeight': q.astype(np.uint16),
+            **with_head(host, len(P))}
+
+
+def on_face(body, P, F, horns=None):
+    """Masks and tight hoods follow the skin, except that of the ears. horns: below 0 where parts keep their shape."""
+    zones = [(np.ones(len(P), bool), body.ext & ~(body.host.gnm.group('ears') > .1))]
+    links = {**attach(body.host, P, F, smooth=10, zones=zones), **with_head(body.host, len(P))}
+    if horns is not None:
+        stiff = on_head(body, P)
+        links = {k: np.where((horns < 0)[:, None], stiff[k], a) for k, a in links.items()}
+    return links
+
+
+def under_mask(body, P, F):
+    return hidden_skin(body.host, P, F, rim=.03, also=body.host.gnm.group('ears') > .1)
 
 
 def under_hat(body, P, F):

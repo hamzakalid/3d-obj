@@ -41,13 +41,13 @@ function outward({pak: {arrays: {bindIndex, bindWeight}}}, N) {
   });
 }
 
-/** How far a sample of the visible points of `inner` stand out above `outer`, for those that do. */
-function pokes(inner, outer, V) {
+/** How far one in `every` of the visible points of `inner` stand out above `outer`, for those that do (or lie below it, if way is 1), and which. */
+function pokes(inner, outer, V, way = -1, every = 6) {
   const N = normalsOf(V, model.triangles), out = outward(inner, N), faces = outward(outer, N);
   const P = inner.geometry.attributes.position.array, Q = outer.geometry.attributes.position.array, index = outer.geometry.index.array;
-  const points = [...new Set(inner.geometry.index.array)].filter((_, i) => i % 6 === 0), found = [];
+  const points = [...new Set(inner.geometry.index.array)].filter((_, i) => i % every === 0), found = [], at = [];
   for (const v of points) {
-    const p = [...P.subarray(v * 3, v * 3 + 3)], d = out[v].map(x => -x);
+    const p = [...P.subarray(v * 3, v * 3 + 3)], d = out[v].map(x => x * way);
     let depth = 0;
     for (let i = 0; i < index.length; i += 3) {
       const o = index[i] * 3;
@@ -59,9 +59,11 @@ function pokes(inner, outer, V) {
       const h = dot(a, cross(b, c)) / sum;
       if (h > 0 && h < .03) depth = Math.max(depth, h);
     }
-    if (depth) found.push(depth);
+    if (!depth) continue;
+    found.push(depth);
+    at.push(v);
   }
-  return {found, of: points.length};
+  return {found, at, of: points.length};
 }
 
 const bodies = [{seed: 5, gender: 0, weight: 2.8}, {seed: 6, gender: 1, muscle: 1.5}, {seed: 8, gender: 0, heightCm: 148}];
@@ -74,6 +76,33 @@ test('outer clothes end up outside inner ones on every body', async () => {
     const {found, of} = pokes(inner, outer, V);
     assert.ok(found.length <= Math.max(3, of * .02), `${ids} on ${JSON.stringify(spec)}: ${found.length} of ${of} points`);
     for (const g of garments) assert.ok(g.geometry.attributes.position.array.every(Number.isFinite));
+  }
+});
+
+/** Moves points (4 bones each) as the left leg does when somebody sits. y, z: its hip joint. */
+function lift(P, bones, weights, [, y, z]) {
+  for (let v = 0; v < P.length / 3; v++) {
+    let w = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) if (/^left_(leg|knee|foot|toe)/.test(model.meta.bones[bones[k]])) w += weights[k] / 65535;
+    const a = P[v * 3 + 1] - y, b = P[v * 3 + 2] - z;
+    P[v * 3 + 1] += w * (b - a);
+    P[v * 3 + 2] -= w * (a + b);
+  }
+}
+
+test('a waistband stays under a loose shirt when a leg is lifted', async () => {
+  for (const spec of bodies) {
+    const {V, garments} = await dress(spec, ['tshirt', 'jeans']), [inner, outer] = garments, own = inner.pak.arrays.skinIndex.slice();
+    const {J} = model.shape({controls: bodyControls(model, spec), face: faceWeights(model, spec)}), hip = J.subarray(model.meta.bones.indexOf('left_leg') * 3);
+    separate(garments, V, model);
+    const under = new Set(pokes(inner, outer, V, 1, 1).at);
+    assert.ok(under.size > 50);
+    lift(V, model.a.skinIndex, model.a.skinWeight, hip);
+    for (const {geometry: {attributes: {position, skinIndex, skinWeight}}} of garments) lift(position.array, skinIndex.array, skinWeight.array, hip);
+    const {found, at} = pokes(inner, outer, V, -1, 1), through = found.filter((d, i) => d > .012 && under.has(at[i]));
+    // In the crease of the hip, where the shirt folds over itself, a few points always meet its other half.
+    assert.ok(through.length <= 4, `${JSON.stringify(spec)}: ${through}`);
+    assert.deepEqual(inner.pak.arrays.skinIndex.slice(), own, 'the file itself is left alone');
   }
 });
 

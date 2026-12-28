@@ -20,7 +20,7 @@ import numpy as np
 from numba import njit, prange
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_closing, binary_erosion, distance_transform_edt, gaussian_filter
-from scipy.sparse import coo_matrix, diags
+from scipy.sparse import coo_matrix, csr_matrix, diags
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
@@ -148,6 +148,43 @@ class Head:
         far = np.maximum(s, 0)
         return P - out * ((far - most * np.tanh(far / most)) * smoothstep(1.6, 1.66, P[:, 1]))[:, None]
 
+    def beside(self, P, start):
+        """Lets the front of a bob hang beside the jaw instead of curling in under the chin, below height `start`."""
+        V = self.V[self.host.ext & ~self.ears & (self.V[:, 1] > 1.44) & (self.V[:, 1] < 1.62) & (self.V[:, 2] > 0)]
+        x, y, z = P.T
+        front = np.where((y < start + .02) & (z > .02))[0]
+        near = cKDTree(V[:, 1:]).query_ball_point(P[front, 1:], .012)
+        wide = np.array([np.abs(V[i, 0]).max() if i else 0 for i in near])
+        least = np.maximum(wide + .009, .066) - np.abs(x[front])
+        X = P.copy()
+        X[front, 0] += np.sign(x[front]) * np.maximum(least, 0) * smoothstep(start + .02, start, y[front])
+        return X
+
+    def over_ears(self, P, _):
+        """Lays hair that hangs beside the head over the ears. src/engine/hair.js does the same for each person's own ears."""
+        X, s = P.copy(), self.height(P)[0]
+        for side in (-1, 1):
+            ear = self.V[self.host.ext & self.ears & (self.V[:, 0] * side > 0)] * [side, 1, 1]
+            near = np.where((P[:, 0] * side > .05) & (s > .003) & (np.abs(P[:, 1] - 1.57) < .08) & (np.abs(P[:, 2] - .03) < .06))[0]
+            x, y, z = (P[near] * [side, 1, 1]).T
+            dy, dz = y[:, None] - ear[:, 1], z[:, None] - ear[:, 2]
+            least = (ear[:, 0] + .005 - np.where(dy > 0, .9, .6) * np.maximum(np.hypot(dy, dz) - .008, 0)).max(1)
+            need = .004 * np.logaddexp(0, (least - x) / .004)
+            # the outermost hair says how far, and what lies beneath moves with it, so that no layer comes through another
+            apart = np.hypot(y[:, None] - y, z[:, None] - z)
+            top = ~((x > x[:, None] + .002) & (apart < .006)).any(1)
+            w = np.exp(-(apart[:, top] / .006) ** 2)
+            X[near, 0] += side * (w @ need[top]) / np.maximum(w.sum(1), 1e-9)
+        return X
+
+    def taper(self, P, start):
+        """Lets short hair grow closer and closer to the neck, from height `start` down to its edge."""
+        x, y, z = P.T
+        s, out = self.height(P)
+        low = np.quantile(y[z < 0], .02)
+        near = smoothstep(start, low + .012, y) * smoothstep(.03, .008, z)
+        return P - out * (np.maximum(.86 * s - .001, 0) * near)[:, None]
+
     def part(self, P, side):
         """Draws a fringe that hangs over one eye aside to the temple. side: -1 or 1, where it goes."""
         u, y = P[:, 0] * side, P[:, 1]
@@ -204,6 +241,24 @@ def iron(P, F, rounds, below):
     for i in range(rounds):
         P = P + (.5 if i % 2 == 0 else -.51) * move * (A @ P - P)
     return P
+
+
+def straighten(P, uv, F, rounds=8):
+    """Moves the picture on the hair so strands run on smoothly from triangle to triangle. Its borders stay."""
+    edge = np.r_[F[:, :2], F[:, 1:], F[:, [2, 0]]]
+    far = P[np.r_[F[:, 2], F[:, 0], F[:, 1]]]
+    a, b = P[edge[:, 0]] - far, P[edge[:, 1]] - far
+    w = np.clip((a * b).sum(1) / np.maximum(np.linalg.norm(np.cross(a, b), axis=1), 1e-9), .05, 5)  # cotangent
+    A = coo_matrix((np.r_[w, w], (edge.T.ravel(), edge[:, ::-1].T.ravel())), (len(P), len(P))).tocsr()
+    total = np.maximum(np.asarray(A.sum(1)), 1e-9)
+    a, b = uv[F[:, 1]] - uv[F[:, 0]], uv[F[:, 2]] - uv[F[:, 0]]
+    turn = np.tile(np.where(a[:, 0] * b[:, 1] < a[:, 1] * b[:, 0], -1, 1), 3)
+    side, at = np.unique(np.sort(edge, 1), axis=0, return_inverse=True)
+    free = np.ones((len(P), 1))
+    free[side[np.abs(np.bincount(at.ravel(), turn)) < 2]] = 0  # rims, and where the picture is mirrored
+    for _ in range(rounds):
+        uv = uv + .5 * free * (A @ uv / total - uv)
+    return uv
 
 
 def refine(P, uv, F):
@@ -271,9 +326,20 @@ def outward(P):
 
 
 def orient(P, F):
-    """Turns every triangle to face out of the hair, so shared normals agree."""
-    n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
-    flip = (n * outward(P[F].mean(1))).sum(1) < 0
+    """Turns the triangles of every connected piece the same way round, and most of the piece to face out of the hair."""
+    f, n = weld(P)[1][F], len(F)
+    side = np.stack([f, f[:, [1, 2, 0]]], 2).reshape(-1, 2)
+    at, times = np.unique(np.sort(side, 1), axis=0, return_inverse=True, return_counts=True)[1:]
+    order = np.argsort(at.ravel(), kind='stable')
+    a, b = order[times[at.ravel()[order]] == 2].reshape(-1, 2).T
+    against = side[a, 0] == side[b, 0]
+    a, b = a // 3, b // 3
+    # triangle i stands in the graph twice, i as it is and i + n turned over, so a piece says which belong together
+    graph = coo_matrix((np.ones(2 * len(a)), (np.r_[a, a + n], np.r_[b + n * against, b + n * ~against])), (2 * n, 2 * n))
+    piece = connected_components(graph, directed=False)[1]
+    out = (np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]) * outward(P[F].mean(1))).sum(1)
+    votes = np.bincount(piece, np.r_[out, -out])
+    flip = votes[piece[n:]] > votes[piece[:n]]
     F = F.copy()
     F[flip] = F[flip][:, ::-1]
     return F
@@ -440,11 +506,11 @@ def _texels(xy, F, w, h):
     return at[:k], share[:k]
 
 
-def webp(light, alpha, quality=68):
+def webp(light, alpha, quality=68, alpha_quality=60):
     x = np.repeat(np.clip(light, 0, 1)[..., None], 3, 2)
     x = np.dstack([x, np.clip(alpha, 0, 1)])
     b = io.BytesIO()
-    Image.fromarray(np.round(x * 255).astype(np.uint8)).save(b, 'webp', quality=quality, alpha_quality=60, method=6)
+    Image.fromarray(np.round(x * 255).astype(np.uint8)).save(b, 'webp', quality=quality, alpha_quality=alpha_quality, method=6)
     return b.getvalue(), 'image/webp'
 
 
@@ -595,13 +661,6 @@ def drape(start, factor):
     return reshape
 
 
-def off_the_throat(P):
-    """Keeps the end of the left front lock from curling round under the chin."""
-    x, y, z = P.T
-    low = smoothstep(1.505, 1.485, y) * smoothstep(.02, .04, z) * (x > -.05)
-    return np.c_[x + low * (np.interp(x, [-.045, .062], [.046, .062]) - x) * (x < .062), y, z]
-
-
 def hang(top=1.58, **options):
     return lambda head, P, F: curtain(P, top, **options)
 
@@ -623,25 +682,24 @@ def tail(tie, m, end=.98, low=.17, **motion):
 
 STYLES = [
     # id, source, options
-    ('short-side-part', (read_vrm, 'short02'), dict(reach=1 / 40)),
-    ('short-swept', (read_vrm, 'short01'), dict(reach=1 / 48)),
-    ('short-fringe', (read_vrm, 'short03'), dict(part=-1)),
-    ('cropped', (read_vrm, 'short04'), {}),
-    ('bob', (read_vrm, 'bob02'), dict(reshape=off_the_throat, reach=1 / 44, part=-1, chains=hang(1.57, n=10))),
-    ('bob-swept', (read_vrm, 'bob01'), dict(reach=1 / 44, part=-1, chains=hang(1.56, n=10))),
-    ('blunt-bob', (read_vrm, 'toigo_blunt_bob'), dict(straight=True, iron=(60, 1.6), reshape=drape(1.57, .72), chains=hang(1.57, n=11))),
-    ('blunt-bob-bangs', (read_vrm, 'toigo_blunt_bob_with_bangs'), dict(straight=True, trim=1.622, iron=(60, 1.6), reshape=drape(1.57, .72), chains=hang(1.57, n=11))),
-    ('curled-bob', (read_vrm, 'toigo_curled_under_bob'), dict(straight=True, crown=.03, iron=(40, 1.8), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
-    ('curled-bob-bangs', (read_vrm, 'toigo_curled_under_bob_with_bangs'), dict(straight=True, trim=1.622, crown=.03, iron=(40, 1.8), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
-    ('inverted-bob', (read_vrm, 'toigo_inverted_bob'), dict(straight=True, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
-    ('inverted-bob-bangs', (read_vrm, 'toigo_inverted_bob_with_bangs'), dict(straight=True, trim=1.622, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
-    ('straight-bangs', (read_vrm, 'cortu_straight_bangs'), dict(straight=True, trim=1.622, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.57, n=11))),
-    ('long-straight', (read_vrm, 'long01'), dict(straight=True, slivers=.005, reshape=stretch(1.55, .58), chains=hang(1.55, n=11))),
-    ('long', (read_vrm, 'long01'), dict(straight=True, slivers=.005, chains=hang(1.55, n=11))),
-    ('ponytail', (read_vrm, 'ponytail01'), dict(tie=(0, 1.638, -.085), chains=tail((0, 1.638, -.085), 6))),
-    ('short-ponytail', (read_vrm, 'ponytail01'), dict(tie=(0, 1.638, -.085), reshape=stretch(1.62, .5), chains=tail((0, 1.638, -.085), 4, low=.09))),
+    ('short-side-part', (read_vrm, 'short02'), dict(reach=1 / 40, reshape=stretch(1.585, .68), taper=1.61)),
+    ('short-swept', (read_vrm, 'short01'), dict(reach=1 / 48, reshape=stretch(1.585, .68), taper=1.61)),
+    ('short-fringe', (read_vrm, 'short03'), dict(part=-1, reshape=stretch(1.585, .68), taper=1.6)),
+    ('cropped', (read_vrm, 'short04'), dict(close=1.5, reshape=stretch(1.6, .62), taper=1.62)),
+    ('bob', (read_vrm, 'bob02'), dict(over_ears=True, reshape=stretch(1.57, .55), beside=1.57, reach=1 / 44, part=-1, chains=hang(1.57, n=10))),
+    ('blunt-bob', (read_vrm, 'toigo_blunt_bob'), dict(free=.004, over_ears=True, straight=True, iron=(60, 1.6), reshape=drape(1.57, .72), chains=hang(1.57, n=11))),
+    ('blunt-bob-bangs', (read_vrm, 'toigo_blunt_bob_with_bangs'), dict(over_ears=True, straight=True, trim=1.622, crown=.022, iron=(60, 1.6), reshape=drape(1.57, .72), chains=hang(1.57, n=11))),
+    ('curled-bob', (read_vrm, 'toigo_curled_under_bob'), dict(free=.004, over_ears=True, straight=True, crown=.03, iron=(40, 1.8), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
+    ('curled-bob-bangs', (read_vrm, 'toigo_curled_under_bob_with_bangs'), dict(over_ears=True, straight=True, trim=1.622, crown=.03, iron=(40, 1.8), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
+    ('inverted-bob', (read_vrm, 'toigo_inverted_bob'), dict(free=.004, over_ears=True, straight=True, crown=.02, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
+    ('inverted-bob-bangs', (read_vrm, 'toigo_inverted_bob_with_bangs'), dict(over_ears=True, straight=True, trim=1.622, crown=.018, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.56, n=11))),
+    ('straight-bangs', (read_vrm, 'cortu_straight_bangs'), dict(over_ears=True, straight=True, trim=1.622, crown=.015, iron=(60, 1.6), reshape=drape(1.56, 1), chains=hang(1.57, n=11))),
+    ('long-straight', (read_vrm, 'long01'), dict(free=.004, over_ears=True, straight=True, iron=(60, 1.6), slivers=.005, reshape=stretch(1.55, .58), chains=hang(1.55, n=11))),
+    ('long', (read_vrm, 'long01'), dict(free=.004, over_ears=True, straight=True, iron=(60, 1.6), slivers=.005, chains=hang(1.55, n=11))),
+    ('ponytail', (read_vrm, 'ponytail01'), dict(close=1.46, tie=(0, 1.638, -.085), chains=tail((0, 1.638, -.085), 6))),
+    ('short-ponytail', (read_vrm, 'ponytail01'), dict(close=1.46, tie=(0, 1.638, -.085), reshape=stretch(1.62, .5), chains=tail((0, 1.638, -.085), 4, low=.09))),
     ('braid', (read_vrm, 'braid01'), dict(part=-1, tie=(0, 1.51, -.07), chains=tail((0, 1.51, -.07), 7))),
-    ('bun', (read_forge, 'rehmanpolanski_hair_bun_brown'), dict(tie=(0, 1.67, -.09))),
+    ('bun', (read_forge, 'rehmanpolanski_hair_bun_brown'), dict(close=1.46, tie=(0, 1.67, -.09))),
 ]
 
 
@@ -787,8 +845,9 @@ def layered(patch, moves):
 class Hairline:
     """Where a hairstyle that was modelled as a cap grows out of the skin: its edge thins out into single hairs."""
 
-    def __init__(self, head, P, F, uv, picture):
-        self.head, self.P, self.F, self.uv = head, P, F, uv
+    def __init__(self, head, P, F, uv, picture, free=.011):
+        """free: hair this far above the skin hangs over it and has no roots there."""
+        self.head, self.P, self.F, self.uv, self.free = head, P, F, uv, free
         self.ear = head.ears[head.host.F[head.bare.query(P, k=24)[1]]].all(1)
         V, natural = head.V, hairline(head)
         amount = ((natural > -.03) & (natural < .05) & ~head.ears).astype(float)
@@ -810,6 +869,15 @@ class Hairline:
         self.under = binary_closing(np.isfinite(self.height), iterations=5) & there
         self.bare = cKDTree(at[there & ~self.under]) if (there & ~self.under).any() else None
 
+    def close(self, P, low):
+        """Lets combed back hair rise from the skin at its edge above height `low`, where the cap stands off it."""
+        s, out = self.head.height(P)
+        edge = self.bare.query(P - out * s[:, None], workers=-1)[0]
+        nape = (P[:, 2] < 0) & (P[:, 1] > low) & (P[:, 1] < 1.56) & (s < .028)  # there the cap ends below the natural hairline
+        if nape.any():
+            edge[nape] = np.minimum(edge[nape], P[nape, 1] - P[nape, 1].min())
+        return P - out * (np.maximum(s - .001 - .35 * edge, 0) * smoothstep(.028, .014, s) * smoothstep(low, low + .03, P[:, 1]))[:, None]
+
     def inside(self, w, h):
         """Picture of the hairstyle: 0 at the hairline .. 1 further in, or where the hair is off the skin."""
         P, F = self.P, self.F
@@ -821,7 +889,7 @@ class Hairline:
         X, s = np.einsum('ck,ckd->cd', share, P[F[t]]), np.einsum('ck,ck->c', share, s[F[t]])
         away = self.bare.query(X, distance_upper_bound=.04, workers=-1)[0] if self.bare else np.full(len(X), .04)
         value = smoothstep(0, .013, np.sqrt(np.maximum(np.minimum(away, .04) ** 2 - s ** 2, 0)))
-        value = 1 - (1 - value) * smoothstep(.011, .007, s) * (X[:, 1] > 1.5)
+        value = 1 - (1 - value) * smoothstep(self.free, .64 * self.free, s) * (X[:, 1] > 1.5)
         value[self.ear[F[t]].min(1) & (s < .012)] = 0  # nothing grows inside the ear
         out = np.full(w * h, -1.)
         np.maximum.at(out, pixel, value)
@@ -832,10 +900,12 @@ class Hairline:
         patch, rng, k = self.patch, np.random.default_rng(3), 2
         near = distance_transform_edt(~self.under, return_indices=True)[1]
         height = np.where(np.isfinite(self.height), self.height, .04)
-        height = gaussian_filter(height[tuple(near)], 4)
+        height = gaussian_filter(height[tuple(near)], .007 / self.scale)
         far = (distance_transform_edt(self.under) - distance_transform_edt(~self.under)) * self.scale
+        far = np.maximum(far, gaussian_filter(far, .009 / self.scale) - .001)  # fills the steps and notches in the edge of the cap
         far += .0016 * gaussian_filter(rng.normal(size=far.shape), 12) * 12 * 3.5  # nobody's hairline is a clean curve
-        grows = smoothstep(.015, .009, height) * smoothstep(-.03, -.016, self.natural) * self.there
+        far -= .007 * smoothstep(.008, .016, height)  # it draws back step by step to where the hair hangs over the skin
+        grows = smoothstep(.02, .013, height) * smoothstep(-.03, -.016, self.natural) * self.there
         amount = grows * smoothstep(-.007, .006, far) ** 1.4 * smoothstep(.02, .012, far)
         P, N = patch.P, patch.N
         front = smoothstep(.02, .06, P[:, 2]) * smoothstep(1.605, 1.645, P[:, 1])
@@ -875,7 +945,7 @@ class Hairline:
         used, F = np.unique(F, return_inverse=True)
         links = skin_links(self.head.host, patch.vertex[used], 1)
         links['tone'] = np.full((len(used), 2), (225, 110), np.uint8)
-        return P[used], uv[used], F.reshape(-1, 3), links, webp(light, alpha, 40)
+        return P[used], uv[used], F.reshape(-1, 3), links, webp(light, alpha, 40, 40)
 
 
 def skin_links(host, vertex, times):
@@ -929,13 +999,13 @@ def round_the_mouth(x, y):
 
 def on_the_chin(x, y):
     wide = np.interp(y, [1.475, 1.49, 1.508, 1.522, 1.533], [.016, .024, .0265, .02, .008])
-    return smoothstep(.006, -.006, x - wide)
+    return smoothstep(.006, -.006, x - wide) * (y < 1.538)
 
 
 BEARDS = [
     # id, which part (function of x, y), layers (mm; the first lies on the skin), picture width, drawing options
     ('stubble', lambda x, y: 1, [.1], 1536, dict(count=30000, length=.0013, tint=.2, solid=.62)),
-    ('short-beard', lambda x, y: 1, [.15, 1.2, 2.4], 832, dict(count=15000, length=.007, tint=.6, spread=.2)),
+    ('short-beard', lambda x, y: 1, [.15, 1.2, 2.4], 832, dict(count=15000, length=.007, tint=.82, spread=.2)),
     ('full-beard', lambda x, y: 1, [.15, 2.5, 5, 8], 768, dict(count=15000, length=.015, tint=.65, spread=.2)),
     ('goatee', on_the_chin, [.15, 2, 4, 6], 512,
      dict(count=4200, length=.012, tint=.75, spread=.2)),
@@ -975,7 +1045,7 @@ def build_beard(head, id, part, layers, width, options):
 
 # id, source, the drawn beard it grows out of
 LONG_BEARDS = [
-    ('long-beard', 'rehmanpolanski_beard_viking', (lambda x, y: 1, [.15, 2.5, 5], 640, dict(count=10000, length=.013, tint=.65, spread=.2))),
+    ('long-beard', 'rehmanpolanski_beard_viking', BEARDS[2][1:]),
     ('long-moustache', 'rehmanpolanski_moustache_viking', BEARDS[-1][1:])
 ]
 
@@ -987,6 +1057,10 @@ def build_long_beard(head, id, source, base):
     if len(F) < 3000:
         P, uv, F = refine(P, uv, F)
     P = head.lift(P, F, gap=.001, soft=.002)
+    if 'moustache' not in id:  # the sideburns are the drawn ones: the long locks come out from under them at the jaw
+        s, out = head.height(P)
+        P = P - out * ((s + .003) * smoothstep(1.522, 1.55, P[:, 1]))[:, None]
+        P[:, 2] += .02 * smoothstep(1.505, 1.475, P[:, 1]) * smoothstep(.075, .11, P[:, 2])  # and hang from the chin, not from the throat
     links = attach(head.host, P, F, exclude=('eye', 'shoulder', 'spine'), loose=(.006, .04))
     links['tone'] = np.round(np.c_[shade(P, F), np.clip((1.56 - P[:, 1]) / .12, 0, 1)] * 255).astype(np.uint8)
     P0, uv0, F0, links0, picture0 = beard(head, *base)
@@ -1009,11 +1083,15 @@ def even(depth):
     return lambda P, N, edge: N * (depth * (.3 + .7 * smoothstep(-.002, .022, edge)))[:, None]
 
 
-def ball(depth):
-    """A round afro: full all over, falling to nothing at the hairline, with a slightly uneven outline."""
+def ball(depth, middle, radius):
+    """A round afro: full all over, falling to nothing at the hairline and never outside of a ball, with a slightly uneven outline."""
     def height(P, N, edge):
-        bumps = sum(np.sin(P @ d * f + i) for i, (d, f) in enumerate(zip(np.random.default_rng(2).normal(size=(7, 3)), (60, 75, 90, 105, 120, 140, 160))))
-        return N * (depth * np.clip(edge / .042, 0, 1) ** .5 * (1 + .012 * bumps))[:, None]
+        bumps = sum(np.sin(P @ d * f + i) for i, (d, f) in enumerate(zip(np.random.default_rng(2).normal(size=(9, 3)), (60, 75, 90, 105, 120, 140, 160, 220, 260))))
+        d = P - [0, *middle]
+        along = (d * N).sum(1)
+        room = np.sqrt(np.maximum(along ** 2 + radius ** 2 - (d ** 2).sum(1), 0)) - along
+        tall = -.008 * np.logaddexp(-depth / .008, -room / .008)
+        return N * (tall * np.clip(edge / .042, 0, 1) ** .5 * (1 + .016 * bumps))[:, None]
     return height
 
 
@@ -1031,11 +1109,11 @@ def high_top(top, side):
 COILS = dict(tint=.97, spread=.16)
 SCALPS = [
     # id, height, layers (shares of the height), picture width, drawing options, coils that stand out of it
-    ('buzz', even(.0008), [.1, 1], 1280, dict(count=26000, length=.0022, tint=.5, wave=.35, solid=.7, soft=True), None),
-    ('coily-short', even(.011), [.02, .35, .7], 640, dict(count=8500, coil=.0016, deep=.45, **COILS), dict(apart=.0112, width=.0085, long=.0118)),
-    ('afro', ball(.055), [.80, .88, .95], 640, dict(count=9500, coil=.0017, deep=.6, **COILS), dict(apart=.0128, width=.0105, long=.02)),
-    ('afro-big', ball(.092), [.84, .91, .97], 640, dict(count=10500, coil=.0015, deep=.6, **COILS), dict(apart=.0155, width=.0115, long=.023)),
-    ('high-top', high_top(1.749, .005), [.80, .88, .95], 640, dict(count=9500, coil=.0015, deep=.6, fade=True, **COILS), dict(apart=.0105, width=.0095, long=.017)),
+    ('buzz', even(.0008), [.1, 1], 1280, dict(count=26000, length=.0022, tint=.34, wave=.35, solid=.7, soft=True), None),
+    ('coily-short', even(.011), [.02, .35, .7], 640, dict(count=8500, coil=.0016, deep=.45, **COILS), dict(apart=.0096, width=.0088, long=.0118)),
+    ('afro', ball(.057, (1.627, .02), .150), [.80, .88, .95], 640, dict(count=9500, coil=.0017, deep=.6, **COILS), dict(apart=.0108, width=.0112, long=.016)),
+    ('afro-big', ball(.095, (1.637, .018), .183), [.84, .91, .97], 640, dict(count=10500, coil=.0015, deep=.6, **COILS), dict(apart=.0128, width=.0132, long=.02)),
+    ('high-top', high_top(1.749, .005), [.80, .88, .95], 640, dict(count=9500, coil=.0015, deep=.6, fade=True, **COILS), dict(apart=.0092, width=.0095, long=.014)),
 ]
 
 
@@ -1058,12 +1136,15 @@ def build_scalp(head, id, height, layers, width, options, coils):
         links['tone'] = np.tile(np.round(np.c_[sky, np.full(len(sky), .8)] * 255).astype(np.uint8), (len(layers), 1))
     if coils:
         P1, uv1, F1, links1 = coils_on(head, patch, full, **coils)
-        meta['groups'].append({'start': int(F.size), 'count': int(F1.size), 'image': 1, 'normal': 2, 'cut': .45, 'gloss': .3})
+        meta['groups'].append({'start': int(F.size), 'count': int(F1.size), 'image': 1, 'normal': 2, 'cut': .45, 'gloss': .3, 'round': True})
         P, uv, F, links = np.r_[P, P1], np.r_[uv, uv1], np.r_[F, F1 + len(P)], {k: np.r_[links[k], links1[k]] for k in links}
-        pictures += rope_images('curl', 56)
-    if fade:
-        patch = Patch(head, whole * (.12 + .88 * smoothstep(1.57, 1.632, y)) * smoothstep(1.67, 1.655, y), 900)
-        light, alpha = fur(patch, from_the_crown(patch.P), [.0002], length=.003, count=26000, tint=.8, wave=.5, solid=.85)
+        pictures += rope_images('curl', 56, .5, even=.6)
+        if fade:
+            patch = Patch(head, whole * (.12 + .88 * smoothstep(1.57, 1.632, y)) * smoothstep(1.67, 1.655, y), 900)
+            light, alpha = fur(patch, from_the_crown(patch.P), [.0002], length=.003, count=26000, tint=.8, wave=.5, solid=.85)
+        else:  # single little coils at the hairline instead of a border
+            patch = Patch(head, smoothstep(-.006, .005, edge) * smoothstep(.026, .016, edge), 1024)
+            light, alpha = fur(patch, from_the_crown(patch.P), [.0002], length=.003, count=15000, coil=.0011, tint=.55, deep=.62, solid=.9, spread=.16)
         P1, uv1, F1 = layered(patch, [.0002 * patch.N])
         links1 = dict(skin_links(head.host, patch.vertex, 1), tone=np.full((len(P1), 2), (225, 150), np.uint8))
         meta['groups'].append({'start': int(F.size), 'count': int(F1.size), 'image': len(pictures), 'cut': .5, 'gloss': .1, 'soft': True})
@@ -1082,11 +1163,14 @@ def coils_on(head, patch, full, apart, width, long):
     keep = thin(top, apart)
     top, way = top[keep], at(full + patch.N * .004)[keep]
     way /= np.linalg.norm(way, axis=1, keepdims=True)
-    lean, bend = rng.normal(0, .3, top.shape), rng.normal(0, .55, top.shape)
-    s, long = np.linspace(-.76, .24, 7)[:, None, None], (long * rng.uniform(.75, 1.2, len(top)))[:, None]
-    lines = (top + (way + lean) * s * long + bend * (s + .76) ** 2 * long * .5).transpose(1, 0, 2)
+    lean = rng.normal(size=top.shape)
+    lean -= (lean * way).sum(1, keepdims=True) * way
+    lean *= rng.uniform(.15, .65, (len(top), 1)) / np.linalg.norm(lean, axis=1, keepdims=True)
+    s, long = np.linspace(-.6, .4, 7)[:, None, None], (long * rng.uniform(.75, 1.15, len(top)))[:, None]
+    # each comes out of the hair and bends over sideways, so that the outline is a cloud and no hedgehog
+    lines = (top + way * (s - 1.3 * np.maximum(s, 0) ** 2 - .04) * long + lean * (s + .6) ** 2 * long).transpose(1, 0, 2)
     look = dict(kind='curl', width=width, vary=.2, flat=.9, rings=4, sides=4, whole=[3], uneven=.75, swings=False)
-    P, uv, F, links = rope_mesh(head, list(lines), top - way * long, look, rng)[:4]
+    P, uv, F, links = rope_mesh(head, list(lines), look, rng)[:4]
     links['tone'][:, 0] = np.maximum(links['tone'][:, 0], 225)  # as light as the hair they stand in
     links['tone'][:, 1] = 200
     return P, uv, F, links
@@ -1115,7 +1199,7 @@ def parted_scalp(head, edge, own, reach, width, line):
     inside = _bake(patch.xy, patch.F, edge[patch.vertex] + 1, patch.w, patch.h) - 1
     alpha = smoothstep(line * .35, line * 1.6, gap + line * .3 * np.clip(lines, -2, 2)) if line else 1.
     alpha = alpha * smoothstep(-.002, .007, inside + .0022 * np.clip(lines, -2, 2))
-    light = .62 * np.exp(.2 * np.clip(lines, -2.5, 2)) * (.75 + .25 * smoothstep(0, line * 4, gap) if line else 1)
+    light = (.62 if line else .72) * np.exp(.2 * np.clip(lines, -2.5, 2)) * (.75 + .25 * smoothstep(0, line * 4, gap) if line else 1)
     P, uv, F = layered(patch, [.0002 * patch.N])
     links = skin_links(head.host, patch.vertex, 1)
     links['tone'] = np.full((len(P), 2), (225, 170), np.uint8)
@@ -1147,9 +1231,10 @@ def sections(edge, head, cut, smallest):
     return roots, normal / np.linalg.norm(normal, axis=1, keepdims=True), own
 
 
-def set_off(P, N, rng, wild=0., up=.5):
-    """How a rope leaves the scalp: away from the face at the front, down at the back."""
-    z, x = P[:, 2] - .03, P[:, 0]
+def set_off(P, N, rng, wild=0., up=.5, across=0.):
+    """How a rope leaves the scalp: away from the face at the front, down at the back.
+    across: metres beside the middle from where ropes may also fall to the other side."""
+    z, x = P[:, 2] - .03, P[:, 0] + (rng.uniform(-across, across, len(P)) if across else 0)
     front = np.clip(z / .05, 0, 1)
     side = np.clip(x / .05, -1, 1) * (1 - front) + np.where(x >= 0, 1, -1) * front
     way = np.c_[side * (.4 + 1.2 * front), -1 + 1.15 * front, -.45 - 1.6 * front]
@@ -1195,8 +1280,26 @@ def rope_chains(lines, top=1.56, most=14, step=.065, **motion):
     return chains, share, start, step
 
 
-def rope_mesh(head, lines, roots, look, rng):
-    """Flat tubes along the lines, tied to the scalp at their roots."""
+def follow(head, ring, own):
+    """What the rings of ropes move with: on the scalp the skin below, further down the place where the rope left it. own: rope of each ring."""
+    n, root = len(ring), np.r_[True, own[1:] != own[:-1]]
+    _, face, share, off = head.skin.query(ring, k=24)
+    hold = np.where(root, 1, smoothstep(.014, .007, off) * smoothstep(1.47, 1.51, ring[:, 1]))
+    skin = csr_matrix((share.ravel(), (np.repeat(np.arange(n), 3), head.host.F[face].ravel())), (n, len(head.V)))
+    later = np.where(~root)[0]
+    before = csr_matrix((np.ones(len(later)), (later, later - 1)), (n, n))
+    beside = before + before.T
+    beside = diags(1 / np.asarray(beside.sum(1)).ravel()) @ beside
+    B = skin
+    for _ in range(np.bincount(own).max()):
+        B = diags(hold) @ skin + diags(1 - hold) @ (before @ B)
+    for _ in range(6):
+        B = diags(.5 + .5 * hold) @ B + diags(.5 - .5 * hold) @ (beside @ B)
+    return top(B, 8)
+
+
+def rope_mesh(head, lines, look, rng):
+    """Flat tubes along the lines, tied to the scalp."""
     half, tile = look['width'] / 2, 4 * PITCH.get(look['kind'], 1) * look['width']
     field = ropes.surroundings(head)
     P, uv, F, down, ring, own, n = [], [], [], [], [], [], 0
@@ -1214,20 +1317,15 @@ def rope_mesh(head, lines, roots, look, rng):
         uv.append(t.reshape(-1, 2))
         F.append(f + n)
         down.append(np.repeat(s, k))
-        ring.append(np.repeat(X.mean(1), k, 0))
-        own.append(np.full(len(s) * k, i))
+        ring.append(X.mean(1))
+        own.append(np.full(len(s), i))
         n += len(s) * k
     P, uv, F, down, ring, own = (np.concatenate(x) for x in (P, uv, F, down, ring, own))
     long = np.array([np.linalg.norm(np.diff(l, axis=0), axis=1).sum() for l in lines])
-    # near the scalp a rope moves with the skin below it, further down with its root
-    _, face, share, off = head.skin.query(np.r_[roots, ring], k=24)
-    from_root = off[len(roots):] > .012
-    pick = np.where(from_root, own, len(roots) + np.arange(n))
-    tri, share = head.host.F[face], np.round(share * 65535).astype(np.int64)
-    share[:, 0] += 65535 - share.sum(1)
-    bi, bw = np.repeat(tri[:, :1], 8, 1), np.zeros((len(tri), 8), np.int64)
-    bi[:, :3], bw[:, :3] = tri, share
-    links = {'bindIndex': bi[pick].astype(np.uint16), 'bindWeight': bw[pick].astype(np.uint16),
+    bi, bw = follow(head, ring, own)
+    pick = np.repeat(np.arange(len(ring)), k)
+    own = own[pick]
+    links = {'bindIndex': bi[pick].astype(np.uint16), 'bindWeight': bw[pick],
              'skinIndex': np.full((n, 4), 5, np.uint8), 'skinWeight': np.tile(np.array([65535, 0, 0, 0], np.uint16), (n, 1))}
     links['tone'] = np.round(np.c_[shade(P, F) * rng.uniform(look.get('uneven', .8), 1, len(lines))[own], .35 + .65 * down] * 255).astype(np.uint8)
     chains = []
@@ -1237,9 +1335,10 @@ def rope_mesh(head, lines, roots, look, rng):
     return P, uv, F, links, chains
 
 
-def rope_images(kind, width, strength=1., tall=448):
-    """The strands and the bumps of a rope."""
+def rope_images(kind, width, strength=1., tall=448, even=0.):
+    """The strands and the bumps of a rope. even: 0..1, how much of the shading in it is left out."""
     light, alpha, relief = locks(width, tall) if kind == 'lock' else rope(kind, width)
+    light = light + (.8 - light) * even
     bumps = Image.fromarray(np.round(normal_map(relief, width, strength) * 255).astype(np.uint8))
     b = io.BytesIO()
     bumps.resize((bumps.width // 2, bumps.height // 2), Image.LANCZOS).save(b, 'webp', quality=72, method=6)
@@ -1247,7 +1346,7 @@ def rope_images(kind, width, strength=1., tall=448):
 
 
 def save_ropes(head, id, look, lines, roots, scalp, rng):
-    P, uv, F, links, chains = rope_mesh(head, lines, roots, look, rng)
+    P, uv, F, links, chains = rope_mesh(head, lines, look, rng)
     meta = {'id': id, 'kind': 'hair', 'scalp': look.get('scalp', .15)}
     if chains:
         meta['chains'] = chains_meta(head, chains)
@@ -1267,8 +1366,9 @@ def build_ropes(head, id, look):
         lines = look['comb'](field, roots, rng)
     else:
         front = np.clip((roots[:, 2] - .03) / .05, 0, 1)
-        lengths = look['length'] * (1 - .12 * front) * rng.uniform(.95, 1.05, len(roots)) + look.get('even', .3) * (roots[:, 1] - 1.66)
-        lines = ropes.fall(field, roots, set_off(roots, normals, rng, look.get('wild', 0), look.get('up', .5)), lengths,
+        ragged = look.get('ragged', .05)
+        lengths = look['length'] * (1 - .12 * front) * rng.uniform(1 - ragged, 1 + ragged, len(roots)) + look.get('even', .3) * (roots[:, 1] - 1.66)
+        lines = ropes.fall(field, roots, set_off(roots, normals, rng, look.get('wild', 0), look.get('up', .5), look.get('across', 0)), lengths,
                            look['width'] * look.get('room', .38), look.get('firm', .93))
     if look.get('aside'):
         lines = [off_the_cheeks(line) for line in lines]
@@ -1277,7 +1377,28 @@ def build_ropes(head, id, look):
         late = 9 * np.sin(roots @ [14, 9, 11] + 1) + rng.normal(0, .5, len(roots))  # neighbours wave together
         lines = [waved(ropes.smooth_line(line), n, size, long * rng.uniform(.85, 1.15), at) for line, n, at in zip(lines, normals, late)]
     scalp = parted_scalp(head, edge, own, lambda P, s: np.linalg.norm(P - roots[s], axis=1), look.get('sheet', 900), look.get('line', .0013))
-    save_ropes(head, id, look, [ropes.smooth_line(line) for line in lines], roots, scalp, rng)
+    lines = [ropes.smooth_line(line) for line in lines]
+    if 'cover' in look:
+        more, short = cover(head, edge, field, lines, look, rng)
+        roots, lines = np.r_[roots, more], lines + short
+    save_ropes(head, id, look, lines, roots, scalp, rng)
+
+
+def cover(head, edge, field, lines, look, rng):
+    """Short ropes across the front of the parting, where the long ones leave the scalp bare. Returns their roots and paths."""
+    F = head.host.F[(edge[head.host.F] > .002).all(1)]
+    t, share = spread(head.V, F, 20000, 3)
+    P = np.einsum('ck,ckj->cj', share, head.V[F[t]])
+    P = P[(cKDTree(np.concatenate(lines)).query(P)[0] > look['cover']) & (P[:, 2] > .045) & (np.abs(P[:, 0]) < .055)]
+    P = P[thin(P, .010)]
+    lean, high = rng.normal(0, .6, len(P)), rng.uniform(.003, .007, len(P))
+
+    side = np.sign(P[:, 0] + rng.uniform(-.015, .015, len(P)))
+    P = P - side[:, None] * [.01, 0, 0]  # they cross over the middle
+
+    def way(Q):
+        return np.c_[side * 1.2 + lean * .5, np.full(len(P), .1), lean - .7]
+    return P, [ropes.smooth_line(line) for line in ropes.comb(field, P, way, rng.uniform(.045, .07, len(P)), lambda s: high * np.sin(np.pi * np.clip(s * .8 + .1, 0, 1)))]
 
 
 def waved(line, way, size, long, late):
@@ -1359,7 +1480,7 @@ def build_cornrows(head, id, look):
 BRAID = dict(aside=True, kind='braid', cut=lambda P: ropes.bricks(.0205, .17), width=.0105, firm=.94, up=.6)
 LOC = dict(aside=True, kind='loc', cut=lambda P: ropes.free(.0225, P), width=.0142, vary=.2, flat=.85, firm=.95, wild=.18, up=.7, gloss=.2)
 TWIST = dict(aside=True, kind='twist', cut=lambda P: ropes.bricks(.0195), width=.0108, flat=.85, firm=.95, wild=.12, up=.8, gloss=.35)
-CURL = dict(kind='curl', cut=lambda P: ropes.free(.0200, P), width=.0168, vary=.25, flat=.85, firm=.93, wild=.3, up=1.1, room=.42, line=0, scalp=.6, gloss=.6, aside=True)
+CURL = dict(kind='curl', across=.03, cover=.0065, ragged=.12, cut=lambda P: ropes.free(.0200, P), width=.0168, vary=.25, flat=.85, firm=.93, wild=.3, up=1.1, room=.42, line=0, scalp=.6, gloss=.6, aside=True)
 LAYERS = dict(kind='lock', picture=112, cut=lambda P: ropes.free(.0165, P), width=.030, vary=.35, flat=.1, tip=.5, root=.8, step=.026, whole=[0, 1, 2, 3], uneven=.9, line=0, scalp=.7, gloss=.8, relief=.4, comb=messy, swings=False)
 WAVES = dict(LAYERS, comb=None, cut=lambda P: ropes.free(.0200, P), width=.044, step=.026, sides=4, length=.34, even=.5, room=.12, firm=.95, up=.2, root=.5, tip=.8, waves=(.012, .13), aside=True, gloss=.55, tall=896, swings=True)
 ROW_COUNT = 19
@@ -1392,7 +1513,7 @@ def build_hair(head, id, source, options):
     while len(F) < 4200:
         P, uv, F = refine(P, uv, F)
     A = averaging(P, F)
-    for shape, setting in ((head.part, 'part'), (head.part, 'part'), (head.trim, 'trim')):
+    for shape, setting in ((head.beside, 'beside'), (head.over_ears, 'over_ears'), (head.part, 'part'), (head.part, 'part'), (head.trim, 'trim')):
         if setting in options:
             move = shape(P, options[setting]) - P
             for _ in range(6):
@@ -1401,18 +1522,25 @@ def build_hair(head, id, source, options):
     F = orient(P, F)
     P = head.lift(P, F)
     if 'iron' in options:
-        P = iron(P, F, options['iron'][0] // 2, options['iron'][1])
+        P = head.lift(iron(P, F, options['iron'][0] // 2, options['iron'][1]), F)
+    uv = straighten(P, uv, F)
+    light = shade(P, F)
+    if 'close' in options:
+        P = Hairline(head, P, F, uv, picture).close(P, options['close'])
+    if 'taper' in options:
+        P = head.taper(P, options['taper'])
     links = head.bind(P, F)
     meta = {'id': id, 'kind': 'hair', 'groups': [{'start': 0, 'count': int(F.size), 'image': 0, 'cut': .4}]}
+    if 'over_ears' in options:
+        meta['overEars'] = True
     if 'chains' in options:
         chains, across, down = options['chains'](head, P, F)
         links = chain_weights(chains, between(chains, across), down, links, 5)
         meta['chains'] = chains_meta(head, chains)
-    light = shade(P, F)
     s = head.height(P)[0]
     far = np.clip(np.maximum(s / .05, (1.6 - P[:, 1]) / .25), 0, 1)
     links['tone'] = np.round(np.c_[light, far] * 255).astype(np.uint8)
-    edge = Hairline(head, P, F, uv, picture)
+    edge = Hairline(head, P, F, uv, picture, options.get('free', .011))
     strands = strand_map(picture, uv, F, straight=options.get('straight', False), reach=options.get('reach', 1 / 72), rooted=edge.inside)
     P0, uv0, F0, links0, picture0 = edge.down(options.get('tie'))
     meta['groups'].append({'start': int(F.size), 'count': int(F0.size), 'image': 1, 'cut': .5, 'gloss': .3, 'soft': True})

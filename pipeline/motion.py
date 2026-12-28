@@ -5,6 +5,7 @@ lining up limb directions, elbow and knee hinges, palms and soles. The legs are 
 solved again so that the soles touch the floor exactly where they do in the source.
 """
 import json
+import re
 import struct
 
 import numpy as np
@@ -73,6 +74,10 @@ class Body:
             along = (self.V - toe) @ h
             self.soles[s] = (self.V[near & (along < 0)], self.V[near & (along >= 0)])  # moved by foot, by toes
         self.floor = self.floor_points()
+        main = np.take_along_axis(self.skin_index, self.skin_weight.argmax(1)[:, None], 1)[self.floor, 0]
+        self.hands = {s: self.floor[np.isin(main, [i for i, n in enumerate(self.names) if n.startswith(f'{s}_hand')])]
+                      for s in ('left', 'right')}
+        self.trunk = self.floor[~np.isin(main, [i for i, n in enumerate(self.names) if re.search('_(hand|foot|toe)', n)])]
 
     def p(self, name):
         return self.J[self.at[name]]
@@ -112,6 +117,15 @@ class Body:
     def lowest(self, rot, root):
         """Height of the lowest point of the body, per frame."""
         return self.skin(self.bones(rot, root), self.floor)[..., 1].min(1)
+
+    def hand_heights(self, rot, root):
+        """Height of the lowest point of the left and of the right hand: (frames, 2)."""
+        bones = self.bones(rot, root)
+        return np.stack([self.skin(bones, self.hands[s])[..., 1].min(1) for s in ('left', 'right')], 1)
+
+    def seat_height(self, rot, root):
+        """Height of the lowest point that is no hand and no foot: seat, knees or back."""
+        return self.skin(self.bones(rot, root), self.trunk)[..., 1].min(1)
 
     def floor_points(self):
         """Vertices that can be the lowest one: the outermost of each bone in 26 directions."""
@@ -377,3 +391,300 @@ def mix(a, b, w):
     """Shortest-way blend of quaternion arrays; w broadcasts over the last axis."""
     b = np.where((a * b).sum(-1, keepdims=True) < 0, -b, b)
     return unit(a * (1 - w) + b * w)
+
+
+# --- making a clip pleasanter than its source ------------------------------------
+STANCE = ('hips', *(f'{s}_{j}' for s in ('left', 'right') for j in ('leg', 'knee', 'foot', 'toe_base')))
+
+
+def share(rotation, k):
+    return R.from_rotvec(rotation.as_rotvec() * k)
+
+
+def soft_cap(x, start, most):
+    """x up to `start`, then slower and slower, never more than `most`."""
+    room = most - start
+    return np.where(x > start, start + room * (1 - np.exp(-np.maximum(x - start, 0) / room)), x)
+
+
+def worlds(body, rot):
+    """World rotations of all joints from parent-relative ones."""
+    G = {}
+    for i, name in enumerate(body.names):
+        own, p = R.from_quat(rot[:, i]), body.parents[i]
+        G[name] = own if p < 0 else G[body.names[p]] * own
+    return G
+
+
+def stand_like(body, G, other, other_hips, keep='chest'):
+    """Puts an upper body on somebody else's legs, facing the way that one does; its own movement is kept.
+
+    keep: what the arms stay in line with, 'chest' or 'level' (they reach as high as before);
+    'head': arms and chest are the other one's as well.
+    """
+    before, after = G['spine_3'], other['spine_3']
+    chest = after.mean() * before.mean().inv()
+    face = other['head'].mean() * G['head'].mean().inv()
+    out = {name: chest * q for name, q in G.items()}
+    if keep == 'level':
+        ahead = chest.apply([0, 0, 1])
+        around = R.from_rotvec([0, np.arctan2(ahead[0], ahead[2]), 0])
+        out |= {name: around * q for name, q in G.items() if re.search('_(arm|elbow|hand)', name)}
+    elif keep == 'head':
+        out |= {name: q for name, q in other.items() if name not in ('neck', 'head')}
+    out['head'], out['neck'] = face * G['head'], share(face * chest.inv(), .5) * chest * G['neck']
+    out |= {name: other[name] for name in STANCE}
+    moved = out['spine_3'] * after.inv()
+    out['spine_1'], out['spine_2'] = share(moved, 1 / 3) * other['spine_1'], share(moved, 2 / 3) * other['spine_2']
+    return out, other_hips
+
+
+def from_the_hips(body, rot, root, pelvis, back):
+    """Somebody who folds at the waist folds at the hips instead: the pelvis takes a share of the bend, the spine the rest
+    evenly, and at a right angle the legs lean back by `back` degrees to keep the balance. The chest stays as it was."""
+    G = worlds(body, rot)
+    before = joints_at(body, G, root * body.hip + body.J[0])
+    start, bend = G['hips'], (G['spine_3'] * G['hips'].inv()).as_rotvec()
+    for i, name in enumerate(('hips', 'spine_1', 'spine_2')):
+        G[name] = R.from_rotvec(bend * (pelvis + (1 - pelvis) * i / 3)) * start
+    lean = R.from_rotvec(np.outer(np.linalg.norm(bend, axis=1) / (np.pi / 2) * np.radians(back), [-1, 0, 0]))
+    for s in ('left', 'right'):
+        for part in ('leg', 'knee'):
+            G[f'{s}_{part}'] = lean * G[f'{s}_{part}']
+    after = joints_at(body, G, root * body.hip + body.J[0])
+    feet = [f'{s}_foot' for s in ('left', 'right')]
+    return localise(body, G), root + sum(before[f] - after[f] for f in feet) / 2 / body.hip
+
+
+def look_up(body, rot, degrees):
+    """Tips the head so that on average it looks `degrees` down (level: 0), half of that in the neck."""
+    G = worlds(body, rot)
+    ahead = G['head'].apply([0, 0, 1])
+    more = np.radians(degrees) - np.arctan2(-ahead[:, 1], np.hypot(ahead[:, 0], ahead[:, 2])).mean()
+    neck, head = body.at['neck'], body.at['head']
+    # The share is turned about each joint's own side to side axis.
+    for i in (neck, head):
+        rot[:, i] = (R.from_quat(rot[:, i]) * R.from_rotvec([more / 2, 0, 0])).as_quat()
+    return rot
+
+
+def ease_wrists(body, rot, bend=np.radians(78), aside=np.radians(38)):
+    """Wrists bend less to the side than up and down, and slower the further they are."""
+    for s in ('left', 'right'):
+        i, hand = body.at[f'{s}_hand'], body.p(f'{s}_hand')
+        along = unit(hand - body.p(f'{s}_elbow'))
+        across = body.p(f'{s}_hand_index_1') - body.p(f'{s}_hand_pinky_1')
+        across = unit(across - along * (across @ along))
+        q = R.from_quat(rot[:, i])
+        swing = between(along, q.apply(along))
+        v = swing.as_rotvec()
+        k = np.hypot(v @ across / bend, v @ np.cross(along, across) / aside)
+        v = v * (soft_cap(k, .6, 1) / np.maximum(k, 1e-6))[:, None]
+        rot[:, i] = (R.from_rotvec(v) * swing.inv() * q).as_quat()
+    return rot
+
+
+def ease_elbows(body, rot, start=np.radians(128), most=np.radians(148)):
+    """Forearms do not fold flat against the upper arms."""
+    for s in ('left', 'right'):
+        i = body.at[f'{s}_elbow']
+        upper, lower = unit(body.p(f'{s}_elbow') - body.p(f'{s}_arm')), unit(body.p(f'{s}_hand') - body.p(f'{s}_elbow'))
+        q = R.from_quat(rot[:, i])
+        now = q.apply(lower)
+        bend = np.arccos(np.clip(now @ upper, -1, 1))
+        axis = unit(np.cross(upper, now) + 1e-9)
+        rot[:, i] = (R.from_rotvec(axis * (soft_cap(bend, start, most) - bend)[:, None]) * q).as_quat()
+    return rot
+
+
+def sole_points(body, G, hips):
+    """World places of the points under each foot: {side: (frames, points, 3)}."""
+    at = joints_at(body, G, hips)
+    return {s: np.concatenate([np.einsum('fij,vj->fvi', G[j].as_matrix(), pts - body.p(j)) + at[j][:, None]
+                               for j, pts in zip((f'{s}_foot', f'{s}_toe_base'), body.soles[s])], 1) for s in ('left', 'right')}
+
+
+def footsteps(P, loop, near=.012):
+    """How a foot slides from each frame to the next while it touches the ground: (steps in metres, touching)."""
+    after = np.roll(P, -1, 0) if loop else np.concatenate([P[1:], P[-1:]])
+    step = (after - P)[..., [0, 2]]
+    touching = (P[..., 1] < near) & (after[..., 1] < near)
+    far = np.where(touching, np.linalg.norm(step, axis=2), np.inf)
+    # A foot that rolls turns about the point that stays.
+    return step[np.arange(len(P)), far.argmin(1)], touching.any(1)
+
+
+def even_pace(body, rot, root, fps):
+    """For a gait on the spot: moves the hips so that the foot on the ground goes back at one speed. Returns that speed."""
+    G, hips = worlds(body, rot), root * body.hip + body.J[0]
+    speed, weight = np.zeros((len(rot), 2)), np.zeros(len(rot))
+    for P in sole_points(body, G, hips).values():
+        step, touching = footsteps(P, True)
+        w = touching * smoothstep(.03, .004, P[..., 1].min(1))
+        speed, weight = speed + step * w[:, None], weight + w
+    known = weight > .05
+    speed = np.where(known[:, None], speed / np.maximum(weight, .05)[:, None], 0)
+    mean = np.median(speed[known], 0) * [0, 1]
+    change = np.where(known[:, None], mean - speed, 0)
+    change = np.where(np.linalg.norm(change, axis=1, keepdims=True) * fps > .6, 0, change)  # a foot landing or leaving
+    for _ in range(2):
+        change = np.roll(change, 1, 0) / 4 + change / 2 + np.roll(change, -1, 0) / 4
+    drift = change.mean(0)
+    path = np.cumsum(np.r_[np.zeros((1, 2)), change - drift], 0)[:-1]
+    root = root.copy()
+    root[:, [0, 2]] += (path - path.mean(0)) / body.hip
+    return root, (drift - mean) * [0, 1] * fps / body.hip
+
+
+def plant(body, rot, root, loop, fps, travel=(0, 0), most=.45, clear=.025):
+    """Feet that rest on the ground stay where they are, and feet that go somewhere else leave the ground."""
+    G, hips = worlds(body, rot), root * body.hip + body.J[0]
+    soles, at, n = sole_points(body, G, hips), joints_at(body, G, hips), len(rot)
+    for s, P in soles.items():
+        step, touching = footsteps(P, loop)
+        step = step + np.asarray(travel) * body.hip / fps
+        still = touching & (np.linalg.norm(step, axis=1) * fps < most)
+        if not loop:
+            still[-1] = False
+        order = np.arange(n)
+        if still.all():
+            slip = np.cumsum(np.r_[np.zeros((1, 2)), step], 0)[:-1]
+            fix, lift = slip.mean(0) - slip, np.zeros(n)
+        else:
+            if loop:  # begin where a rest does
+                first = np.flatnonzero(still & ~np.roll(still, 1))
+                order = np.roll(order, -first[0]) if len(first) else order
+            st, sp = still[order], step[order]
+            edges = np.flatnonzero(np.diff(np.r_[0, st.astype(int), 0]))
+            rests = [(a, b) for a, b in edges.reshape(-1, 2) if b - a > 2]
+            if not rests:
+                continue
+            fix, lift = np.zeros((n, 2)), np.zeros(n)
+            for a, b in rests:  # frames a .. b, both ends on the ground
+                slip = np.cumsum(np.r_[np.zeros((1, 2)), sp[a:b]], 0)
+                fix[np.arange(a, b + 1) % n] = slip.mean(0) - slip
+            ends = rests[1:] + ([(rests[0][0] + n, 0)] if loop else [])
+            low, foot = P[..., 1].min(1)[order], at[f'{s}_foot'][order][:, [0, 2]]
+            for (_, b), (a, _) in zip(rests, ends):
+                k = np.arange(b + 1, a)
+                if not len(k):
+                    continue
+                u = (k - b) / (a - b)
+                ease = smoothstep(0, 1, u)[:, None]
+                fix[k % n] = fix[b % n] * (1 - ease) + fix[a % n] * ease
+                gone = np.linalg.norm(foot[a % n] - foot[b % n] + np.asarray(travel) * body.hip * (a - b) / fps)
+                lift[k % n] = np.maximum(0, min(clear, gone * .4) * np.minimum(1, 1.6 * np.sin(np.pi * u)) - low[k % n])
+            for a, b in ([] if loop else [(0, rests[0][0]), (rests[-1][1] + 1, n)]):  # before the first and after the last
+                fix[a:b] = fix[min(b, n - 1) if a == 0 else a - 1]
+        back = np.argsort(order)
+        move = np.c_[fix[back][:, 0], lift[back], fix[back][:, 1]]
+        solve_limb(body, G, (f'{s}_leg', f'{s}_knee', f'{s}_foot'), body.hinge[f'{s}_knee'], at[f'{s}_leg'], at[f'{s}_foot'] + move)
+    return localise(body, G)
+
+
+def bear(body, rot, root, heights):
+    """Puts hands that carry weight as high as they are in the source (heights: frames x 2): the arms reach, and the
+    back bends for what they lack."""
+    G, hips = worlds(body, rot), root * body.hip + body.J[0]
+    at, sides = joints_at(body, G, hips), ('left', 'right')
+    much = smoothstep(.08, .03, heights)
+    up = much * (heights - body.hand_heights(rot, root))
+    goal = {s: at[f'{s}_hand'] + up[:, i, None] * UP for i, s in enumerate(sides)}
+    long = {s: .985 * sum(np.linalg.norm(body.p(f'{s}_{a}') - body.p(f'{s}_{b}')) for a, b in (('arm', 'elbow'), ('elbow', 'hand')))
+            for s in sides}
+    facing = {name: G[name] for name in G if '_hand' in name}
+    for _ in range(8):  # shoulders that sink also move forward or back
+        turn = np.zeros(len(rot))
+        for i, s in enumerate(sides):
+            away = at[f'{s}_arm'] - goal[s]
+            lack = away[:, 1] - np.sqrt(np.maximum(long[s] ** 2 - away[:, 0] ** 2 - away[:, 2] ** 2, 0))
+            turn = np.maximum(turn, much[:, i] * lack / np.linalg.norm((at[f'{s}_arm'] - at['spine_1'])[:, [0, 2]], axis=1))
+        axis = unit(np.cross((at['left_arm'] + at['right_arm']) / 2 - at['spine_1'], -UP))
+        for name in G:
+            k = 1 if re.search('_(shoulder|arm|elbow)$', name) else int(name[-1]) / 3 if name.startswith('spine') else 0
+            if k:
+                G[name] = R.from_rotvec(axis * (k * turn)[:, None]) * G[name]
+        at = joints_at(body, G, hips)
+    for s in sides:
+        solve_limb(body, G, [f'{s}_{j}' for j in ('arm', 'elbow', 'hand')], body.hinge[f'{s}_elbow'], at[f'{s}_arm'], goal[s])
+    return localise(body, G | facing)
+
+
+def lie_back(body, rot, root):
+    """Somebody on their back rests on the ground with shoulders, head and arms too, not with the seat alone; a hand
+    above the body lies on it. Each joint gets one turn for the whole clip, so breathing goes on as it was."""
+    owner = np.take_along_axis(body.skin_index, body.skin_weight.argmax(1)[:, None], 1)[:, 0]
+    owner = np.array([body.names[i if i < 64 else body.parents[i]] for i in owner])
+    G, hips, ground = worlds(body, rot), root * body.hip + body.J[0], body.lowest(rot, root)
+
+    def lower(joint, part, end=None):
+        """Turns a joint until the part touches the ground; what hangs on `end` keeps its direction. With an end that
+        lies on the body the turn goes around the line to it."""
+        points, moved = body.floor[[bool(re.fullmatch(part, n)) for n in owner[body.floor]]], {body.at[joint]}
+        for i in range(1, 64):
+            if body.parents[i] in moved and body.names[i] != end:
+                moved.add(i)
+        for _ in range(8):
+            at = joints_at(body, G, hips)
+            P = body.skin(body.bones(localise(body, G), root), points)
+            away = (P.mean(1) - at[joint]).mean(0)
+            axis = unit((at[end] - at[joint]).mean(0) if '_hand' in str(end) else np.cross(away * [1, 0, 1], -UP))
+            pace = np.cross(axis, away)[1]
+            turn = R.from_rotvec(axis * np.clip((ground - P[..., 1].min(1)).mean() / pace, -.3, .3))
+            for i in moved:
+                G[body.names[i]] = turn * G[body.names[i]]
+
+    lower('spine_1', 'spine_3|(left|right)_shoulder')
+    lower('neck', 'head', 'head')
+    for s in ('left', 'right'):
+        at = joints_at(body, G, hips)
+        aside = unit(np.cross((at['neck'] - at['hips']).mean(0), UP))
+        if abs((at[f'{s}_hand'] - at['hips']).mean(0) @ aside) < .3:
+            hand, trunk = (body.skin(body.bones(localise(body, G)[:1], root[:1]), np.char.startswith(owner, part))[0]
+                           for part in (f'{s}_hand', 'spine'))
+            under = np.linalg.norm(hand[:, None, ::2] - trunk[None, :, ::2], axis=-1) < .02
+            gap = (hand[:, 1] - np.where(under, trunk[:, 1], -np.inf).max(1)).min() + .05  # flat chests lie that much lower; the app lifts hands off others
+            facing = {name: G[name] for name in G if name.startswith(f'{s}_hand')}
+            solve_limb(body, G, [f'{s}_{part}' for part in ('arm', 'elbow', 'hand')], body.hinge[f'{s}_elbow'], at[f'{s}_arm'], at[f'{s}_hand'] - gap * UP)
+            G.update(facing)
+            lower(f'{s}_arm', f'{s}_(arm|elbow)', f'{s}_hand')
+        else:
+            lower(f'{s}_arm', f'{s}_elbow')
+            lower(f'{s}_elbow', f'{s}_hand.*')
+    return localise(body, G)
+
+
+def raise_hands(body, rot, root, by):
+    """Both hands `by` hip heights higher, facing the way they do."""
+    G, hips = worlds(body, rot), root * body.hip + body.J[0]
+    at, facing = joints_at(body, G, hips), {name: G[name] for name in G if '_hand' in name}
+    for s in ('left', 'right'):
+        solve_limb(body, G, [f'{s}_{j}' for j in ('arm', 'elbow', 'hand')], body.hinge[f'{s}_elbow'], at[f'{s}_arm'], at[f'{s}_hand'] + by * body.hip * UP)
+    return localise(body, G | facing)
+
+
+def settle(body, rot, root, firm=False):
+    """Feet that hang just above the ground all the time come down to it, those in it come up, and those behind a knee
+    that rests on it lie on it too. firm: all feet near the ground rest on it."""
+    G, hips = worlds(body, rot), root * body.hip + body.J[0]
+    at = joints_at(body, G, hips)
+    for s, P in sole_points(body, G, hips).items():
+        low, knee, foot = P[..., 1].min(1), at[f'{s}_knee'], at[f'{s}_foot']
+        kneeling = smoothstep(.12, .08, knee[:, 1]) * smoothstep(.1, .25, knee[:, 2] - foot[:, 2])
+        if kneeling.any():
+            back = (foot - knee) * [1, 0, 1]
+            side, long = unit(np.cross(back, UP)), np.linalg.norm(back, axis=1) + .08
+            for _ in range(4):
+                down = R.from_rotvec(-side * (kneeling * np.arctan2(np.clip(low, -.2, .2), long))[:, None])
+                for j in ('knee', 'foot', 'toe_base'):
+                    G[f'{s}_{j}'] = down * G[f'{s}_{j}']
+                low = sole_points(body, G, hips)[s][..., 1].min(1)
+        else:
+            hang = low.min()
+            drop = np.minimum(low + .003, 0)
+            if firm:
+                drop = low * smoothstep(.045, .025, low)
+            elif .003 < hang < .045:
+                drop = hang * smoothstep(.15, .05, low - hang)
+            solve_limb(body, G, (f'{s}_leg', f'{s}_knee', f'{s}_foot'), body.hinge[f'{s}_knee'], at[f'{s}_leg'], foot - drop[:, None] * UP)
+    return localise(body, G)

@@ -14,7 +14,8 @@
     {"name": "fflate", "author": "Arjun Barrett", "url": "https://github.com/101arrowz/fflate", "license": "fflate-mit", "use": "Packs saved files into a ZIP."},
     {"name": "SCOWL word lists", "author": "Kevin Atkinson", "url": "http://wordlist.aspell.net", "license": "scowl", "use": "Everyday English words and names that the reader of your description should not mistake for something else. Changed: only a few hundred words were picked."},
     {"name": "Anybody", "author": "Tyler Finck, Etcetera Type Company", "url": "https://github.com/Etcetera-Type-Co/Anybody", "license": "anybody-ofl", "use": "The typeface of the headings, which can be thin, wide or strong like the people it describes."},
-    {"name": "Atkinson Hyperlegible Next", "author": "Braille Institute of America", "url": "https://www.brailleinstitute.org/freefont/", "license": "atkinson-hyperlegible-next-ofl", "use": "The typeface of everything else."}
+    {"name": "Atkinson Hyperlegible Next", "author": "Braille Institute of America", "url": "https://www.brailleinstitute.org/freefont/", "license": "atkinson-hyperlegible-next-ofl", "use": "The typeface of everything else."},
+    {"name": "Alexandria", "author": "The Alexandria Project Authors", "url": "https://github.com/Gue3bara/Alexandria", "license": "alexandria-ofl", "use": "The typeface of Arabic words. Changed: cut down to the Arabic letters."}
   ],
   "licences": [
     {"id": "gnm-apache-2.0", "name": "Apache License 2.0 (GNM Body)", "file": "gnm-apache-2.0.txt"},
@@ -27,6 +28,7 @@
     {"id": "scowl", "name": "SCOWL licence and copyright notices", "file": "scowl.txt"},
     {"id": "anybody-ofl", "name": "SIL Open Font License 1.1 (Anybody)", "file": "anybody-ofl.txt"},
     {"id": "atkinson-hyperlegible-next-ofl", "name": "SIL Open Font License 1.1 (Atkinson Hyperlegible Next)", "file": "atkinson-hyperlegible-next-ofl.txt"},
+    {"id": "alexandria-ofl", "name": "SIL Open Font License 1.1 (Alexandria)", "file": "alexandria-ofl.txt"},
     {"id": "CC0-1.0", "name": "CC0 1.0 (public domain)", "file": "cc0-1.0.txt"}
   ]
 }

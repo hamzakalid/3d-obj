@@ -7,28 +7,31 @@ const data = new URL('../../public/data/', import.meta.url), json = path => JSON
 
 test('every picture has a place of its own on its sheet', () => {
   const seen = new Set();
-  for (let n = 0; n < 3 * PER_SHEET; n++) {
-    const {sheet, x, y} = placeOf(n);
-    assert.ok(x + SHEET.width <= SHEET.across * SHEET.width && y + SHEET.height <= SHEET.down * SHEET.step);
-    seen.add(`${sheet} ${x} ${y}`);
+  for (let n = 0; n < PER_SHEET; n++) {
+    const {x, y} = placeOf(n);
+    assert.ok(x + SHEET.width <= SHEET.across * SHEET.stepX && y + SHEET.height <= SHEET.down * SHEET.stepY);
+    seen.add(`${x} ${y}`);
   }
-  assert.equal(seen.size, 3 * PER_SHEET);
+  assert.equal(seen.size, PER_SHEET);
 });
 
 test('the background shows exactly that place', () => {
-  const box = {w: 96, h: 120}, n = 64 + 8 * 3 + 5, {x, y} = placeOf(n);
+  const box = {w: 96, h: 120}, n = 13, {x, y} = placeOf(n), {width, down, stepY} = SHEET;
   const [px, py, sx, sy] = backgroundOf('s.webp', n).match(/[\d.]+%/g).map(v => parseFloat(v) / 100);
-  const w = sx * box.w, h = sy * box.h, scale = box.w / SHEET.width;
+  const w = sx * box.w, h = sy * box.h, scale = box.w / width;
   assert.ok(Math.abs((w - box.w) * px - x * scale) < .01);
   assert.ok(Math.abs((h - box.h) * py - y * scale) < .01);
-  assert.ok(Math.abs(h - SHEET.down * SHEET.step * scale) < .01);
+  assert.ok(Math.abs(h - down * stepY * scale) < .01);
 });
 
 test('the index names no place twice and no sheet that is not there', () => {
   const index = json('thumbs/index.json');
-  for (const folder of ['wear', 'hair', 'anim']) {
-    const places = Object.values(index[folder]).map(([n]) => n);
+  for (const folder of ['wear', 'hair', 'anim', 'mood', 'light']) {
+    const places = Object.values(index[folder]).map(([sheet, n]) => `${sheet} ${n}`);
     assert.equal(new Set(places).size, places.length, `${folder}: two in one place`);
-    for (const n of places) assert.ok(existsSync(new URL(`thumbs/${folder}-${placeOf(n).sheet}.webp`, data)));
+    for (const [sheet, n] of Object.values(index[folder])) {
+      assert.ok(n >= 0 && n < PER_SHEET);
+      assert.ok(existsSync(new URL(`thumbs/${folder}-${sheet}.webp`, data)), `${folder}-${sheet}`);
+    }
   }
 });

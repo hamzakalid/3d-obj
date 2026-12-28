@@ -4,7 +4,7 @@
 // Character: metres, y up, facing +z, standing on y = 0.
 //   name, height, credits: [text]
 //   bones: [{name, role, parent, position, kind, inverseBind}], parents before children. `role`: its name in a VRM
-//     humanoid or null. kind: body, twist, hair, root. `position`: from its parent. All bones rest unturned.
+//     humanoid or null. kind: body, twist, hair (also the strings that a skirt hangs on), root. `position`: from its parent. All bones rest unturned.
 //     `inverseBind`: 16 numbers, column after column, that take the vertices of the meshes to this bone.
 //   meshes: [{name, kind, positions, normals, uvs, colors, indices, groups: [{start, count, material}], joints, weights, morphs}]
 //     kind: body, wear, hair, brows, lashes, beard. uvs run down the picture. colors: linear light per vertex that
@@ -28,7 +28,7 @@ import {Human} from '../engine/human.js';
 import {nearestHair} from '../engine/strand-styles.js';
 import {faceMoves, LASHES} from './faces.js';
 import {hairLayers, withoutCovered} from './layers.js';
-import {boneName, hairName, ROLES, safeName, twistName, unique} from './names.js';
+import {boneName, hairName, ROLES, safeName, skirtName, twistName, unique} from './names.js';
 import {back, frozen, merged, rebind, restPlaces, rooted, sharedRoll, times, tPose} from './pose.js';
 import {FPS, record} from './record.js';
 import {BUDGET, compacted, simplified, withoutEyeBacks} from './simplify.js';
@@ -55,8 +55,8 @@ const numbers = (attribute, size) => {
 };
 const less = (a, b) => a.map((v, i) => v - b[i]);
 
-/** The skeleton: 64 joints, twist helpers and swinging hair, as they rest. Returns {bones, live: the three.js bones}. */
-function readBones(human, lift, naming) {
+/** The skeleton: 64 joints, twist helpers, swinging hair and, if `strings`, what skirts hang on, as they rest. Returns {bones, live: the three.js bones}. */
+function readBones(human, lift, naming, strings) {
   const {rig, model: {meta: {bones: names, parents, twist}}} = human, at = i => Array.from(rig.rest.subarray(i * 3, i * 3 + 3)), bones = [];
   names.forEach((joint, i) => {
     const parent = parents[i], own = at(i), role = ROLES[joint] ?? null, helper = twist.find(t => t.bone === i);
@@ -69,23 +69,20 @@ function readBones(human, lift, naming) {
     }
     bones.push({name, role, parent, position, kind: helper ? 'twist' : role ? 'body' : 'tip'});
   });
-  const live = [...rig.bones], head = names.indexOf('head');
-  let chain = 0;
-  for (const hair of human.hair) for (const {bones: links} of hair.swing?.chains ?? []) {
-    links.forEach((bone, k) => {
-      bones.push({name: hairName(chain, k, naming), role: null, parent: k ? live.length - 1 : head, position: bone.position.toArray(), kind: 'hair'});
-      live.push(bone);
-    });
-    chain++;
-  }
+  const live = [...rig.bones], add = (chains, nameOf, from) => chains.forEach(({bones: links}, chain) => links.forEach((bone, k) => {
+    bones.push({name: nameOf(chain, k, naming), role: null, parent: k ? live.length - 1 : from, position: bone.position.toArray(), kind: 'hair'});
+    live.push(bone);
+  }));
+  add(human.hair.flatMap(h => h.swing?.chains ?? []), hairName, names.indexOf('head'));
+  if (strings) add(human.figure.skirts.flatMap(s => s.chains), skirtName, 0);
   bones[0].position[1] += lift;
   restPlaces(bones).forEach((p, i) => { bones[i].inverseBind = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -p[0], -p[1], -p[2], 1]; });
   return {bones, live};
 }
 
-/** One dressed mesh as plain data. `live`: all bones; layers: which material groups to take. */
-function readMesh(mesh, live, lift, {name, kind, material, layers}) {
-  const {geometry: {attributes: a, index}, skeleton} = mesh, positions = numbers(a.position, 3), indices = [];
+/** One dressed mesh as plain data. `live`: all bones; layers: which material groups to take; skin: {skinIndex, skinWeight} and skeleton if not its own. */
+function readMesh(mesh, live, lift, {name, kind, material, layers, skin, skeleton = mesh.skeleton}) {
+  const {geometry: {attributes, index}} = mesh, a = {...attributes, ...skin}, positions = numbers(a.position, 3), indices = [];
   for (let i = 1; i < positions.length; i += 3) positions[i] += lift;
   const to = skeleton.bones.map(b => live.indexOf(b)), joints = new Uint16Array(a.skinIndex.count * 4), weights = numbers(a.skinWeight, 4);
   for (let i = 0; i < joints.length; i += 4) {
@@ -201,7 +198,8 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
     const plain = await withoutStrands(library, spec), {blink = 0, ...mood} = plain.expression ?? {};
     await human.build(face === 'neutral' ? {...plain, expression: {blink}} : plain);
     const [wear, hair, anim] = await Promise.all(['wear', 'hair', 'anim'].map(f => library.index(f)));
-    const {figure, model} = human, lift = -figure.sole, {bones, live} = readBones(human, lift, naming);
+    // Without a movement nothing would move the strings of a skirt, so then it follows the legs.
+    const {figure, model} = human, lift = -figure.sole, strings = pose === 'now' || clips.length > 0, {bones, live} = readBones(human, lift, naming, strings);
     const names = {node: unique(new Set([root, ...bones.map(b => b.name)].filter(Boolean).map(n => n.toLowerCase()))), material: unique(), clip: unique()};
     const materials = new Materials(MOST[detail]), things = new Things(human, live, materials, names);
 
@@ -220,12 +218,14 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
 
     await next('Collecting the parts…');
     const moves = faceMoves(model, figure.lids), about = (list, id) => list.find(i => i.id === id), once = make => { const known = new Map(); return i => known.get(i) ?? known.set(i, make(i)).get(i); };
-    const bodyKinds = [['Skin', 'skin'], ['Eyes', 'eye'], ['Mouth', 'mouth'], ['Tongue', 'mouth']];
+    const bodyKinds = [['Skin', 'skin'], ['Eyes', 'eye'], ['Mouth', 'mouth'], ['Tongue', 'mouth'], ['Lining', 'cloth']];
     const meshes = [{...readMesh(human.body, live, lift, {name: names.node('Body'), kind: 'body', layers: human.body.geometry.groups,
       material: once(i => materials.add(human.body.material[i], names.material(bodyKinds[i][0]), bodyKinds[i][1]))}), morphs: bodyMorphs(figure, moves)}];
     for (const {mesh, pak} of figure.worn) {
       const title = about(wear, mesh.name)?.name ?? mesh.name, {groups = [{}]} = pak.meta, several = new Set(groups.map(g => g.fabric)).size > 1;
-      meshes.push(readMesh(mesh, live, lift, {name: names.node(safeName(title)), kind: 'wear', layers: mesh.geometry.groups,
+      const {skinIndex, skinWeight} = pak.arrays, legs = strings || !figure.skirts.some(s => s.id === mesh.name) ? {}
+        : {skeleton: human.body.skeleton, skin: {skinIndex: new BufferAttribute(skinIndex, 4), skinWeight: new BufferAttribute(skinWeight, 4, true)}};
+      meshes.push(readMesh(mesh, live, lift, {name: names.node(safeName(title)), kind: 'wear', layers: mesh.geometry.groups, ...legs,
         material: once(i => materials.add([mesh.material].flat()[i], names.material(safeName(several ? `${title} ${groups[i].fabric ?? 'cotton'}` : title)), 'cloth'))}));
     }
     for (const piece of human.hair) {

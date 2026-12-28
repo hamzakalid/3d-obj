@@ -1,12 +1,31 @@
 # Anybody
 
 Type a few words and get a person in 3D: with a face, a body, hair, clothes and a movement.
-Everything can then be changed by hand, and saved as a picture or as a 3D file (GLB).
+They stand in a small photo studio, where everything about them can be changed by hand. Then take them with you:
+as a picture, or as a file for Unity, Unreal Engine, Godot, Blender, the web, avatar apps or an iPhone.
 
-![Six people made from words, with the words below them](docs/preview.jpg)
+![The studio, with a person made from words in front of a roll of paper, and the first visit on a phone](docs/preview.jpg)
 
 It is one web page. Nothing is installed, no words are sent anywhere, and there is no server
 behind it: a small reader turns your words into numbers, and your own computer draws the person.
+
+## What you can do
+
+- **Find somebody.** The first visit shows a line-up of people. Pick one, or write whom you are looking for.
+- **See how your words were read.** Every word that counted is listed. A word with several meanings can be switched with one
+  press: `black` may be the ancestry, the skin, the hair, the eyes or the clothes. A word can also be left out.
+- **Choose between six.** The same words give six different people on a contact sheet, and *Six more* gives six others.
+- **Change them.** Words, clothes, hair, face, body, moves and backdrop each have a panel. Or touch the person: a click on
+  the hair opens the hair, a click on the shoes opens the shoes. On the paper behind them a red line shows their height; drag it.
+- **Let them move.** The film along the bottom shows the movement in six frames. Drag through it, change the speed, or
+  choose from all the others.
+- **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
+- **Keep them.** *Keep* hangs a print in *My people*, in your browser. *Copy link* puts everything about a person into a link;
+  whoever opens it sees exactly the same person.
+- **Export them.** See below.
+
+It works on phones, in light and dark, and with the keyboard alone: arrow keys turn the person, `+` and `-` zoom, the space
+bar plays and pauses, `Ctrl+Z` undoes and `Esc` closes a panel. If you write in Arabic, the words panel answers in Arabic.
 
 ## Run it
 
@@ -45,13 +64,8 @@ spelling mistakes are repaired.
 | Mood | `angry`, `laughing`, `sad`, `sleepy` |
 | Movement | `dancing`, `waving`, `sitting on a chair`, `playing guitar` |
 
-- **You see how it was read.** Every word that counted is listed below the box. A word with two
-  meanings can be switched: `black` may be the skin, the hair or the clothes. A word can also be ignored.
-- **What you do not say is drawn by chance.** Looks, clothes and body are never derived from where
-  somebody is from. **Make a variation** draws again with the same words.
-- **The same person comes back.** *Copy link* puts everything about the person into the link. Inside
-  another page, where a link would not work, it is a code to copy and paste. The page also remembers the last person.
-- The panel on the right changes one thing at a time: shape, face, skin, hair, clothes, colours and movement.
+- **What you do not say is drawn by chance.** Looks, clothes and body are never derived from where somebody is from.
+- **More words change the same person.** What you set by hand stays. Entirely new words bring somebody new.
 
 ## Limits
 
@@ -63,29 +77,44 @@ spelling mistakes are repaired.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
 - The first visit loads about 12 MB, each new person about 1 to 2 MB more. All data together is about 75 MB.
 
-## Saving
+## Export
 
-- **Picture:** PNG, four shapes, with or without background.
-- **3D file:** GLB with body, clothes, hair, textures, skeleton, face shapes and the movements you choose.
-  Blender opens it as it is.
+*Export* asks where you want to use the person, saves the file made for that and lists the steps to open it.
 
-Some pages that show this one inside a frame allow saving only after asking you, and only as a zip file.
+| For | You get |
+| --- | --- |
+| A picture | PNG in four shapes and two sizes, with the paper behind the person or see-through |
+| Unity | ZIP with FBX and textures: a humanoid character with its movements |
+| Unreal Engine | ZIP with FBX files and textures: the bone names of the Unreal mannequin, one file per movement |
+| Godot | GLB, bones named as in Godot's humanoid profile |
+| Blender | GLB in full detail, with face shapes and movements |
+| The web | A small GLB for three.js, Babylon.js and PlayCanvas |
+| Avatar apps | VRM 1.0, or VRM 0 for VSeeFace |
+| iPhone and iPad | USDZ, to put the person into your room |
+| Other 3D programs | ZIP with FBX and textures, for Maya, 3ds Max, Cinema 4D and others |
+
+You choose the movements and the detail. [docs/exports.md](docs/exports.md) says which files were opened in which
+programs, and what could not be tried here (Unity, Unreal Engine and iPhones among them).
+
+Some pages that show this one inside a frame allow saving only after asking you, and only as a ZIP file. Where links cannot
+work, the page gives you a code to copy and paste instead.
 
 ## How it is built
 
 ```
-words -> src/parse -> a character spec (plain JSON) -> src/engine -> picture or GLB
-                              ^
+words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, pictures
+                              ^                     -> src/export -> files for other programs
                            src/app (the panels change the same spec)
 ```
 
 | Folder | What is in it |
 | --- | --- |
 | `src/parse` | Reads the words. No machine learning: word lists, grammar rules and spelling repair. |
-| `src/engine` | Body, face, skin, hair, cloth, movement, camera, GLB export. Uses three.js on WebGPU, or WebGL where that is missing. Skin and cloth are painted in background workers. |
-| `src/app` | The page around it. |
+| `src/engine` | Body, face, skin, hair, cloth, movement, the paper and the light, camera, small portraits. Uses three.js on WebGPU, or WebGL where that is missing. Skin and cloth are painted in background workers. |
+| `src/export` | Writes the files for other programs. |
+| `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail. |
 | `pipeline` | Python and Node scripts that made `public/data` from open sources. Only needed to change the data. |
-| `tools` | Pictures for the galleries (`thumbs.mjs`), test pictures (`shoot.mjs`), the picture above (`preview.mjs`). |
+| `tools` | Pictures for the galleries and the first visit (`thumbs.mjs`), test pictures (`shoot.mjs`), the picture above (`preview.mjs`). |
 | `test` | `npm test` runs the unit tests; `node test/e2e/app.mjs` uses the page in a real browser (needs [Playwright](https://playwright.dev)). |
 
 `docs/DATA.md` describes the data files and the character spec.
@@ -106,7 +135,7 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> picture or 
 
 The sources are not in this repository. Download them into one folder, set `CHAR_SRC` to it, and run the
 steps in this order. `pipeline/common.py` and the head of each script say what they expect. Then
-`node tools/thumbs.mjs` draws the gallery pictures of everything that changed.
+`node tools/thumbs.mjs` draws the gallery pictures of everything that changed, and the line-up of the first visit.
 
 ## Credits and licences
 
@@ -128,3 +157,4 @@ the full licence texts, which are in `public/credits`.
 | [SCOWL word lists](http://wordlist.aspell.net) | Kevin Atkinson | SCOWL licence (free use with notice) |
 | [Anybody](https://github.com/Etcetera-Type-Co/Anybody) | Tyler Finck, Etcetera Type Company | SIL Open Font License 1.1 |
 | [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) | Braille Institute of America | SIL Open Font License 1.1 |
+| [Alexandria](https://github.com/Gue3bara/Alexandria) | The Alexandria Project Authors | SIL Open Font License 1.1 |

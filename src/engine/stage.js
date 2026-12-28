@@ -1,14 +1,15 @@
 // Renderer, lights, floor and camera.
 import * as THREE from 'three/webgpu';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {fitPoints} from './framing.js';
+import {Gestures} from './gestures.js';
+import {SETUPS} from './lights.js';
 import {Pace} from './pace.js';
+import {DEPTH, ROOM_DEPTH, StudioSet} from './set.js';
 import {ContactShadow, studioEnvironment} from './studio.js';
+import {FOV, SLOPE, View} from './view.js';
 
-const FOV = 26, SLOPE = Math.tan(FOV * Math.PI / 360), POLAR = {body: 1.47, face: 1.5};
-const NECK = .19, SIDE = .2, BRIM = .3; // metres that the view of the face shows below and beside the eyes, and of a hat at most
-const V = new THREE.Vector3(), S = new THREE.Spherical();
-const ease = t => t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+const PAPER = {width: 2.3, most: 4.4, beside: .55, front: 2.4}; // metres; beside: what the stands need on both sides together
+const ROLL_BELOW = 17; // pixels from the top of the free part of the canvas to the middle of the roll
+const V = new THREE.Vector3(), still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 /** 'webgpu', 'webgl' or null: what this browser can draw with. */
 export async function graphicsSupport() {
@@ -24,6 +25,16 @@ export function stageOf(object) {
   return stages.get(object);
 }
 
+/** How far `points` get from an upright line through `pivot`, and how high. */
+export function extentOf(points, pivot) {
+  let reach = 0, top = 0;
+  for (let i = 0; i < points.length; i += 3) {
+    reach = Math.max(reach, Math.hypot(points[i] - pivot.x, points[i + 2] - pivot.z));
+    top = Math.max(top, points[i + 1]);
+  }
+  return {reach, top};
+}
+
 export class Stage {
   /** `transparent` leaves the background to the page behind the canvas. */
   constructor(canvas, {forceWebGL = false, transparent = false} = {}) {
@@ -37,24 +48,22 @@ export class Stage {
     this.aloft = new Set(); // objects that never come near the floor
     this.camera = new THREE.PerspectiveCamera(FOV, 1, .05, 40);
     this.camera.position.set(0, 1.2, 4.6);
-    const controls = this.controls = new OrbitControls(this.camera, canvas);
-    controls.target.set(0, .92, 0);
-    controls.enableDamping = true;
-    controls.dampingFactor = .09;
-    controls.minDistance = .35;
-    controls.maxDistance = 9;
-    controls.maxPolarAngle = Math.PI * .56;
-    controls.zoomSpeed = .7;
-    controls.addEventListener('start', () => { this.move = null; });
-    this.insets = {top: 0, right: 0, bottom: 0, left: 0};
+    // What the camera shows: points around the whole person, and as functions the eyes and points around the head.
+    this.view = new View(this.camera, {points: [0, 0, 0, 0, 1.75, 0], eyes: () => V.set(0, 1.6, .05), crown: () => [0, 1.75, 0]});
+    this.controls = {target: this.view.target}; // for whoever sets the camera by hand
     this.pace = new Pace();
     this.sharp = true; // drawing every pixel, as for a picture that stands still
     this.stirred = true; // something changed since the last render()
     this.chores = []; // waiting for the next frame to be drawn
-    this.frameName = 'body';
-    this.goal = null; // where the last frame() put the camera
-    // What the camera shows: points around the whole person, and as functions the eyes and points around the head.
-    this.subject = {points: [0, 0, 0, 0, 1.75, 0], eyes: () => V.set(0, 1.6, .05), crown: () => [0, 1.75, 0]};
+    this.set = null; // the paper and all that hangs on it, once there is any
+    this.paperColor = null;
+    this.light = 'soft';
+    this.extent = {reach: 1.05, top: 1.9}; // metres that the person takes up around the middle
+    const {view} = this, stir = f => (...args) => { this.stirred = true; return f(...args); };
+    this.gestures = new Gestures(canvas, {
+      press: () => view.press(), drop: () => view.drop(), whole: stir(() => this.frame('body', {seconds: still?.matches ? 0 : .6})),
+      drag: stir((dx, dy) => view.drag(dx, dy)), shift: stir((dx, dy) => view.shift(dx, dy)), zoom: stir((by, x, y) => view.zoom(by, x, y))
+    });
   }
 
   async init() {
@@ -62,11 +71,13 @@ export class Stage {
     await renderer.init();
     this.webgpu = renderer.backend.isWebGPUBackend === true;
     if (!this.transparent) scene.background = new THREE.Color('#dfe3e6');
-    scene.environment = studioEnvironment(renderer);
-    scene.environmentIntensity = .78;
-
-    const key = this.key = new THREE.DirectionalLight('#fff4e8', 2);
-    key.position.set(1.9, 3.5, 2.9);
+    this.lamps = new THREE.Group();
+    const lamp = () => {
+      const it = new THREE.DirectionalLight();
+      this.lamps.add(it, it.target);
+      return it;
+    };
+    const key = this.key = lamp(), rim = this.rim = lamp();
     key.target.position.set(0, .9, 0);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -74,21 +85,153 @@ export class Stage {
     key.shadow.bias = -.0004;
     key.shadow.normalBias = .012;
     key.shadow.radius = 5;
-    const rim = new THREE.DirectionalLight('#dce8ff', 1.5);
-    rim.position.set(-2.4, 2.8, -2.6);
-    scene.add(key, key.target, rim);
+    this.lamp = lamp;
+    this.lit('soft');
 
     const floor = this.floor = new THREE.Mesh(new THREE.CircleGeometry(7, 48), new THREE.ShadowMaterial({opacity: .16}));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.contact = new ContactShadow();
-    scene.add(floor, this.contact.mesh);
+    scene.add(this.lamps, floor, this.contact.mesh);
     this.resize();
     return this;
   }
 
+  // ---- the studio around the person
+
+  /** The colour of the paper roll ('#hex'), or null for none. seconds: how long new paper takes to come down. */
+  setPaper(color, {seconds = still?.matches ? 0 : .6} = {}) {
+    if (color === this.paperColor) return;
+    const before = this.paperColor, {set} = this.studio();
+    this.paperColor = color;
+    set.paper.visible = set.stands.visible = Boolean(color);
+    this.floor.visible = !color;
+    if (color) set.setColor(color, before && this.view.goal ? seconds : 0);
+    this.furnish(0);
+    this.stirred = true;
+  }
+
+  /** One of LIGHTS in set.js. */
+  setLight(id) {
+    if (!SETUPS[id] || id === this.light) return;
+    this.studio();
+    this.light = id;
+    this.lit(id);
+    this.stirred = true;
+  }
+
+  /** Studio lights off, as on a dark page: the paper gets darker towards its edges. */
+  setDark(on) {
+    this.studio().set.setDark(on);
+    this.stirred = true;
+  }
+
+  /** A wall and a floor behind the paper in this colour; null leaves them to the page. */
+  setRoom(color) {
+    this.studio().set.setRoom(color);
+    this.stirred = true;
+  }
+
+  /** {height: metres}: lines every 10 cm on the paper and a red one at that height; null: a plain paper. */
+  set chart(chart) {
+    const {u} = this.studio().set;
+    u.chart.value = chart ? 1 : 0;
+    if (chart) u.tall.value = chart.height;
+    this.stirred = true;
+  }
+
+  /** Makes the paper and the lamps that only some of the lights need. */
+  studio() {
+    if (this.set) return this;
+    this.set = new StudioSet(this.key);
+    this.set.camera = this.camera;
+    this.set.paper.visible = this.set.stands.visible = false;
+    this.left = this.lamp();
+    this.right = this.lamp();
+    this.lamps.add(this.set.group);
+    this.lit(this.light);
+    this.renderer.dithering = true; // wide, even surfaces would show steps
+    this.view.roomy = true;
+    if (this.view.goal) this.refit();
+    return this;
+  }
+
+  /** Points the lamps and paints the room that shines on everybody. */
+  lit(id) {
+    const setup = SETUPS[id], {scene} = this;
+    for (const name of ['key', 'rim', 'left', 'right']) {
+      const lamp = this[name], {color, power, place} = setup[name] ?? {color: '#fff', power: 0, place: [0, 2, 3]};
+      if (!lamp) continue;
+      lamp.color.set(color);
+      lamp.intensity = power;
+      lamp.position.set(...place);
+    }
+    scene.environment = studioEnvironment(this.renderer, setup.around, scene.environment?.renderTarget);
+    scene.environmentIntensity = setup.around.power;
+    this.set?.setLight(id);
+  }
+
+  /** Width of the paper and height of the roll for the person and the window as they are now. */
+  furnish(dt) {
+    const {set, view} = this, {whole, box: {h}, insets} = view;
+    if (!this.paperColor || !whole) return false;
+    // As from the usual height of the camera, so that tilting does not move the roll.
+    const polar = 1.47, sin = Math.sin(polar), cos = Math.cos(polar), eye = {y: whole.target.y + whole.distance * cos, z: whole.distance * sin}, scale = 2 * SLOPE / h;
+    const t = ((h - insets.top - insets.bottom) / 2 - ROLL_BELOW) * scale, {reach, top} = this.extent = extentOf(this.subject.points, whole.target);
+    const height = Math.min(Math.max(2.75, top + .6), Math.max(top + .12, eye.y + (eye.z + DEPTH) * (t * sin - cos) / (sin + t * cos)));
+    const seen = (view.box.w - insets.left - insets.right) * scale * (eye.z + DEPTH), wish = Math.min(PAPER.most, Math.max(PAPER.width, 2 * reach + .5));
+    const goal = {width: seen > wish + PAPER.beside ? wish : Math.max(wish, seen * 1.1), height};
+    const {size} = set, k = dt && size.width ? 1 - Math.exp(-dt * 9) : 1, near = Math.abs(goal.width - size.width) + Math.abs(goal.height - size.height) < .003;
+    const mix = name => near ? goal[name] : size[name] + (goal[name] - size[name]) * k;
+    return set.resize(mix('width'), mix('height'), PAPER.front);
+  }
+
+  /** Paper as far as `camera` can see, as in a picture cut out of a larger one. */
+  cover(camera) {
+    const {set} = this, eye = set.group.worldToLocal(camera.position.clone());
+    let wide = 1, high = 2, front = 1.5;
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const way = set.group.worldToLocal(V.set(x, y, .5).unproject(camera)).sub(eye), wall = (-DEPTH - eye.z) / way.z, floor = way.y < 0 ? -eye.y / way.y : Infinity;
+      const t = Math.min(wall > 0 ? wall : Infinity, floor);
+      if (t === Infinity) continue;
+      wide = Math.max(wide, Math.abs(eye.x + way.x * t));
+      if (t === wall) high = Math.max(high, eye.y + way.y * t);
+      else front = Math.max(front, eye.z + way.z * t);
+    }
+    set.resize(wide * 2.1, high + .3, front + .2);
+  }
+
+  /**
+   * Turns the studio to the camera, so that it is the person who seems to turn. pivot: the place it turns around, or null to leave it as built.
+   * reach, top: how far the person gets from there, for the shadow. covers: the paper goes on beyond the picture.
+   */
+  align({camera, target, pivot, reach, top, covers}) {
+    const {lamps, scene, key, set} = this, turn = pivot ? Math.atan2(camera.position.x - target.x, camera.position.z - target.z) : 0;
+    lamps.rotation.y = turn;
+    lamps.position.set(pivot?.x ?? 0, 0, pivot?.z ?? 0);
+    lamps.updateMatrixWorld();
+    scene.environmentRotation.y = turn;
+    if (!set?.paper.visible) return;
+    reach = Math.max(1.05, reach);
+    top = Math.max(1.9, top);
+    set.camera = camera;
+    set.stands.visible = !covers;
+    if (covers) this.cover(camera);
+    const {position: {x, y, z}, shadow: {camera: eye}} = key, flat = Math.hypot(x, z), l = Math.hypot(flat, y - .9), up = flat / l, down = (y - .9) / l;
+    const holds = {left: -reach - .15, right: reach + .15, top: (top - .9) * up + reach * down + .1, bottom: -.9 * up - reach * down - .1, far: l + reach + 2};
+    if (Object.entries(holds).some(([k, v]) => Math.abs(eye[k] - v) > .01)) {
+      Object.assign(eye, holds);
+      eye.updateProjectionMatrix();
+    }
+  }
+
+  // ---- the window
+
   resize() {
     const {clientWidth: w, clientHeight: h} = this.renderer.domElement;
+    this.shut = !w || !h; // squeezed out of the window: nothing to see, and no size to work with
+    if (this.shut) return;
+    this.view.box = {w, h};
     this.pace.full = Math.min(2, globalThis.devicePixelRatio || 1);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
@@ -104,6 +247,7 @@ export class Stage {
    * when nothing moves any more, the last picture has all of them.
    */
   draw(lively, seconds = 0) {
+    if (this.shut) return;
     const live = lively || this.stirred;
     if (seconds && live) this.pace.tell(seconds);
     this.sharp = !live;
@@ -113,112 +257,126 @@ export class Stage {
 
   /** Centres the camera on the part of the canvas that no panel covers. */
   fit(w, h) {
-    const {top, right, bottom, left} = this.insets, {camera} = this;
+    const {camera, view: {insets: {top, right, bottom, left}}} = this;
     camera.aspect = w / Math.max(1, h);
     camera.setViewOffset(w, h, (right - left) / 2, (bottom - top) / 2, w, h);
   }
 
   /** Pixels covered by other things at each edge of the canvas. Takes effect at the next resize(). */
-  setInsets(insets) { Object.assign(this.insets, insets); }
+  setInsets(insets) { Object.assign(this.view.insets, insets); }
 
-  /** The free part of the canvas, less a margin, as tangents of the angles it covers from its middle. */
-  room() {
-    const {clientWidth: w, clientHeight: h} = this.renderer.domElement, {top, right, bottom, left} = this.insets;
-    const high = Math.max(80, h - top - bottom), wide = Math.max(80, w - left - right), scale = SLOPE / Math.max(1, h);
-    const gap = side => Math.min(36, Math.max(8, side * .045));
-    return {wide: (wide - 2 * gap(wide)) * scale, high: (high - 2 * gap(high)) * scale};
-  }
+  // ---- the view
 
-  /** Target, distance and angles that show all of the person, or the face, in `room`. */
-  frameOf(name, {azimuth, polar = POLAR[name], room = this.room()}) {
-    const {subject} = this;
-    if (name === 'face') {
-      const eyes = subject.eyes().clone(), {x, y, z} = eyes, points = [x - SIDE, y - NECK, z, x + SIDE, y - NECK, z], crown = subject.crown();
-      for (let i = 0; i < crown.length; i += 3) {
-        V.set(crown[i] - x, 0, crown[i + 2] - z).clampLength(0, BRIM);
-        points.push(x + V.x, crown[i + 1], z + V.z);
-      }
-      // Shoulders look better than air above the hair, so what a tall view has to spare goes below.
-      const fit = fitPoints(points, {azimuth, polar, ...room, x, z, above: .3});
-      return {target: eyes.setY(fit.y), lift: fit.y - y, distance: fit.distance, azimuth, polar};
-    }
-    const {points} = subject, [x, z] = [0, 2].map(k => {
-      let low = Infinity, high = -Infinity;
-      for (let i = k; i < points.length; i += 3) { low = Math.min(low, points[i]); high = Math.max(high, points[i]); }
-      return (low + high) / 2;
-    });
-    const {y, distance} = fitPoints(points, {azimuth, polar, ...room, x, z});
-    return {target: new THREE.Vector3(x, y, z), distance, azimuth, polar};
-  }
-
-  /** Goes to a named view ('body' or 'face'). Keeps the side the person is seen from. */
-  frame(name, {seconds = .7, azimuth, polar} = {}) {
-    this.frameName = name;
-    const {camera, controls} = this, from = new THREE.Spherical().setFromVector3(V.subVectors(camera.position, controls.target));
-    const goal = this.goal = this.frameOf(name, {azimuth: azimuth ?? this.move?.goal.azimuth ?? from.theta, polar});
-    controls.maxDistance = Math.max(9, goal.distance * 1.5);
-    this.move = {t: 0, seconds, from, start: controls.target.clone(), goal};
-    if (!seconds) this.glide(0);
-  }
-
+  get subject() { return this.view.subject; }
+  set subject(subject) { this.view.subject = subject; }
+  get frameName() { return this.view.name; }
   /** Whether somebody zoomed or moved the view themselves since the last frame(); turning alone does not count. */
-  get zoomed() {
-    const {move, goal, camera, controls} = this;
-    if (move || !goal) return false;
-    const away = this.frameName === 'face' ? 0 : controls.target.distanceTo(goal.target);
-    return away > .02 || Math.abs(camera.position.distanceTo(controls.target) / goal.distance - 1) > .02;
+  get zoomed() { return this.view.own; }
+  /** Whether the last press on the canvas moved, and so was no click. */
+  get dragged() { return this.gestures.dragged; }
+  /** While true the camera does not follow changes of the person, as for a hand on the height chart. */
+  get hold() { return this.view.hold; }
+  set hold(on) { this.view.keep(on); this.stirred = true; }
+
+  /** Goes to a named view ('body', 'bust' or 'face'). Keeps the side the person is seen from. */
+  frame(name, options) {
+    this.view.frame(name, options);
+    this.stirred = true;
+    if (!options?.seconds && options?.seconds !== undefined) this.furnish(0);
   }
 
   /** After the person or the window changed: shows all of them again, unless somebody chose a view of their own. */
   refit(seconds = 0) {
-    if (this.zoomed) return;
-    this.frame(this.frameName, {seconds, polar: this.move?.goal.polar ?? S.setFromVector3(V.subVectors(this.camera.position, this.controls.target)).phi});
-  }
-
-  glide(dt) {
-    const {move, camera, controls} = this;
-    move.t = move.seconds ? Math.min(1, move.t + dt / move.seconds) : 1;
-    const k = ease(move.t), {from, goal} = move, mix = (a, b) => a + (b - a) * k;
-    controls.target.lerpVectors(move.start, goal.target, k);
-    camera.position.setFromSphericalCoords(
-      Math.exp(mix(Math.log(from.radius), Math.log(goal.distance))), mix(from.phi, goal.polar), mix(from.theta, goal.azimuth))
-      .add(controls.target);
-    if (move.t === 1) this.move = null;
-  }
-
-  /** Turns (radians) and zooms (factor) from buttons and keys. */
-  nudge({turn = 0, tilt = 0, zoom = 1}) {
-    this.move = null;
-    const {camera, controls} = this, s = new THREE.Spherical().setFromVector3(V.subVectors(camera.position, controls.target));
-    s.theta += turn;
-    s.phi = Math.min(controls.maxPolarAngle, Math.max(.15, s.phi + tilt));
-    s.radius = Math.min(controls.maxDistance, Math.max(controls.minDistance, s.radius * zoom));
-    camera.position.setFromSpherical(s).add(controls.target);
+    this.view.refit(seconds);
+    if (!seconds) this.furnish(0);
     this.stirred = true;
   }
 
+  /** The person turns to their left, in radians. */
+  turn(by) { this.nudge({turn: -by}); }
+
+  /** Turns and tilts (radians) and zooms (factor) from buttons and keys. */
+  nudge({turn = 0, tilt = 0, zoom = 1}) {
+    const {view} = this;
+    this.stirred = true;
+    if (turn) view.turn(-turn);
+    if (tilt) view.tilt(-tilt);
+    if (zoom === 1) return;
+    // Coming nearer, most people want to see the face.
+    const {w, h} = view.box, at = V.copy(this.subject.eyes()).project(this.camera), inside = Math.abs(at.x) < 1 && Math.abs(at.y) < 1;
+    if (inside) view.zoom(zoom, (at.x + 1) * w / 2, (1 - at.y) * h / 2);
+    else view.zoom(zoom);
+  }
+
+  /** Pixels from the top of the canvas to a height in metres, where the person stands; and back. */
+  heightOf(metres) { return this.view.pixelAt(metres); }
+  metresAt(pixel) { return this.view.metresAt(pixel); }
+
+  /** Where the hanging paper is on the canvas, in pixels. */
+  get paper() {
+    const {view, set} = this, {width, height} = set?.size ?? {width: PAPER.width, height: 2.4}, at = s => view.acrossAt(s * width / 2, 1.2, DEPTH);
+    return {left: at(-1), right: at(1), top: view.pixelAt(height, DEPTH), bottom: view.pixelAt(0, DEPTH)};
+  }
+
+  /** Where the wall behind the studio meets its floor, in pixels from the top. */
+  get horizon() { return this.view.pixelAt(0, ROOM_DEPTH); }
+
+  // ---- drawing
+
   update(dt) {
-    const {controls, camera} = this;
-    if (this.move) {
-      this.glide(dt);
-      this.stirred = true;
-    } else if (this.frameName === 'face') {
-      // Drifts after the head, slowly enough that nods still read as nods.
-      V.copy(this.subject.eyes());
-      V.y += this.goal.lift;
-      V.sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 2.4));
-      controls.target.add(V);
-      camera.position.add(V);
-    }
-    if (controls.update()) this.stirred = true;
+    const {view, set} = this;
+    if (view.update(dt)) this.stirred = true;
+    if (set && this.furnish(dt)) this.stirred = true;
+    if (set?.step(dt)) this.stirred = true;
   }
 
   render() {
+    const {camera, controls: {target}, view, set, extent, pick} = this;
     this.stirred = false;
-    this.controls.update();
-    this.contact.update(this.renderer, this.scene, [this.floor, this.contact.mesh, ...this.aloft]);
-    this.renderer.render(this.scene, this.camera);
+    camera.lookAt(target);
+    // By hand the camera may look from anywhere, so then there is paper everywhere.
+    this.paint({camera, target, pivot: set && (view.goal ? view.whole.target : this.paperColor ? target : null), covers: !view.goal, ...extent}, () => pick?.trace());
+    if (pick?.line) pick.line.visible = false;
     for (const job of this.chores.splice(0)) job();
+  }
+
+  /** Draws the scene for one `shot`, see align(). last: called when only the picture itself is left to draw. */
+  paint(shot, last) {
+    const {renderer, scene, set, floor, contact, aloft} = this;
+    shot.camera.updateMatrixWorld();
+    this.align(shot);
+    contact.update(renderer, scene, [floor, contact.mesh, ...aloft, ...set ? [set.paper, set.stands, set.room] : []]);
+    last?.();
+    renderer.render(scene, shot.camera);
+  }
+
+  /**
+   * Draws a picture beside what is on the stage: `draw` gets to call paint() with another paper and light, and then all is as before.
+   * paper: '#hex', or null for a picture one can see through; room: whether what is behind the paper shows too.
+   */
+  aside({paper = this.paperColor, light = this.light, room = false}, draw) {
+    if (paper || light !== this.light) this.studio();
+    const {set, floor, renderer} = this, back = set?.keep(), {visible} = floor, before = this.light;
+    renderer.updateFrame(); // else bones and shadows count as drawn already
+    if (set) {
+      set.room.visible &&= room;
+      set.stands.visible = false;
+      set.paper.visible = Boolean(paper);
+      set.setDark(false);
+      set.u.chart.value = 0;
+      if (paper) set.setColor(paper);
+    }
+    floor.visible = !paper;
+    if (light !== before) this.lit(light);
+    try {
+      return draw();
+    } finally {
+      back?.();
+      floor.visible = visible;
+      if (light !== before) this.lit(before);
+      renderer.updateFrame();
+      this.stirred = true;
+    }
   }
 
   /** Runs `job` once the next frame is drawn. */
@@ -230,31 +388,30 @@ export class Stage {
   /** Compiles and uploads what `group` needs to be drawn here, without holding up the page. */
   prepare(group) { return this.renderer.compileAsync(group, this.camera, this.scene); }
 
-  /** A picture as a 2D canvas, showing what the screen shows; if that is all of the person, the picture does so in its own shape. */
-  snapshot({width, height, backdrop = null}) {
-    const {renderer, camera, controls} = this, ratio = renderer.getPixelRatio();
-    const {width: w, height: h} = renderer.getSize(new THREE.Vector2()), {top, bottom} = this.insets;
-    const {zoom} = camera, place = camera.position.clone(), target = controls.target.clone();
+  /**
+   * A picture as a 2D canvas, showing what the screen shows; if that is all of the person, the picture does so in its own shape.
+   * paper: '#hex', null for a see-through picture; left out, as on the stage. stands: with the ends of the paper and what it hangs on.
+   */
+  snapshot({width, height, paper, stands = false}) {
+    const {renderer, camera, view} = this, ratio = renderer.getPixelRatio(), {width: w, height: h} = renderer.getSize(new THREE.Vector2()), {top, bottom} = view.insets;
+    const {zoom} = camera, place = camera.position.clone(), target = view.target.clone(), pivot = this.set && view.whole?.target;
     camera.clearViewOffset();
     camera.aspect = width / height;
     if (this.zoomed) camera.zoom = h / Math.max(1, h - top - bottom);
     else {
-      const {theta: azimuth, phi: polar} = S.setFromVector3(V.subVectors(place, target)), high = SLOPE * .9;
-      const goal = this.frameOf(this.frameName, {azimuth, polar, room: {high, wide: high * width / height}});
-      controls.target.copy(goal.target);
-      camera.position.setFromSphericalCoords(goal.distance, polar, azimuth).add(goal.target);
+      const high = SLOPE * .9, goal = view.frameOf(this.frameName, {azimuth: view.theta, polar: view.phi, room: {high, wide: high * width / height}});
+      target.copy(goal.target);
+      camera.position.setFromSphericalCoords(goal.distance, view.phi, view.theta).add(target);
     }
     camera.updateProjectionMatrix();
+    camera.lookAt(target);
     renderer.setPixelRatio(1);
     renderer.setSize(width, height, false);
-    this.render();
-    const copy = document.createElement('canvas'), context = copy.getContext('2d');
-    Object.assign(copy, {width, height});
-    backdrop?.(context, width, height);
-    context.drawImage(renderer.domElement, 0, 0);
+    this.aside({paper, room: stands}, () => this.paint({camera, target, pivot, covers: !stands, ...this.extent}));
+    const copy = Object.assign(document.createElement('canvas'), {width, height});
+    copy.getContext('2d').drawImage(renderer.domElement, 0, 0);
     camera.zoom = zoom;
     camera.position.copy(place);
-    controls.target.copy(target);
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     this.fit(w, h);

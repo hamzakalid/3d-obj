@@ -5,6 +5,7 @@
 
 made_items.py lists them; tailor.py has the scissors.
 """
+import copy
 import sys
 
 import numpy as np
@@ -13,7 +14,7 @@ from scipy import ndimage as ndi
 
 import tailor
 from bind import Host, save_bound
-from common import OUT, SRC, dump_json, smoothstep
+from common import OUT, SRC, Surface, dump_json, smoothstep
 from garments import hidden_skin, shrink, webp
 from made_items import ITEMS
 from tailor import Body
@@ -84,40 +85,53 @@ class Mesh:
     def split(self, name, width):
         """Cuts the faces `width` metres from an edge, so that a trim can start there."""
         v = self.values[name] - width
-        if (v < 0).any() and (v > 0).any():
+        v = np.where(np.abs(v) < 2e-5, 0, v)
+        if ((v[self.F] < 0).any(1) & (v[self.F] > 0).any(1)).any():
             self.P, self.uv, self.F, _, *more = tailor.split(self.P, self.uv, self.F, v, *self.values.values())
             self.values = dict(zip(self.values, more))
+
+    def tidy(self, cell=4e-4):
+        """Joins what many cuts have left double, and drops the slivers between them."""
+        _, first, spot = np.unique(np.round(self.P / cell).astype(int), axis=0, return_index=True, return_inverse=True)
+        key = np.c_[spot.ravel(), np.round(self.uv / cell / 2).astype(int)]
+        _, keep, at = np.unique(key, axis=0, return_index=True, return_inverse=True)
+        self.P, self.uv, F = self.P[first][spot.ravel()][keep], self.uv[keep], at.ravel()[self.F]
+        self.values = {k: v[keep] for k, v in self.values.items()}
+        same = spot.ravel()[keep][F]
+        self.F = F[(same[:, 0] != same[:, 1]) & (same[:, 1] != same[:, 2]) & (same[:, 2] != same[:, 0])]
 
     def faces(self, name, width):
         return self.values[name][self.F].mean(1) < width
 
 
 def shirt(neck, sleeve=None, hem=.82, ease=.012, taper=.18, flare=0, wave=None, shoulder=.145, close=.006, cuff=0,
-          cuff_width=.09, droop=0, tight=0, bridge=14, belt=None, blouse=0):
+          cuff_width=.09, droop=0, straight=False, tight=0, bridge=14, belt=None, repeat=.05):
     """A shirt, dress or robe: shoulders and sleeves cut from the body, the rest hanging from the chest.
 
     sleeve: its length in metres down the arm, or None; close: distance from the skin at the shoulders; cuff: metres by
-    which a sleeve stands wider off the arm at its end; droop: more of that below the arm; tight: metres closer in the last
-    inch (ribbed cuffs); belt: (from, to, thickness); blouse: metres of extra width above a tight hem or belt."""
+    which a sleeve stands wider off the arm at its end; straight: it widens evenly on the way; droop: more of that below
+    the arm; tight: metres closer in the last inch (ribbed cuffs); belt: (from, to, thickness);
+    repeat: metres after which a print starts anew."""
     trunk = ext & ~body.head & (~body.arms if sleeve is not None else True)
-    f, thick, cuffs = np.where(trunk, np.minimum(neck, Y - CHEST), -1), np.full(len(V), close), np.full(len(V), FAR)
+    level = np.where(np.abs(Y - CHEST) < .004, CHEST, Y)  # the cut goes through skin points close by, not just past them
+    f, thick, cuffs = np.where(trunk, np.minimum(neck, level - CHEST), -1), np.full(len(V), close), np.full(len(V), FAR)
     if sleeve is None:
         holes = shoulder + (.215 - shoulder) * (NECK[1] + .02 - Y) / (NECK[1] + .02 - CHEST) - X
-        holes = np.minimum(holes, (.42 - body.arm_share) * .12)
+        holes = np.minimum(holes, (.25 - body.arm_share) * .12)
         f, cuffs = np.minimum(f, holes), np.where(trunk, holes, FAR)
     else:
         cuffs = np.where(body.arms, arm_field(sleeve), FAR)
         f = np.where(body.arms, np.minimum(neck, cuffs), f)
         thick = thick - np.where(cuffs < .06, tight * (1 - smoothstep(.035, .06, cuffs)), 0)
-    P, uv, F, rims, (height, arms, necks, cuffs) = tailor.cut(body, f, thick, bridge, values=(Y, body.arm_share, neck, cuffs))
+    P, uv, F, rims, (height, arms, necks, cuffs) = tailor.cut(body, f, thick, bridge, values=(level, body.arm_share, neck, cuffs))
     if cuff:
-        P = open_sleeves(P, sleeve - cuffs, cuff * (1 - smoothstep(0, cuff_width, cuffs)), 1 - smoothstep(0, .1, cuffs), droop)
+        P = open_sleeves(P, sleeve, cuff, cuff_width, droop, straight)
     middle = body.ext & ~body.arms
     share = (1 - smoothstep(CHEST + .02, CHEST + .15, P[:, 1])) * (1 - smoothstep(.15, .5, arms))
     centre = np.array([0, .025])
     P = tailor.loosen(body, P, share, middle, lambda y: np.tile(centre, (len(np.atleast_1d(y)), 1)),
                       at(ease, np.array([CHEST]))[0] if callable(ease) else ease, at(taper, CHEST))
-    low = np.abs(height - CHEST) < 1e-6
+    low = (np.abs(height - CHEST) < 1e-6) & (arms < .9)  # the elbow is as high as the chest
     P[low, 1] = CHEST
     hanging = low[rims].all(1)
     ring = tailor.ring_of(body, P, rims[hanging])
@@ -126,7 +140,7 @@ def shirt(neck, sleeve=None, hem=.82, ease=.012, taper=.18, flare=0, wave=None, 
     stops = () if belt is None else (belt[0] - .001, belt[0], belt[1], belt[1] + .001)
     y = heights(CHEST, hem, stops)
     lower = tailor.hang(body, y, P[ring], ease=at(ease, y), taper=at(taper, y), flare=at(flare, y), wave=wave,
-                        bands=() if belt is None else (belt,))
+                        bands=() if belt is None else (belt,), repeat=repeat)
     far = np.full(len(lower[0]), FAR)
     P, uv, F, necks, cuffs, hems, arms, hung = tailor.join([upper, (*lower, far, far, lower[0][:, 1] - hem, -far, far)])
     P = tailor.smooth(P, F, np.where((necks > .01) & (cuffs > .01) & (np.abs(P[:, 1] - CHEST) < .08), 1 - np.abs(P[:, 1] - CHEST) / .08, 0))
@@ -134,25 +148,36 @@ def shirt(neck, sleeve=None, hem=.82, ease=.012, taper=.18, flare=0, wave=None, 
     return Mesh(P, uv, F, neck=necks, sleeve=cuffs, hem=hems, belt=np.where(hems < FAR / 2, waist, FAR), arm=arms, hung=hung)
 
 
-def open_sleeves(P, down, wide, round_, droop):
-    """Moves sleeves away from the middle of the arm. down: metres down the arm, wide: metres to move, round_: how much
-    of the arm's own outline is forgotten, 0 to 1."""
-    P = P.copy()
+def open_sleeves(P, sleeve, cuff, cuff_width, droop, straight):
+    """Moves sleeves away from the middle of the arm, by `cuff` metres at their end. straight: they widen evenly all the way
+    down and span the hollow of the elbow, else they widen only near the cuff."""
+    P, round_ = P.copy(), .12
     for side, sign in SIDES:
         shoulder, elbow, hand = (body.joint(f'{side}_{j}') for j in ('arm', 'elbow', 'hand'))
-        on = np.where((wide > 0) & (np.sign(P[:, 0]) == sign))[0]
         bend = np.linalg.norm(elbow - shoulder)
-        s = down[on][:, None]
         upper, lower = (elbow - shoulder) / bend, (hand - elbow) / np.linalg.norm(hand - elbow)
-        middle = np.where(s < bend, shoulder + upper * s, elbow + lower * (s - bend))
-        axis = np.where(s < bend, upper, lower)
-        d = P[on] - middle
+        on = np.where((np.sign(P[:, 0]) == sign) & ((P - shoulder) @ upper > 0) & (sign * (P - shoulder)[:, 0] > -.03))[0]
+        Q = P[on]
+        t = smoothstep(-.09, .09, (Q - elbow) @ (upper + lower) / np.linalg.norm(upper + lower))
+        down = ((Q - shoulder) @ upper) * (1 - t) + (bend + (Q - elbow) @ lower) * t
+        p = np.clip((down - bend) / round_ / 2 + .5, 0, 1)[:, None]  # the middle runs round the elbow in an arc
+        past = (np.abs(down - bend) - round_).clip(0)[:, None]
+        middle = elbow - upper * (round_ * (1 - p) ** 2 + past * (p == 0)) + lower * (round_ * p ** 2 + past * (p == 1))
+        axis = upper * (1 - p) + lower * p
+        axis /= np.linalg.norm(axis, axis=1, keepdims=True)
+        left, away = np.clip((sleeve - down) / cuff_width, 0, 1)[:, None], down[:, None]
+        wide = cuff * ((1 - left) ** 1.3 if straight else 1 - smoothstep(0, 1, left))
+        d = Q - middle
         along = (d * axis).sum(1, keepdims=True) * axis
         d -= along
         r = np.linalg.norm(d, axis=1, keepdims=True)
         d /= r
-        r += np.maximum(.036 - r, 0) * round_[on][:, None]
-        P[on] = middle + along + d * (r + wide[on][:, None] * (1 + droop * np.clip(-d[:, 1:2], 0, 1)))
+        if straight:
+            r += np.logaddexp(0, (.054 - r) / .006) * .006 * smoothstep(.04, .2, away)
+        else:
+            r += np.maximum(.036 - r, 0) * (1 - smoothstep(0, .1, sleeve - away))
+        below = (np.hypot(d[:, 1:2], .4) - d[:, 1:2]) / 2  # without a crease at the height of the arm
+        P[on] = middle + along + d * (r + wide * (1 + droop * below))
     return P
 
 
@@ -183,11 +208,11 @@ def dress(neck='crew', deep=.1, wide=.08, sleeve=None, hem=.5, ease=.006, taper=
 def robe(neck='crew', deep=.1, wide=.08, sleeve=.5, hem=.1, ease=.02, taper=.04, flare=.07, cuff=.05, droop=.6, fold=(9, .025), **more):
     wave = (lambda a: tailor.folds(a, fold[0], 5)), ramp((hem, fold[1]), (.95, 0))
     return shirt(neckline(neck, deep, wide), sleeve, hem, ease, taper, ramp((0, flare), (.95, flare), (1.1, 0)), wave,
-                 cuff=cuff, cuff_width=.4, droop=droop, **more), {'skirt': True}
+                 cuff=cuff, cuff_width=.4, droop=droop, straight=True, **more), {'skirt': True}
 
 
 @shape
-def skirt(waist=1.03, hem=.5, ease=.006, taper=1, flare=.18, fold=None, pleats=None, band=.032, columns=144):
+def skirt(waist=1.03, hem=.5, ease=.006, taper=1, flare=.18, fold=None, pleats=None, band=.032, columns=144, repeat=.05):
     """fold, pleats: (how many, how deep in metres at the hem)."""
     wave = None
     if fold:
@@ -197,7 +222,7 @@ def skirt(waist=1.03, hem=.5, ease=.006, taper=1, flare=.18, fold=None, pleats=N
         wave = (lambda a: tailor.pleats(a, pleats[0])), ramp((hem, pleats[1]), (.85, .012), (waist - band, .002), (waist - band + .001, 0))
     y = heights(waist, hem, (waist - band, waist - band - .001))
     P, uv, F = tailor.hang(body, y, None, ease=ease, taper=taper, flare=ramp((0, flare), (.86, flare), (.92, 0))(y), wave=wave,
-                           bands=[(waist - band, waist, .003)], columns=columns)
+                           bands=[(waist - band, waist, .003)], columns=columns, repeat=repeat)
     return Mesh(P, uv, F, hem=P[:, 1] - hem), {'skirt': True, 'sleeves': False}
 
 
@@ -246,46 +271,128 @@ def bodysuit(neck='stand', sleeve=.5, hem=.1, waist=1.0, close=.0025):
     return Mesh(P, uv, F, side=np.round(side), **dict(zip(('neck', 'sleeve', 'hem', 'briefs', 'belt'), values))), {'legs': True}
 
 
+def limb_axes():
+    """Sideways and forward distance of the skin from the axis of the arm, or of leg and trunk, in metres."""
+    out, fore = np.zeros(len(V)), np.zeros(len(V))
+    for side, sign in SIDES:
+        A, B, C = (body.joint(f'{side}_{j}') for j in ('arm', 'elbow', 'hand'))
+        s, bend = body.sleeve(side), np.linalg.norm(B - A)
+        upper = (s < bend)[:, None]
+        way = np.where(upper, (B - A) / bend, (C - B) / np.linalg.norm(C - B))
+        axis = np.where(upper, A + way * s[:, None], B + way * (s - bend)[:, None])
+        up = np.stack([-way[:, 1], way[:, 0], 0 * s], -1) * sign
+        on = body.arm[side]
+        out[on], fore[on] = ((V - axis) * up).sum(1)[on], (V - axis)[on, 2]
+    rest = ~body.arms
+    y = [FOOT[1], KNEE[1], LEG[1], 1.3]
+    out[rest] = (X - np.interp(Y, y, [abs(FOOT[0]), abs(KNEE[0]), abs(LEG[0]), 0]))[rest]
+    fore[rest] = (Z - np.interp(Y, y, [FOOT[2] + .01, KNEE[2], LEG[2], .01]))[rest]
+    return out, fore
+
+
 @shape
-def cape(hem=.42, flare=.2, fold=(9, .05), gap=.028, columns=121, rows=46):
-    """Closed with a brooch at the neck, open in front, falling behind the arms: columns that run taut from the neck over
-    the shoulder and then drop."""
+def neon(neck='stand', sleeve=.505, hem=.09, close=.0028):
+    """Skin-tight, with bright lines down the limbs, over the chest and around the joints."""
+    collar, down = neckline(neck), np.max([np.where(body.arm[s], body.sleeve(s), 0) for s, _ in SIDES], 0)
+    cuffs = np.where(body.arms, sleeve - down, FAR)
+    out, fore = limb_axes()
+    always, front = np.full(len(V), 1.), .2 - X
+    lines = [(fore, .0042, out), ((Y - 1.13 - 1.3 * X) * .61, .0045, front),
+             (np.where(body.arms, down - .2, FAR), .0042, always),
+             (Y - .57 + FAR * body.arms, .0042, always)]
+    values = np.sign(V[:, 0]) * (Y < body.crotch - .02), collar, cuffs, Y - hem, *(a for d, _, on in lines for a in (d, on))
+    P, uv, F, rims, values = tailor.cut(body, np.where(ext & ~body.head, np.min([collar, cuffs, Y - hem], 0), -1), close, 10, values=values)
+    P, uv, F, *values = tailor.lip(P, uv * body.scale, F, rims, *values, depth=.01, thick=.0015)
+    m = Mesh(P, uv, F, **{str(k): a for k, a in enumerate(values)})
+    for k, (_, wide, _) in enumerate(lines):
+        for name, at_ in ((4 + 2 * k, -wide), (4 + 2 * k, wide), (5 + 2 * k, 0)):
+            m.split(str(name), at_)
+    for name in '123':
+        m.split(name, .005)
+    m.tidy()
+    side, neck, sleeves, hems, *rest = m.values.values()
+    light = np.min([np.where(on >= -1e-6, np.abs(d) - w - 5e-5, FAR) for d, on, (_, w, _) in zip(rest[::2], rest[1::2], lines)], 0)
+    m.values = {'side': np.round(side), 'light': np.minimum(light, np.minimum(np.minimum(neck, sleeves), hems) - .005)}
+    return m, {'legs': True}
+
+
+@shape
+def spacesuit(neck='stand', hem=.075, thick=.02):
+    """A padded suit with gloves, a stiff collar, a panel on the chest and rings of folds at the joints."""
+    collar, down = neckline(neck), np.max([np.where(body.arm[s], body.sleeve(s), 0) for s, _ in SIDES], 0)
+    glove = np.where(body.arms, .5 - down, FAR)
+    plate = np.where((Z > 0) & ~body.arms, both(X - .075, np.abs(Y - 1.245) - .055), FAR)
+    leg = np.where(body.arms, FAR, Y)
+    trunk = 1 + .5 * ~body.arms * smoothstep(.55, .75, Y)
+    padding = trunk * thick * smoothstep(-.005, .05, glove) * (1 - .7 * (1 - smoothstep(.0, .06, collar))) * (.75 + .25 * smoothstep(.0, .1, Y - hem))
+    padding = padding + .002
+    for _ in range(3):
+        padding = body.blur @ padding
+    values = np.sign(V[:, 0]) * (Y < body.crotch - .02), collar, Y - hem, glove, plate, np.where(body.arms, down, -1), leg
+    P, uv, F, rims, values = tailor.cut(body, np.where(ext & ~body.head, np.minimum(collar, Y - hem), -1), padding, 14, values=values)
+    P, uv, F, side, neck, hems, glove, plate, arm, leg = tailor.lip(P, uv * body.scale, F, rims, *values, depth=.012, thick=.003)
+    m = Mesh(P, uv, F, side=np.round(side), neck=neck, hem=hems, glove=glove, plate=plate, arm=arm, leg=leg)
+    folds = (('arm', .2, .37), ('leg', .4, .56), ('arm', .035, .1))
+    for name, a, b in folds:
+        for w in np.arange(a, b + .001, .0085):
+            m.split(name, w)
+    for name, w in (('plate', 0), ('plate', -.004), ('glove', 0), ('glove', .012), ('neck', .024), ('neck', .03), ('hem', .02), ('arm', .139), ('arm', .161), ('leg', .651), ('leg', .679), ('leg', .995), ('leg', 1.025)):
+        m.split(name, w)
+    m.tidy()
+    first, at_ = tailor.weld(m.P)
+    n = tailor.vertex_normals(m.P[first], at_[m.F])
+    n = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9))[at_]
+    v, rise = m.values, np.zeros(len(m.P))
+    for name, a, b in folds:
+        on = smoothstep(a - .001, a + .017, v[name]) * (1 - smoothstep(b - .017, b + .001, v[name]))
+        rise += on * .0055 * np.cos(np.pi * (v[name] - a) / .017)
+    rise += .007 * (1 - smoothstep(-.004, 0, v['plate'])) + .004 * (v['neck'] < .0241) + .005 * (np.abs(v['leg'] - 1.01) < .0151) + .004 * ((v['glove'] > -1e-6) & (v['glove'] < .0121))
+    rise = rise[first][at_]
+    m.P = m.P + n * rise[:, None]
+    v['band'] = np.minimum(np.abs(v['arm'] - .15) - .011, np.abs(v['leg'] - .665) - .014) - 5e-5
+    v['trim'] = np.min([v['glove'] - .012, v['plate'], v['neck'] - .024, np.abs(v['leg'] - 1.01) - .015], 0) - 5e-5
+    return m, {'legs': True}
+
+
+@shape
+def cape(hem=.42, flare=.14, wide=.25, shoulder=.175, fold=(5, .035), gap=.016, columns=97, rows=46):
+    """Closed with a brooch at the neck, over the shoulders and down behind the arms, which stay free. Seen from above,
+    each column runs from the collar out to the shoulder and round to the back; from the side it is a string pulled taut
+    over whatever skin lies below. wide: half the width at the hem, shoulder: how far out the edge passes."""
     centre = np.array([0, NECK[2] - .01])
-    on = V[ext & ~body.head & (~body.arms | (np.max([body.sleeve(s) for s, _ in SIDES], 0) < .1)) & (Y > .8)]
-    away, around = np.linalg.norm(on[:, [0, 2]] - centre, axis=1), np.arctan2(on[:, 0], centre[1] - on[:, 2])  # 0 is behind
-    turns = np.linspace(-np.pi, np.pi, 73)
-    top = NECK[1] + .035
-    collar, high = [], []
-    for t in turns:
-        near = (np.cos(around - t) > .96) & (np.abs(on[:, 1] - top) < .02)
-        collar.append(np.quantile(away[near], .9))
-    collar = ndi.gaussian_filter1d(collar, 2, mode='wrap') + .012
-    falls = np.linspace(0, 1, rows)
-    R, H = np.zeros((rows, 73)), np.zeros((rows, 73))
-    for k, t in enumerate(turns):
-        near = np.cos(around - t) > .97
-        r, y = away[near] * np.cos(around[near] - t) + gap, on[near, 1] + gap * .6
-        lift = np.arange(0, 1.5, .01)  # directions of a string that is pulled tight over the shoulder
+    on = V[ext & ~body.head & (body.arm_share < .6) & (Y > .8) & (Y < NECK[1] + .052)]  # the shoulders, not the neck
+    top = lambda z: np.interp(z, [-.07, .05], [NECK[1] + .078, NECK[1] + .016])  # the collar lies higher behind than in front
+    neck = V[ext & (np.abs(Y - top(Z)) < .012) & (np.hypot(X, Z - centre[1]) < .09)]
+    side, falls = np.linspace(-1, 1, columns), np.linspace(0, 1, rows)
+    P = np.zeros((rows, columns, 3))
+    for k, u in enumerate(side):
+        v, sign, turn = abs(u), 1 if u > 0 else -1, np.pi * .985 * abs(u) ** .8  # 0 is behind
+        out = np.array([np.sin(turn), -np.cos(turn)])
+        start = centre + out * (np.quantile((neck[:, [0, 2]] * [sign, 1] - centre) @ out, .985) + .008)
+        far = np.array([wide * v, -.62])
+        bend = np.array([shoulder * 1.32 * v ** .7, .06 * v ** 2 - .12 * (1 - v ** 2)])
+        s = np.linspace(0, 1, 200)[:, None]
+        ground = (1 - s) ** 3 * start + 3 * s * (1 - s) ** 2 * bend + 3 * s ** 2 * (1 - s) * (far * [1, .3]) + s ** 3 * far
+        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ground, axis=0), axis=1))]
+        away, spot = tailor.cKDTree(ground).query(on[:, [0, 2]] * [sign, 1])
+        near = (away < .012) & (spot > 3)
+        r, y = np.r_[0, long[spot[near]] + gap], np.r_[top(start[1]), on[near, 1] + gap * .7]
+        lift = np.arange(0, 1.5, .01)  # directions of the string
         reach = np.max(np.sin(lift) * r[:, None] + np.cos(lift) * y[:, None], 0)
-        path = [(collar[k], top)]
+        path = [(0, y[0])]
         for i in range(len(lift) - 1):
             A = np.array([[np.sin(lift[i]), np.cos(lift[i])], [np.sin(lift[i + 1]), np.cos(lift[i + 1])]])
             p = np.linalg.solve(A, reach[i:i + 2])
-            if p[0] > path[-1][0] and p[1] < path[-1][1]:
+            if p[0] > path[-1][0] + 1e-6:
                 path.append(tuple(p))
         path.append((path[-1][0] + flare * (path[-1][1] - hem), hem))
         path = np.array(path)
-        long = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
-        R[:, k], H[:, k] = (np.interp(falls * long[-1], long, path[:, i]) for i in (0, 1))
-    R, H = (ndi.gaussian_filter(np.concatenate([a[:, -13:-1], a, a[:, 1:13]], 1), (.8, 1.6), mode='nearest')[:, 12:-12] for a in (R, H))
-    H[-1] = hem
-    side = np.linspace(-1, 1, columns)
-    opening = np.interp(falls, [0, .04, .16, .4, 1], [3.08, 3.02, 2.45, 2.0, 1.9])
-    opening = ndi.gaussian_filter1d(opening, 1.5, mode='nearest')
-    turn = opening[:, None] * side
-    r, h = (np.stack([np.interp(turn[i], turns, a[i]) for i in range(rows)]) for a in (R, H))
-    r = r + fold[1] * smoothstep(.12, 1, falls)[:, None] * (tailor.folds(turn, fold[0], 11) + 1) * .5
-    P = np.stack([r * np.sin(turn), h, centre[1] - r * np.cos(turn)], -1)
+        down = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        r, h = (np.interp(falls * down[-1], down, path[:, i]) for i in (0, 1))
+        P[:, k] = np.c_[sign * np.interp(r, long, ground[:, 0]), h, np.interp(r, long, ground[:, 1])]
+    P = ndi.gaussian_filter(P, (.8, 1.5, 0), mode='nearest')
+    P[..., 2] -= fold[1] * smoothstep(.2, 1, falls)[:, None] * (tailor.folds(side * np.pi, fold[0], 11) + 1) * .5
+    P[-1, :, 1], clasp = hem, P[1, 0]
     along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1))]
     uv = np.stack(np.broadcast_arrays(side[None] * .7, -along[:, None]), -1)
     i = (np.arange(rows - 1)[:, None] * columns + np.arange(columns - 1)).ravel()
@@ -293,8 +400,7 @@ def cape(hem=.42, flare=.2, fold=(9, .05), gap=.028, columns=121, rows=46):
     P, uv = P.reshape(-1, 3), uv.reshape(-1, 2)
     P, uv, F = tailor.lip(P, uv, F, tailor.edges(P, F), depth=.012, thick=.004)
     parts = [(P, uv, F, np.full(len(P), 1.0))]
-    front = np.interp(np.pi, turns, R[1])
-    parts.append(ball(0, centre[1] + front - HEAD_Z + .004, H[1, 0], .015, -1))
+    parts.append(ball(0, clasp[2] - HEAD_Z + .004, clasp[1] - .004, .015, -1))
     P, uv, F, gold = tailor.join(parts)
     return Mesh(P, uv, F, gold=gold), {'skirt': True, 'sleeves': False}
 
@@ -327,7 +433,7 @@ def lathe(turn, R, H, scale=1.0, close=False):
 
 
 @shape
-def cowboy_hat(y=1.664, tall=.118, brim=.082, curl=.062):
+def cowboy_hat(y=1.654, tall=.118, brim=.082, curl=.062):
     turn, R0 = head_ring(y, .009)
     side, front = np.sin(turn) ** 2, np.cos(turn)
     t = np.linspace(1, 0, 9)[:, None]
@@ -350,7 +456,7 @@ def cowboy_hat(y=1.664, tall=.118, brim=.082, curl=.062):
 
 
 @shape
-def tricorn(y=1.664, tall=.085, brim=.1):
+def tricorn(y=1.654, tall=.09, brim=.1):
     """The brim is folded up on three sides; the corners point forwards and to both sides of the back."""
     turn, R0 = head_ring(y, .009)
     side = .5 - .5 * np.cos(3 * turn)  # 0 at the corners, 1 in the middle of the sides
@@ -372,7 +478,7 @@ def tricorn(y=1.664, tall=.085, brim=.1):
 
 
 @shape
-def crown(y=1.668, tall=.03, points=8, rise=.04):
+def crown(y=1.662, tall=.03, points=8, rise=.04):
     turn, R0 = head_ring(y, .012, points * 12)
     wave = np.abs(np.cos(turn * points / 2)) ** 1.6
     top = tall + rise * wave
@@ -395,13 +501,14 @@ def crown(y=1.668, tall=.03, points=8, rise=.04):
     return Mesh(P, uv, F, gem=gem), {'hat': True}
 
 
-def ball(turn, r, y, size, value):
-    a, b = np.linspace(0, 2 * np.pi, 11), np.linspace(0, np.pi, 7)[:, None]
+def ball(turn, r, y, size, value, columns=10, rows=6):
+    a, b = np.linspace(0, 2 * np.pi, columns + 1), np.linspace(0, np.pi, rows + 1)[:, None]
     P = np.stack(np.broadcast_arrays(np.sin(b) * np.sin(a), np.cos(b), np.sin(b) * np.cos(a)), -1) * size
     P = P + [r * np.sin(turn), y, HEAD_Z + r * np.cos(turn)]
-    i = (np.arange(6)[:, None] * 11 + np.arange(10)).ravel()
-    F = np.r_[np.c_[i, i + 11, i + 1], np.c_[i + 1, i + 11, i + 12]]
-    return P.reshape(-1, 3), np.zeros((77, 2)), F, np.full(77, float(value))
+    n = columns + 1
+    i = (np.arange(rows)[:, None] * n + np.arange(columns)).ravel()
+    F = np.r_[np.c_[i, i + n, i + 1], np.c_[i + 1, i + n, i + n + 1]]
+    return P.reshape(-1, 3), np.zeros((n * (rows + 1), 2)), F, np.full(n * (rows + 1), float(value))
 
 
 @shape
@@ -443,23 +550,24 @@ def slanting_ring(front, back, more, columns):
 
 
 @shape
-def beanie(front=1.655, back=1.592, fold=.055, tall=.02):
-    turn, _, base, ring = slanting_ring(front, back, .004, 96)
+def beanie(front=1.64, back=1.585, fold=.05, tall=.024):
+    turn, around, base, ring = slanting_ring(front, back, .004, 96)
     crown = V[body.head, 1].max() + tall
     a = np.linspace(-np.pi, 0, 7)[:, None]
     lower = np.r_[ring + .006 + .006 * np.cos(a)], np.r_[base + .006 * np.sin(a)]
     side = np.linspace(.12, 1, 6)[:, None]
     a = np.linspace(0, np.pi * .8, 6)[1:, None]
-    t = np.linspace(.16, 1, 22)[:, None]
-    dome = np.maximum(1 - t ** 2.5, 0) ** .5
-    R = np.r_[lower[0], np.tile(ring + .012, (6, 1)), ring + .007 + .005 * np.cos(a), (ring + .009) * dome]
+    t = np.linspace(.12, 1, 26)[:, None]
+    # above the fold it stands off the head a little and closes in a round top
+    dome = (ring + .008 + .006 * np.sin(np.pi * np.minimum(t * 1.6, 1))) * np.maximum(1 - t ** 2.7, 0) ** .5
+    R = np.r_[lower[0], np.tile(ring + .012, (6, 1)), ring + .007 + .005 * np.cos(a), dome]
     H = np.r_[lower[1], base + (fold - .005) * side, base + fold - .005 + .005 * np.sin(a),
-              base + fold - .012 + (crown - base - fold + .012) * (t - .16) / .84]
+              base + fold - .012 + (crown - base - fold + .012) * (t - .12) / .88 + .012 * np.cos(np.pi * around) * -np.sin(np.pi * t)]
     return Mesh(*lathe(turn, R, H)), {'hat': True}
 
 
 @shape
-def pointed_hat(y=1.668, tall=.3, brim=.085, lean=.07):
+def pointed_hat(y=1.657, tall=.3, brim=.085, lean=.07, repeat=.05):
     """A tall cone with soft creases that leans back, on a wide brim."""
     turn, R0 = head_ring(y, .009)
     t = np.linspace(1, 0, 9)[:, None]
@@ -470,6 +578,8 @@ def pointed_hat(y=1.668, tall=.3, brim=.085, lean=.07):
     R = R0 * (1 - up) ** (1 + .25 * (1 - up)) + crease + .004 * (1 - up ** 6)
     R[-1] = 0
     cone = lathe(turn, R, y + tall * up * np.ones_like(turn))
+    around = cone[1][:, 0].max()
+    cone[1][:, 0] *= max(np.round(around / repeat), 1) * repeat / around  # no star is cut in two at the seam
     bend = smoothstep(.25, 1, up).repeat(len(turn) + 1, 1).ravel()
     cone[0][:, 2] -= lean * bend ** 1.5
     cone[0][:, 0] += .35 * lean * bend ** 2
@@ -481,17 +591,270 @@ def pointed_hat(y=1.668, tall=.3, brim=.085, lean=.07):
 
 
 @shape
-def turban(front=1.652, back=1.60, tall=.04, wide=.025, layers=6):
-    """Cloth wound around the head in slanting layers that cross over the forehead."""
-    turn, around, base, ring = slanting_ring(front, back, .004, 180)
+def turban(front=1.647, back=1.592, tall=.052, wide=.016, layers=6, thick=.0045):
+    """Cloth wound around the head. The folds climb from both sides to the forehead, where those of one side lie
+    between those of the other."""
+    turn, around, base, ring = slanting_ring(front, back, .004, 168)
     crown = V[body.head, 1].max() + tall
-    t = np.linspace(0, 1, 80)[:, None]
-    lap = t * layers - smoothstep(0, 1, around) * 2.4
-    ridge = .0075 * np.abs(np.sin(np.pi * lap)) ** .55 * smoothstep(0, .06, t) * (1 - smoothstep(.8, 1, t))
-    rise = np.sin(t * np.pi / 2)
-    R = (ring + wide * smoothstep(0, .25, t) + ridge) * np.cos(t * np.pi / 2) ** .62
-    H = base + (crown - base) * rise ** 1.15 + ridge * rise
+    t = np.linspace(0, 1, 84)[:, None]
+    wound = 0
+    for side in (1, -1):
+        share = smoothstep(-.12, .12, side * np.sin(turn))
+        for k in range(layers):
+            fold = (k + .75 + side * .25 * (1 - smoothstep(.45, 1, around))) / (layers + .9) - .24 * smoothstep(.03, .62, around)
+            depth = (fold - t) / .016
+            wound = wound + share * thick * (smoothstep(-.4, .4, depth) + .55 * np.exp(-((depth - 1) / 1.1) ** 2))
+    R = (ring + .001 + wide * np.sin(np.pi * t * .9) + wound * smoothstep(-.01, .03, t)) * np.maximum(1 - t ** 2.5, 0) ** .52
+    H = base + (crown - base) * t ** .93 + wound * .5 * t
     return Mesh(*lathe(turn, np.r_[ring[None] - .003, R], np.r_[base[None] + .02, H])), {'hat': True}
+
+
+@shape
+def bucket_hat(front=1.655, back=1.625, tall=.014, brim=.05):
+    turn, _, base, ring = slanting_ring(front, back, .008, 96)
+    crown = V[body.head, 1].max() + tall
+    t = np.linspace(1, 0, 11)[:, None]
+    wave = .003 * np.sin(3 * turn + 1) + .002 * np.sin(5 * turn)
+    seam = .0004 * np.cos(t * 2 * np.pi * 5)  # rows of stitches
+    under = lathe(turn, ring + brim * .86 * t, base - brim * .6 * t ** 1.15 + wave * t ** 2 + seam)
+    up = np.linspace(0, 1, 9)[:, None]
+    a = np.linspace(0, np.pi / 2, 5)[1:, None]
+    top = ring * .86
+    R = np.r_[ring - (ring - top) * up ** 1.6, top - .012 + .012 * np.cos(a), (top - .012) * np.array([.85, .6, .3, 0])[:, None]]
+    H = np.r_[base + (crown - .012 - base) * up, crown - .012 + .012 * np.sin(a) * np.ones_like(turn), crown + np.array([.002, .004, .005, .005])[:, None] * np.ones_like(turn)]
+    dome = lathe(turn, R, H)
+    P, uv, F, band = tailor.join([(*under, np.full(len(under[0]), FAR)), (*dome, dome[0][:, 1] - np.interp(np.arctan2(dome[0][:, 0], dome[0][:, 2] - HEAD_Z), turn, base, period=2 * np.pi))])
+    first = np.arange(len(turn) + 1)
+    P, uv, F, band = tailor.lip(P, uv, F, np.c_[first[:-1], first[1:]], band, depth=.006, thick=.0025)
+    return Mesh(P, uv, F, band=band), {'hat': True}
+
+
+@shape
+def santa_hat(front=1.648, back=1.6, fur=.042, long=.345):
+    """A soft cone that falls over to one side, a border of fur and a bobble."""
+    turn, _, base, ring = slanting_ring(front, back, .006, 96)
+    a = np.linspace(-np.pi * .95, np.pi * .95, 15)[:, None]
+    rough = np.random.default_rng(5)
+    tuft = ndi.gaussian_filter(rough.normal(size=(15, len(turn))), .8, mode='wrap') * .0042
+    border = lathe(turn, ring + .004 + (.011 + tuft) * np.cos(a), base + fur / 2 + (fur / 2 + tuft) * np.sin(a))
+    u = np.linspace(0, 1, 56)[:, None]
+    bend = np.radians(174) * smoothstep(.15, .53, u)
+    step = long * np.diff(u, axis=0, prepend=0)
+    way = np.cumsum(np.c_[np.sin(bend) * .8 * step, np.cos(bend) * step, -np.sin(bend) * .6 * step], 0)
+    creases = ndi.gaussian_filter(rough.normal(size=(56, len(turn))), (1.6, 9), mode=('nearest', 'wrap')) * .02 * smoothstep(.12, .35, u) * (1 - smoothstep(.9, 1, u))
+    r = (ring + .002) * np.maximum(1 - u, 0) ** 1.15 + .016 * smoothstep(0, .5, u) + creases
+    out, up = r[..., None] * np.stack([np.sin(turn), np.zeros_like(turn), np.cos(turn)], -1), np.stack([np.sin(bend) * .8, np.cos(bend), -np.sin(bend) * .6], -1)
+    side = np.array([.8, 0, -.6])
+    lean = (out @ side)[..., None]  # each ring stands at right angles to the way the cone goes
+    out = out - lean * side + lean * (np.cos(bend)[..., None] * side - np.sin(bend)[..., None] * [0, 1, 0])
+    cone = lathe(turn, r, u * long * np.ones_like(turn))
+    P = out + way[:, None] + [0, 0, HEAD_Z]
+    P[..., 1] += (base + fur * .6) * (1 - smoothstep(0, .3, u)) + (base.mean() + fur * .6) * smoothstep(0, .3, u)
+    P = np.concatenate([P, P[:, :1]], 1).reshape(-1, 3)
+    bobble, b_uv, b_F, _ = ball(0, 0, 0, 1, 0, 24, 16)
+    n = bobble - [0, 0, HEAD_Z]
+    lumps = ndi.gaussian_filter(rough.normal(size=(17, 25)), .7, mode='wrap')
+    lumps[:, -1], lumps[[0, -1]] = lumps[:, 0], 0
+    tip = P.reshape(56, -1, 3)[-1].mean(0)
+    bobble = n * (.026 + .0022 * lumps.ravel()[:, None]) + tip + up[-1, 0] * .016
+    P, uv, F, white = tailor.join([(P, cone[1], cone[2], np.full(len(P), FAR)), (*border, np.full(len(border[0]), -1.)), (bobble, n[:, :2] * .04, b_F, np.full(len(n), -1.))])
+    return Mesh(P, uv, F, white=white), {'hat': True}
+
+
+@shape
+def visor(y=1.605, tall=.042, wide=.086, deep=.1, back=.012):
+    """A curved shield in front of the eyes with a bright edge above and below, on two arms."""
+    s = np.linspace(-1.03, 1.03, 55)
+    x, z = wide * np.sin(s), .052 + deep * np.cos(s) ** .8
+    nose = np.exp(-(x / .017) ** 2)
+    low, high = y - tall / 2 + .017 * nose, y + tall / 2 - .003 * np.cos(2.6 * s)
+    parts = []
+
+    def shield(out, thick, a, b, rows, value):
+        """Both sides and the edges of a curved plate between the heights a and b."""
+        t = np.linspace(0, 1, rows)[:, None]
+        n = np.stack([np.sin(s), np.zeros_like(s), np.cos(s) * wide / deep], -1)
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        line = np.stack([x, np.zeros_like(x), z], -1)
+        faces = [line + n * k for k in (out, out - thick)]
+        rowsP = np.concatenate([faces[0] + np.stack([0 * x, h, 0 * x], -1) for h in (a + (b - a) * t)]
+                               + [faces[1] + np.stack([0 * x, h, 0 * x], -1) for h in (b + (a - b) * t)] + [faces[0] + np.stack([0 * x, a, 0 * x], -1)])
+        m, k = len(rowsP) // len(s), len(s)
+        i = (np.arange(m - 1)[:, None] * k + np.arange(k - 1)).ravel()
+        F = np.r_[np.c_[i, i + 1, i + k], np.c_[i + 1, i + k + 1, i + k]]
+        ends = [[r * k + e for r in range(m - 1)] for e in (0, k - 1)]
+        F = np.r_[F, [[e[0], e[j], e[j + 1]] for e in ends for j in range(1, len(e) - 1)]]
+        parts.append((rowsP, np.zeros((len(rowsP), 2)), F, np.full(len(rowsP), float(value))))
+    shield(0, .0022, low, high, 6, FAR)
+    shield(.0014, .005, low - .0035, low + .0012, 2, -1)
+    shield(.0014, .005, high - .0012, high + .0035, 2, -1)
+    for side in (1, -1):
+        t = np.linspace(0, 1, 9)[:, None]
+        a = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) * [.0016, 1]
+        end = np.array([x[-1], z[-1]])
+        cx = end[0] + (wide * .925 - end[0]) * smoothstep(0, .4, t) + .0035 * np.sin(np.pi * t) - .001 * t
+        cz, half = end[1] + .004 + (back - end[1] - .004) * t, .008 * (1 - t) ** 2 + .0045
+        P = np.stack([cx + a[:, 0], y - .006 * t ** 3 + half * a[:, 1], np.broadcast_to(cz, (9, 5))], -1) * [side, 1, 1]
+        i = (np.arange(8)[:, None] * 5 + np.arange(4)).ravel()
+        F = np.r_[np.c_[i, i + 1, i + 5], np.c_[i + 1, i + 6, i + 5], [[0, 1, 2], [0, 2, 3], [40, 41, 42], [40, 42, 43]]]
+        parts.append((P.reshape(-1, 3), np.zeros((45, 2)), F, np.full(45, FAR)))
+    P, uv, F, light = tailor.join(parts)
+    return Mesh(P, uv, F, light=light), {'glasses': True}
+
+
+def tube(path, r, columns=8):
+    """A round wire along a path that never runs straight up."""
+    path = np.asarray(path, float)
+    way = np.gradient(path, axis=0)
+    if np.allclose(path[0], path[-1]):
+        way[0] = way[-1] = path[1] - path[-2]
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    side = np.cross(way, np.array([0, 0, 1.]) if np.ptp(path[:, 2]) < .02 else np.array([0, 1., 0]))
+    side /= np.linalg.norm(side, axis=1, keepdims=True)
+    a = np.linspace(0, 2 * np.pi, columns + 1)[:, None]
+    P = path[:, None] + r * (np.cos(a) * side[:, None] + np.sin(a) * np.cross(way, side)[:, None])
+    i = (np.arange(len(path) - 1)[:, None] * (columns + 1) + np.arange(columns)).ravel()
+    F = np.r_[np.c_[i, i + 1, i + columns + 1], np.c_[i + 1, i + columns + 2, i + columns + 1]]
+    return P.reshape(-1, 3), np.zeros((P.shape[0] * P.shape[1], 2)), F
+
+
+@shape
+def round_glasses(y=1.598, r=.0245, apart=.0345, front=.139, wire=.0011):
+    """Two round lenses in thin wire, a curved bridge and arms that bend down behind the ears."""
+    parts = []
+
+    def flat(x):
+        return front - 1.1 * np.abs(x) ** 2  # both lenses lean back a little towards the temples
+    a = np.linspace(0, 2 * np.pi, 49)
+    for side in (1, -1):
+        ring = np.stack([side * (apart + r * np.cos(a)), y + r * np.sin(a), flat(apart + r * np.cos(a))], -1)
+        parts.append((*tube(ring, wire), FAR))
+        k = np.arange(48)
+        for z, turn in ((.0006, 1), (-.0006, -1)):  # front and back of the lens
+            P = np.r_[ring + [0, 0, z], [[side * apart, y, flat(apart) + z + .0012]]]
+            F = np.c_[k, k + 1, 0 * k + 49][:, ::turn * side]
+            parts.append((P, np.zeros((50, 2)), F, -1))
+        arm = np.array([[apart + r, y + .006, flat(apart + r)], [.0665, y + .008, .131], [.0735, y + .009, .1], [.0785, y + .012, .06],
+                        [.0805, y + .012, .034], [.081, y + .006, .02], [.0805, y - .008, .013], [.079, y - .02, .012]])
+        t = np.linspace(0, len(arm) - 1, 40)
+        fine = np.stack([ndi.gaussian_filter1d(np.interp(t, np.arange(len(arm)), arm[:, c]), 1.5, mode='nearest') for c in range(3)], -1)
+        parts.append((*tube(fine * [side, 1, 1], wire), FAR))
+    x = np.linspace(-1, 1, 17)
+    inner = apart - r
+    parts.append((*tube(np.stack([x * inner, y + .006 + .0045 * (1 - x ** 2), flat(x * inner) + .003 * (1 - x ** 2)], -1), wire), FAR))
+    P, uv, F, lenses = tailor.join([(P, uv, F, np.full(len(P), float(v))) for P, uv, F, v in parts])
+    return Mesh(P, uv, F, lenses=lenses), {'glasses': True}
+
+
+# --- hoods and masks cut from the head --------------------------------------------------
+
+def smooth_head(over=.009):
+    """The body with the ears laid flat below one smooth bulge, for tight hoods."""
+    soft = body.host.gnm.group('ears') > .02
+    for _ in range(2):
+        soft |= (body.host.adj @ soft.astype(float)) > 0
+    soft &= ext
+    A, P = body.host.adj[soft], V.copy()
+    share = 1 / np.asarray(A.sum(1))
+    for _ in range(1500):  # as a skin of soap would close the hole
+        P[soft] = share * (A @ P)
+    rise = soft.astype(float)
+    for _ in range(10):
+        rise = np.where(soft, body.blur @ rise, 0)
+    P[:, 0] += np.sign(P[:, 0]) * over * rise
+    out = copy.copy(body)
+    out.V = P
+    tri = body.F[ext[body.F].all(1)]
+    n = np.zeros_like(P)
+    cross = np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]])
+    for k in range(3):
+        np.add.at(n, tri[:, k], cross)
+    for _ in range(3):
+        n = body.host.adj @ n + n
+    out.N = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    return out
+
+
+def egg(x, y, wide, high, power=2.4):
+    """Metres outside an oval, roughly."""
+    return ((np.abs(x / wide) ** power + np.abs(y / high) ** power) ** (1 / power) - 1) * np.minimum(wide, high)
+
+
+def both(a, b, r=.02):
+    """Where a and b are below 0 (metres outside), with corners rounded by r."""
+    return np.minimum(np.maximum(a, b), -r) + np.hypot(np.maximum(a + r, 0), np.maximum(b + r, 0))
+
+
+def around_face():
+    """Metres sideways from the middle of the face, measured along the head."""
+    return np.arctan2(X, Z - .02) * .088
+
+
+def eye_holes(wide, high, tilt=.12):
+    eye = V[body.host.gnm.group('left_eye')].mean(0)
+    x, y = X - np.abs(eye[0]), Y - eye[1]
+    return egg(x * np.cos(tilt) + y * np.sin(tilt), y * np.cos(tilt) - x * np.sin(tilt), wide, high, 2)
+
+
+def horn(at, way, r, long, flat=1.0, bend=(0, 0, 0), front=(0, 0, 1), columns=20, rows=14):
+    """A pointed cone from the point `at` towards `way`; flat: its depth as a share of its width, seen from the `front`."""
+    way = np.array(way) / np.linalg.norm(way)
+    side = np.cross(front, way)
+    side /= np.linalg.norm(side)
+    u, a = np.linspace(0, 1, rows)[:, None, None], np.linspace(0, 2 * np.pi, columns + 1)[:, None]
+    wide = r * (1 - u) ** .8 * (np.cos(a) * side + np.sin(a) * flat * np.cross(way, side))
+    P = np.array(at) + way * long * u + np.array(bend) * u ** 2 + wide
+    i = (np.arange(rows - 1)[:, None] * (columns + 1) + np.arange(columns)).ravel()
+    F = np.r_[np.c_[i, i + 1, i + columns + 1], np.c_[i + 1, i + columns + 2, i + columns + 1]]
+    uv = np.stack(np.broadcast_arrays(a[None, :, 0] * r, u[..., 0] * long), -1)
+    return P.reshape(-1, 3), uv.reshape(-1, 2), F
+
+
+def pull_on(field, offset, bridge, horns=()):
+    head = smooth_head()
+    P, uv, F, rims, _ = tailor.cut(head, np.where(body.head | (Y > 1.4) & ext, field, -1), offset, bridge)
+    P, uv, F, value = tailor.lip(P, uv * body.scale, F, rims, np.full(len(P), FAR), depth=0, thick=.0022)
+    parts, skin = [(P, uv, F, value)], Surface(head.V, body.F[ext[body.F].all(1)])
+    for h, h_uv, h_F in horns:  # they start on the head, not in it, where the app would push them out
+        q, f, w, _ = skin.query(h, k=16)
+        n = np.einsum('ij,ijk->ik', w, head.N[skin.F[f]])
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        low = ((h - q) * n).sum(1) < offset
+        parts.append((np.where(low[:, None], q + n * (offset - .001), h), h_uv, h_F[~low[h_F].all(1)], np.full(len(h), -1.)))
+    return tailor.join(parts)
+
+
+@shape
+def hood(neck=1.476, slope=.4, peak=.03):
+    """A tight hood that leaves the face free, with a point on the forehead."""
+    top = .096 - peak * np.maximum(1 - X / .02, 0)
+    face = egg(around_face(), Y - 1.572, .081, np.where(Y > 1.572, top, .094))
+    P, uv, F, _ = pull_on(np.minimum(Y - neck + slope * Z, np.where(Z > 0, face, FAR)), .003, 14)
+    return Mesh(P, uv, F), {'mask': True}
+
+
+@shape
+def devil(neck=1.476, slope=.4):
+    """A tight hood down to the cheeks with holes for the eyes and two short horns."""
+    around = around_face()
+    low = 1.565 - .01 * smoothstep(.01, .03, around) + .012 * smoothstep(.04, .085, around)
+    mouth = both(both(Y - low, around - .084 - .1 * (1.56 - Y)), 1.476 - Y, .012)
+    f = np.min([Y - neck + slope * Z, np.where(Z > 0, mouth, FAR), np.where(Z > .05, eye_holes(.021, .0115), FAR)], 0)
+    horns = [horn((s * .046, 1.672, .062), (s * .35, .9, .3), .0125, .045, bend=(0, .012, .004)) for s in (1, -1)]
+    P, uv, F, value = pull_on(f, .0028, 6, horns)
+    return Mesh(P, uv, F, horns=value), {'mask': True}
+
+
+@shape
+def cat():
+    """Half a mask with slanting eye holes and two ears."""
+    around = around_face()
+    low = 1.565 + .009 * smoothstep(.006, .02, around) + .3 * np.maximum(around - .03, 0)
+    high = 1.645 + .032 * np.exp(-((around - .054) / .021) ** 4)  # up to the roots of the ears
+    f = np.min([-both(both(low - Y, Y - high, .012), around - .095, .03), np.where(Z > 0, FAR, -1), eye_holes(.0215, .0125, .25)], 0)
+    ears = [horn((s * .048, 1.632, .092), (s * .22, 1, -.16), .027, .084, .3, front=(s * .6, 0, .8)) for s in (1, -1)]
+    P, uv, F, value = pull_on(f, .0035, 6, ears)
+    return Mesh(P, uv, F, horns=value), {'mask': 'half'}
 
 
 # --- cloth -------------------------------------------------------------------------------
@@ -608,7 +971,7 @@ PRINTS = {'stripes': stripes, 'stars': stars, 'flowers': flowers}
 def level_uv(P, uv, F, on, hung):
     """uvs in metres for prints: level around trunk and sleeves, and evenly spread. on, hung: which faces are
     sleeves, and which hang below the chest."""
-    def flat(P, uv, on, back, hung):
+    def flat(P, uv, on, back, hung, split=True):
         out = np.c_[np.where(hung, uv[:, 0], np.where(back, -P[:, 0], P[:, 0])), CHEST - P[:, 1]]
         for side, sign in SIDES:
             A, E, H = (body.joint(f'{side}_{b}') for b in ('arm', 'elbow', 'hand'))
@@ -620,14 +983,15 @@ def level_uv(P, uv, F, on, hung):
             axis = A + np.minimum(along, .27)[:, None] * a + np.maximum(along - .27, 0)[:, None] * b
             up = np.cross([0, 0, 1], a)
             turn = np.arctan2((Q - axis)[:, 2], (Q - axis) @ up)  # splits below the arm
-            turn += 2 * np.pi * (((turn < -2) & back[here]).astype(int) - ((turn > 2) & ~back[here]))
+            if split:
+                turn += 2 * np.pi * (((turn < -2) & back[here]).astype(int) - ((turn > 2) & ~back[here]))
             out[here] = np.c_[turn * .06, along]
         return out
     corner = F.ravel()
     on, hung = np.repeat(on, 3), np.repeat(hung, 3)
     middle = np.repeat(P[F].mean(1), 3, 0)
     n = np.repeat(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])[:, 2], 3)
-    whole = flat(middle, uv[corner], on, np.zeros(len(on), bool), hung)
+    whole = flat(middle, uv[corner], on, np.zeros(len(on), bool), hung, split=False)
     back = np.where(on, whole[:, 0] > 0, n < 0)
     pairs, inv = np.unique(np.c_[corner, on, back, hung], axis=0, return_inverse=True)
     v = pairs[:, 0]
@@ -636,15 +1000,20 @@ def level_uv(P, uv, F, on, hung):
 
 # --- items -------------------------------------------------------------------------------
 
-def side_of_sleeve(P):
-    """1 for the left sleeve, -1 for the right one, 0 for the rest."""
+def side_of_sleeve(P, cut=None):
+    """1 for the left sleeve, -1 for the right one, 0 for the rest. cut: positive for what was cut from the skin of the
+    arms; the end of a wide sleeve may be closer to the hips."""
     _, i = tailor.cKDTree(V[ext]).query(P, k=4)
     arm = (body.arm_share[ext][i] > .5).mean(1) >= .5
+    if cut is not None:
+        arm |= cut > .3
     return np.where(arm, np.sign(P[:, 0]), 0).astype(int)
 
 
 def build(item):
     how = dict(item['cut'])
+    if 'print' in item:
+        how['repeat'] = item['tile']  # or flowers are cut in two where the cloth closes
     m, kind = SHAPES[how.pop('shape')](**how)
     for name, width, *_ in (*item.get('trims', ()), *([('arm', 0)] if 'print' in item and 'arm' in m.values else ())):
         m.split(name, width)
@@ -656,8 +1025,12 @@ def build(item):
     if kind.get('hat'):
         links = tailor.on_head(body, P)
         hides = tailor.under_hat(body, P, F) if item.get('hides', True) else None
+    elif kind.get('glasses'):
+        links, hides = tailor.glasses_links(body.host, P), None
+    elif kind.get('mask'):
+        links, hides = tailor.on_face(body, P, F, m.values.get('horns')), None if kind['mask'] == 'half' else tailor.under_mask(body, P, F)
     else:
-        sleeve = side_of_sleeve(P) if kind.get('sleeves', True) else np.zeros(len(P), int)
+        sleeve = side_of_sleeve(P, m.values.get('arm')) if kind.get('sleeves', True) else np.zeros(len(P), int)
         legs = m.values['side'].round().astype(int) if kind.get('legs') else None
         first, same = tailor.weld(P)
         P = tailor.clear(body, P, F, item.get('gap', .003), sleeve, skirt, legs)[first][same]

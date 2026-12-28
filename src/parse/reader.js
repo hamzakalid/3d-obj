@@ -8,7 +8,7 @@ import {Speller} from './spelling.js';
 export const LONGEST = 2000;
 
 const BREAKS = new Set([...',.;/|()[]!?\n•*،؛؟']);
-const TOKEN = new RegExp(String.raw`#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|${ARABIZI}|\p{Nd}+(?:[.٫]\p{Nd}+)?|[\p{L}\p{M}]+(?:['’][\p{L}]+)*|\n|[^\s\p{Nd}\p{L}\p{M}]`, 'giu');
+const TOKEN = new RegExp(String.raw`#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|${ARABIZI}|\p{Nd}+(?:[.٫]\p{Nd}+)?|\p{L}[\p{L}\p{M}]*(?:['’][\p{L}]+)*|\n|[^\s\p{Nd}\p{L}\p{M}]`, 'giu');
 
 const unitWords = {
   cm: 'cm cms centimeter centimeters centimetre centimetres سم سنتيمتر', m: 'm meter meters metre metres mt mts متر',
@@ -31,7 +31,7 @@ function tokenize(text) {
     else if (/^\p{Nd}+(?:[.٫]\p{Nd}+)?$/u.test(raw)) {
       token.number = Number(latin(raw));
       token.word = raw;
-    } else if (!/[\p{L}\p{M}]/u.test(raw)) token.sign = raw;
+    } else if (!/\p{L}/u.test(raw)) token.sign = raw;
     return token;
   });
 }

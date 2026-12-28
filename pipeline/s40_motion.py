@@ -15,7 +15,8 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 from common import CACHE, OUT, SRC, dump_json
-from motion import (FINGERS, UP, Body, Glbs, Rig, continuous, localise, mix, play, retarget, smoothstep, unit, world)
+from motion import (FINGERS, UP, Body, Glbs, Rig, bear, continuous, ease_elbows, ease_wrists, even_pace, from_the_hips, lie_back, localise, look_up, mix, plant, play,
+                    raise_hands, retarget, settle, smoothstep, sole_points, stand_like, unit, world, worlds)
 from pak import write_pak
 
 M2M = SRC / 'mesh2motion-app' / 'static' / 'assets' / 'human'
@@ -29,16 +30,26 @@ STEP = 4  # rotations are rounded to this many 1/32767, which packs better and i
 #   back=t  after the end, ease back to the first pose in t seconds
 #   once    does not repeat
 #   find=a-b  cut out the best repeating stretch of a to b seconds within the part
-#   soft    round off steps that snap straight
+#   soft    round off steps that snap straight; soft=2 does it twice
 #   air=k   scale the height of jumps
 #   up=h    lift the whole clip, in hip heights
 #   only=s  for one sex, where the other needs different parts
 #   travel  a gait on the spot: also store how fast the ground should pass
+#   legs    stand on the legs of the plain standing clip instead of the source's fighting stance;
+#           legs=level: arms reach as high as in the source; legs=head: only the head moves as in the source
+#   hinge=k  what bends at the waist bends at the hips instead: they take the share k, the spine the rest evenly
+#   look=d  tip the head so that on average it looks d degrees down
+#   open    relaxed hands instead of fists
+#   lean    the hands carry weight: they reach the ground, and wrists may bend as far as they do in the source
+#   hands=h  both hands h hip heights higher than in the source, so that they lie on the knees and not in them
+#   lie     on the back: shoulders, head and arms rest on the ground as well
+#   slide   the feet are meant to slide
+#   turn=d  the whole body turns no faster than about d degrees a second: such moments take longer
 MESH2MOTION = '''
-relaxed-stand | Relaxed stance | idle | stand | idle-shakeoff | cycle | relaxed, loosening up, stretching, neck roll, shake off, warm up, ready
-arms-crossed | Arms crossed | idle | stand | idle-foldarms | cycle | arms crossed, crossed arms, folded arms, arms folded, waiting, impatient, sceptical, bouncer, serious
-hand-on-hip | Hand on hip | idle | stand | idle-listening | cycle | hand on hip, hands on hips, sassy, attitude, posing, pose, model pose, confident
-crouch | Crouching | idle | stand | crouch-idle | cycle | crouching, crouch, squatting, squat, squat down, hiding, hide, low
+relaxed-stand | Relaxed stance | idle | stand | idle-shakeoff | cycle legs=head look=6 | relaxed, loosening up, stretching, neck roll, shake off, warm up, ready
+arms-crossed | Arms crossed | idle | stand | idle-foldarms | cycle legs | arms crossed, crossed arms, folded arms, arms folded, waiting, impatient, sceptical, bouncer, serious
+hand-on-hip | Hand on hip | idle | stand | idle-listening | cycle legs | hand on hip, hands on hips, sassy, attitude, posing, pose, model pose, confident
+crouch | Crouching | idle | stand | crouch-idle | cycle look=30 | crouching, crouch, squatting, squat, squat down, hiding, hide, low
 zombie-stand | Zombie standing | idle | stand | zombie-idle-2 | cycle | zombie idle, undead standing, monster standing, hunched
 walk-catwalk | Catwalk | walk | stand | walk-female | cycle travel | catwalk, runway walk, model walk, fashion walk, elegant walk, model
 walk-formal | Upright walk | walk | stand | walk-formal | cycle travel | formal walk, upright walk, proud walk, marching, march, businesslike, purposeful, walking tall
@@ -48,29 +59,29 @@ walk-heavy | Heavy walk | walk | stand | walk-large | cycle travel | heavy walk,
 walk-limp | Limping | walk | stand | walk-injured | cycle travel soft | limping, limp, injured walk, hurt leg, hobbling, wounded
 walk-scared | Scared walk | walk | stand | walk-cautious | cycle travel | scared walk, cautious walk, careful, nervous walk, afraid, frightened, tiptoe
 sneak | Sneaking | walk | stand | walk-stealth | cycle travel | sneaking, sneak, stealth, creeping, tiptoeing, spy, thief, prowling
-crouch-walk | Crouched walk | walk | stand | crouch-walk | cycle travel | crouch walk, crouched walk, walking low, duck walk
+crouch-walk | Crouched walk | walk | stand | crouch-walk | cycle travel look=30 | crouch walk, crouched walk, walking low, duck walk
 walk-backwards | Walking backwards | walk | stand | walk-backwards | cycle travel | walking backwards, walk back, backing away, retreating, reverse walk
 walk-texting | Walking with a phone | walk | stand | texting-walk | cycle travel | texting while walking, walking and texting, phone walk, distracted walk
-walk-carry | Carrying a box | work | stand | walk-carry | cycle travel | carrying, carry, carrying a box, holding a box, delivery, moving house, lifting
-walk-tightrope | Tightrope walk | walk | stand | tightrope-walk | cycle | tightrope, balancing, balance, balance beam, slackline, circus, acrobat
+walk-carry | Carrying a box | work | stand | walk-carry | cycle travel look=6 | carrying, carry, carrying a box, holding a box, delivery, moving house, lifting
+walk-tightrope | Tightrope walk | walk | stand | tightrope-walk | cycle travel soft=2 | tightrope, balancing, balance, balance beam, slackline, circus, acrobat
 walk-drunk | Staggering | walk | stand | drunk-walk | cycle travel | drunk, drunk walk, staggering, stagger, stumbling, tipsy, wobbly, dizzy walk
 zombie-walk | Zombie walk | walk | stand | zombie-walk-3 | cycle travel | zombie, zombie walk, undead, living dead, monster walk, halloween, shambling
 jog | Jogging | walk | stand | run-female | cycle travel soft air=.6 | jogging, jog, run, running, runner, light run, easy run
 run | Running | walk | stand | jog | cycle travel air=.6 | running, run, runner, fast run, race, hurry, in a hurry
-sprint | Sprinting | walk | stand | sprint | cycle travel air=.6 | sprinting, sprint, running fast, dash, dashing, race, full speed, fleeing, escape
-explain | Explaining | talk | stand | idle-talking | cycle | explaining, explain, talking with hands, presenting, presentation, teaching, teacher, chatting, conversation, discussing
+sprint | Sprinting | walk | stand | sprint | cycle travel air=.6 look=14 | sprinting, sprint, running fast, dash, dashing, race, full speed, fleeing, escape
+explain | Explaining | talk | stand | idle-talking | cycle legs=level | explaining, explain, talking with hands, presenting, presentation, teaching, teacher, chatting, conversation, discussing
 sing | Singing | talk | stand | singing | cycle | singing, sing, singer, karaoke, microphone, performing, concert, on stage
 wave-friendly | Friendly wave | gesture | stand | greeting | cycle | wave, waving, hello, hi, greeting, bye, goodbye, welcome, greet
 wave-high | Waving high | gesture | stand | help-one-arm | cycle | waving high, over here, hailing a taxi, taxi, calling someone, big wave, hey
 wave-both | Waving both arms | gesture | stand | help-two-arms | cycle | waving both arms, help, calling for help, signalling, sos, stranded, over here
-nod | Nodding | gesture | stand | head-nod | cycle | nodding, nod, yes, agree, agreeing, head nod, understood
-thumbs-up | Thumbs up | gesture | stand | yes | cycle | thumbs up, thumb up, like, approve, good job, well done, okay, ok, great, yes
+nod | Nodding | gesture | stand | head-nod | cycle legs=head | nodding, nod, yes, agree, agreeing, head nod, understood
+thumbs-up | Thumbs up | gesture | stand | yes | cycle legs=level | thumbs up, thumb up, like, approve, good job, well done, okay, ok, great, yes
 refuse | Refusing | gesture | stand | reject | cycle | no, refusing, refuse, reject, stop it, no thanks, declining, not me, hands up, shaking head
 salute | Saluting | gesture | stand | salute[0-0.1] > salute[1-1.7] | back=.5 | salute, saluting, military salute, soldier, sir, attention, respect
-bow | Bowing | gesture | stand | bow | cycle | bow, bowing, respect, martial arts bow, fist and palm, thank you, greeting, kung fu greeting
+bow | Bowing | gesture | stand | bow | cycle hinge=.6 | bow, bowing, respect, martial arts bow, fist and palm, thank you, greeting, kung fu greeting
 kneel | Kneeling | gesture | floor | kneel | once | kneel, kneeling, kneel down, on one knee, proposal, propose, marriage proposal, knight, take a knee
 pray | Praying | gesture | floor | pray | cycle | praying, pray, prayer, hands together, worship, hoping, please, begging
-press-button | Pressing a button | gesture | stand | interact | cycle | pressing a button, press, push a button, pointing, point, touch, using a machine, lift button
+press-button | Pressing a button | gesture | stand | interact | cycle legs=level | pressing a button, press, push a button, pointing, point, touch, using a machine, lift button
 open-door | Opening a door | gesture | stand | open-door | cycle | open door, opening a door, door, enter, going in, handle
 pick-up | Picking something up | gesture | stand | pick-up | back=.7 | pick up, picking up, bend down, grab, lift, collect, found something
 eat | Eating | gesture | stand | consume[0-1.3] | back=.3 | eating, eat, snack, bite, food, taste, hungry, swallow, take a pill
@@ -81,23 +92,23 @@ fist-pump | Fist pump | emotion | stand | victory-fist-pump | cycle | fist pump,
 victory-jump | Jumping for joy | emotion | air | victory | back=.35 | jumping for joy, victory, win, winner, winning, happy, excited, hooray, celebrate, yes
 thinking | Scratching the head | emotion | stand | confused | cycle | confused, thinking, think, puzzled, scratching head, wondering, unsure, lost, clueless, hmm
 angry | Tantrum | emotion | stand | angry | cycle | angry, furious, rage, tantrum, mad, raging, annoyed, upset, shaking
-cry | Crying on the floor | emotion | floor | sit-ground-crying | cycle | crying, cry, sad, weeping, sobbing, depressed, grief, heartbroken, lonely, tears
+cry | Crying on the floor | emotion | floor | sit-ground-crying | cycle up=-.046 hands=.07 | crying, cry, sad, weeping, sobbing, depressed, grief, heartbroken, lonely, tears
 shiver | Shivering | emotion | stand | shiver | cycle | shivering, shiver, cold, freezing, trembling, shaking, scared, winter
 dizzy | Dizzy | emotion | stand | dizzy | cycle | dizzy, sleepy, woozy, exhausted, tired, swaying, sick, faint, dazed
 hurt | Stomach ache | emotion | stand | idle-hurt | cycle | hurt, stomach ache, belly ache, pain, in pain, sick, injured, wounded, ill
-exhausted | Out of breath | emotion | floor | tired-hunched | cycle | exhausted, out of breath, tired, on hands and knees, panting, worn out, collapsed
+exhausted | Out of breath | emotion | floor | tired-hunched | cycle lean | exhausted, out of breath, tired, on hands and knees, panting, worn out, collapsed
 sit-talk | Sitting and talking | sit | chair | sitting-talking | cycle | sitting and talking, talking, chatting, interview, conversation, meeting
 sit-write | Writing at a desk | sit | chair | sitting-writing | cycle | writing, write, homework, studying, study, student, exam, desk, author, office
 drive | Driving | sit | chair | driving | cycle | driving, drive, driver, steering, car, bus driver, taxi driver, wheel
-sit-floor | Sitting on the floor | sit | floor | sit-ground-idle | cycle | sitting on the floor, sit on the ground, sitting on the ground, floor, picnic, beach, lounging
+sit-floor | Sitting on the floor | sit | floor | sit-ground-idle | cycle lean up=-.028 | sitting on the floor, sit on the ground, sitting on the ground, floor, picnic, beach, lounging
 meditate | Meditating | sit | floor | meditate | cycle | meditating, meditate, meditation, yoga, cross legged, lotus, zen, calm, mindful
-sleep | Sleeping | sit | floor | sleeping | cycle | sleeping, sleep, asleep, lying down, lie down, lying, nap, resting, rest, bed, dreaming
+sleep | Sleeping | sit | floor | sleeping | cycle lie | sleeping, sleep, asleep, lying down, lie down, lying, nap, resting, rest, bed, dreaming
 dance | Dancing | dance | stand | dance-arm-pump | cycle | dancing, dance, dancer, disco, party, club, night out
 dance-groove | Easy groove | dance | stand | dance-simple | cycle | groove, grooving, dancing, dance, small dance, swaying, two step, wiggle
 dance-charleston | Charleston | dance | stand | dance-charleston | cycle | charleston, swing dance, twenties, 1920s, flapper, retro dance, dancing, dance
 dance-disco | Disco reach | dance | stand | dance-reach-hip | back=.35 | disco, disco dance, seventies, 1970s, dancing, dance, funk, saturday night
 dance-street | Street dance | dance | stand | dance-body-roll | cycle | street dance, hip hop, hiphop, breakdance, dancing, dance, rap, locking, popping
-moonwalk | Moonwalk | dance | stand | moonwalk | cycle | moonwalk, moonwalking, sliding backwards, pop star, eighties, 1980s, dance, dancing
+moonwalk | Moonwalk | dance | stand | moonwalk | cycle slide | moonwalk, moonwalking, sliding backwards, pop star, eighties, 1980s, dance, dancing
 dab | Dab | dance | stand | dab | cycle | dab, dabbing, meme, celebration, dance move
 drums | Playing the drums | work | chair | drumming | back=.3 | drums, drumming, drummer, playing drums, band, music, musician, rock
 guitar | Playing the guitar | work | stand | guitar-playing | cycle | guitar, playing guitar, guitarist, band, music, musician, rock, strumming
@@ -114,18 +125,17 @@ push | Pushing something heavy | work | stand | push | cycle travel | pushing, p
 pull-rope | Pulling a rope | work | stand | rope-pull | cycle | pulling a rope, pull, tug of war, rope, hauling, sailor, towing
 jump | Jumping | sport | air | jump-2[1.7-1.18]; jump-2[0-1.7] | cycle | jumping, jump, hop, hopping, leap, leaping
 jumping-jacks | Jumping jacks | sport | air | jumping-jacks | cycle | jumping jacks, star jumps, exercise, exercising, workout, gym, fitness, warm up, aerobics
-push-ups | Push-ups | sport | floor | pushup | cycle | push ups, push-ups, pushups, pushup, press ups, exercise, workout, gym, fitness, training
-burpees | Burpees | sport | floor | burpee | cycle | burpees, burpee, exercise, workout, gym, crossfit, fitness, training
+push-ups | Push-ups | sport | floor | pushup | cycle lean | push ups, push-ups, pushups, pushup, press ups, exercise, workout, gym, fitness, training
+burpees | Burpees | sport | floor | burpee | cycle lean | burpees, burpee, exercise, workout, gym, crossfit, fitness, training
 backflip | Backflip | sport | air | backflip | back=.4 air=.45 | backflip, back flip, flip, somersault, salto, acrobat, gymnast, gymnastics, parkour, stunt
-roll | Forward roll | sport | floor | roll | back=.6 air=.6 | forward roll, roll, rolling, tumble, somersault, dodge roll, gymnastics, parkour
+roll | Forward roll | sport | floor | roll | back=.6 air=.6 lean slide | forward roll, roll, rolling, tumble, somersault, dodge roll, gymnastics, parkour
 golf | Golf swing | sport | stand | golf-drive | back=1.1 | golf, golfing, golfer, golf swing, playing golf, tee off
 fishing | Casting a fishing line | sport | stand | fishing-cast; fishing-reel | back=.6 | fishing, fish, fisherman, angler, casting, fishing rod, rod
 throw | Throwing a ball | sport | stand | throw-ball | back=.8 | throwing, throw, pitch, pitching, baseball, pitcher, ball, playing ball, bowling
 swim-crawl | Swimming | sport | air | swim-2 | cycle | swimming, swim, swimmer, front crawl, freestyle, pool, sea
 swim-breast | Breaststroke | sport | air | swim-fwd | cycle | breaststroke, swimming, swim, swimmer, diving, underwater
 tread-water | Treading water | sport | air | swim-idle | cycle up=.15 | treading water, floating in water, swimming, in the water, water aerobics
-climb | Climbing | sport | air | climb-wall | cycle | climbing, climb, climber, rock climbing, bouldering, mountaineer, wall
-climb-ladder | Climbing a ladder | sport | air | climb-ladder | cycle | climbing a ladder, ladder, climb up, firefighter, window cleaner
+climb-ladder | Climbing a ladder | sport | air | climb-ladder | cycle | climbing a ladder, ladder, climbing, climb, climber, climb up, rock climbing, firefighter, window cleaner
 fight-stance | Fighting stance | action | stand | fighting-idle | cycle | fighting stance, fight, fighting, fighter, boxer, boxing stance, guard, karate stance, ready to fight, martial arts
 punch | Punching | action | stand | fighting-left-jab; fighting-right-jab | cycle | punching, punch, boxing, boxer, jab, fight, fighting, sparring
 punch-cross | Boxing | action | stand | punch-jab; punch-cross | back=.2 | boxing, boxer, box, punch, punching, cross, hook, training, shadow boxing
@@ -135,7 +145,7 @@ kick-side | Side kick | action | stand | kick-side | cycle | side kick, kick, ki
 kick-spin | Spinning kick | action | stand | kick-spin | back=.6 | spinning kick, spin kick, kick, capoeira, martial arts, ninja, stunt, fight
 sword-stance | Sword stance | action | stand | idle-sword | cycle | sword stance, swordsman, knight, samurai, holding a sword, en garde, fencing, warrior
 sword-swing | Sword swing | action | stand | sword-attack | cycle | sword, sword swing, slash, swordfight, knight, samurai, warrior, viking, attack
-sword-combo | Sword combination | action | stand | sword-regular-combo[0-2.7] | cycle | sword fight, sword combo, swordplay, knight, samurai, warrior, blade dance, attack
+sword-combo | Sword combination | action | stand | sword-regular-combo[0-2.7] | cycle turn=620 | sword fight, sword combo, swordplay, knight, samurai, warrior, blade dance, attack
 great-sword | Heavy overhead swing | action | stand | two-handed-overhead-slam | cycle | overhead swing, two handed sword, axe, war hammer, viking, barbarian, sledgehammer, slam
 shield | Holding a shield | action | stand | idle-shield | cycle | shield, shield up, defend, defending, guard, knight, roman, protect, block
 archery | Archery | action | stand | bow-pull[0-1.9]; bow-release | back=.6 | archery, archer, bow and arrow, shooting an arrow, elf, robin hood, hunter, aim
@@ -145,7 +155,7 @@ cast-spell | Casting a spell | action | stand | spell-simple-enter; spell-simple
 energy-blast | Energy blast | action | stand | power-up > two-hand-blast; two-hand-blast; two-hand-blast | back=.4 | energy blast, blast, power, superpower, beam, anime, magic, superhero
 summon | Summoning power | action | stand | power-burst | back=.8 | summoning, summon, power, ritual, sorcerer, magic, unleash, transformation, elemental
 power-up | Charging up | action | stand | power-up | cycle | charging up, power up, charge, aura, anime, superpower, screaming, flexing, strain
-superhero | Superhero landing | action | floor | land-three-point[0.42-1.5] | once | superhero landing, superhero, landing, three point landing, hero pose, hero
+superhero | Superhero landing | action | floor | land-three-point[0.42-1.5] | once lean hinge=.35 | superhero landing, superhero, landing, three point landing, hero pose, hero
 hover | Hovering | action | air | levitate-entrance | cycle | hovering, hover, levitating, levitate, floating, float, magic, ghost, angel, telekinesis
 float | Floating upright | action | air | levitate-idle | cycle | floating, float, ghost, flying, angel, hovering, weightless
 fly | Flying | action | air | flying-forward-super | cycle | flying, fly, superhero, superhuman flight, soaring, cape
@@ -179,6 +189,7 @@ work-table | Working at a table | work | stand | work_table[2-26] | find=8-14 | 
 # Times (from, to, fit, draw) are shares of the clip.
 CHAIR = {'type': 'chair', 'at': 'floor'}
 TABLE = {'type': 'table', 'at': 'floor'}
+WATER = {'type': 'water', 'at': 'floor'}
 PROPS = {
     'sit': [CHAIR], 'sit-talk': [CHAIR],
     'sit-table': [CHAIR, TABLE | {'over': True}],
@@ -188,8 +199,8 @@ PROPS = {
     'drums': [{'type': 'stool', 'at': 'floor'}, {'type': 'drum', 'at': 'floor'}, {'type': 'stick', 'at': 'hand_r'}, {'type': 'stick', 'at': 'hand_l'}],
     'work-table': [TABLE | {'width': 1.3}],
     'phone-call': [{'type': 'phone', 'at': 'hand_r', 'touch': 'ear'}],
-    'phone-text': [{'type': 'phone', 'at': 'hand_r'}], 'walk-texting': [{'type': 'phone', 'at': 'hand_r'}],
-    'read': [{'type': 'book', 'at': 'hand_r'}],
+    'phone-text': [{'type': 'phone', 'at': 'hand_r'}], 'walk-texting': [{'type': 'phone', 'at': 'hand_r', 'taps': 3}],
+    'read': [{'type': 'book', 'at': 'hand_r', 'turns': [.46, .6]}],
     'drink': [{'type': 'cup', 'at': 'hand_r', 'touch': 'mouth'}],
     'eat': [{'type': 'apple', 'at': 'hand_l', 'touch': 'mouth', 'from': .2, 'to': .85}],
     'sing': [{'type': 'microphone', 'at': 'hand_r', 'touch': 'mouth'}],
@@ -207,9 +218,14 @@ PROPS = {
     'sword-stance': [{'type': 'sword', 'at': 'hand_r'}], 'sword-swing': [{'type': 'sword', 'at': 'hand_r'}],
     'sword-combo': [{'type': 'sword', 'at': 'hand_r'}], 'great-sword': [{'type': 'greatsword', 'at': 'both'}],
     'shield': [{'type': 'shield', 'at': 'hand_l'}, {'type': 'sword', 'at': 'hand_r'}],
-    'archery': [{'type': 'bow', 'at': 'hand_l', 'draw': [.12, .6]}, {'type': 'arrow', 'at': 'both', 'from': .12, 'to': .6}],
+    'archery': [{'type': 'bow', 'at': 'hand_l', 'draw': [.12, .54]}, {'type': 'arrow', 'at': 'both', 'from': .12, 'to': .54}],
     'spear': [{'type': 'spear', 'at': 'hand_r', 'turn': [180, 0, 0], 'to': .315, 'flies': True}],
     'staff': [{'type': 'staff', 'at': 'both'}],
+    'press-button': [{'type': 'button', 'at': 'floor', 'hand': 'hand_l', 'fit': [.3, .52]}],
+    'knock-female': [{'type': 'door', 'at': 'floor', 'hand': 'hand_r', 'fit': [.27, .51]}], 'knock-male': [{'type': 'door', 'at': 'floor', 'hand': 'hand_r', 'fit': [.38, .53]}],
+    'open-door': [{'type': 'door', 'at': 'floor', 'hand': 'hand_r', 'opens': [.19, .71]}],
+    'climb-ladder': [{'type': 'ladder', 'at': 'floor'}],
+    'swim-crawl': [WATER], 'swim-breast': [WATER], 'tread-water': [WATER],
 }
 
 TALKS = {'talk', 'explain', 'sing', 'sit-talk', 'phone-call'}  # the lips move by themselves
@@ -275,6 +291,11 @@ class Source:
             return self.mesh.lowest(P, Q) * self.rig.scale
         return np.minimum(self.rig.low('left', P, Q), self.rig.low('right', P, Q)) * self.rig.scale
 
+    def hands(self, P, Q):
+        """The same of its left and its right hand: (frames, 2)."""
+        names = [[n for g, n in self.rig.names.items() if g.startswith(f'{s}_hand')] for s in ('left', 'right')]
+        return np.stack([self.mesh.lowest(P, Q, of) for of in names], 1) * self.rig.scale
+
 
 class SkinnedMesh:
     def __init__(self, glbs):
@@ -287,16 +308,18 @@ class SkinnedMesh:
         V, J, W = (np.concatenate([glbs.array(p[k]) for p in parts]) for k in ('position', 'joints', 'weights'))
         self.V, self.J, self.W = V, J.astype(int), W
 
-    def lowest(self, P, Q):
-        n = len(P[self.joints[0]])
+    def lowest(self, P, Q, of=None):
+        """Height of the lowest vertex, or of the lowest one that belongs to the joints `of`."""
+        n, main = len(P[self.joints[0]]), self.J[np.arange(len(self.J)), self.W.argmax(1)]
+        use = slice(None) if of is None else np.isin(main, [i for i, name in enumerate(self.joints) if name in of])
         rows_y = np.zeros((n, len(self.joints), 4))
         for i, name in enumerate(self.joints):
             at, q = self.rest[name]
             turn = Q[name] * q.inv()
             rows_y[:, i, :3] = turn.as_matrix()[:, 1]
             rows_y[:, i, 3] = P[name][:, 1] - turn.apply(at)[:, 1]
-        V = np.c_[self.V, np.ones(len(self.V))]
-        return np.min([(np.einsum('vk,vkj->vj', self.W, y[self.J]) * V).sum(1) for y in rows_y], 1)
+        V = np.c_[self.V, np.ones(len(self.V))][use]
+        return np.min([(np.einsum('vk,vkj->vj', self.W[use], y[self.J[use]]) * V).sum(1) for y in rows_y], 1)
 
 
 def sources(body):
@@ -362,6 +385,16 @@ def ease_back(rot, root, seconds):
             np.concatenate([root, root[-1] + k[:, None] * (root[0] - root[-1])]))
 
 
+def unhurried(rot, root, most):
+    """More time for the moments in which the hips turn faster than `most` degrees a second."""
+    speed = np.degrees((R.from_quat(rot[1:, 0]) * R.from_quat(rot[:-1, 0]).inv()).magnitude()) * FPS
+    at = np.r_[0, np.cumsum(np.maximum(speed / most, 1))]
+    frame = np.interp(np.linspace(0, at[-1], round(at[-1]) + 1), at, np.arange(len(at)))
+    i = np.minimum(frame.astype(int), len(rot) - 2)
+    w = (frame - i)[:, None]
+    return mix(rot[i], rot[i + 1], w[..., None]), root[i] * (1 - w) + root[i + 1] * w
+
+
 def chain(pieces, fade=5, bridge=11):
     """Joins (rot, root, gently) pieces: by a short overlap, or by frames that ease from one to the next."""
     rot, root, _ = pieces[0]
@@ -410,42 +443,49 @@ def best_loop(body, rot, root, shortest, longest):
     return best[1:]
 
 
-def ground_speed(body, P):
-    """How fast the floor passes under a gait on the spot, from the foot that stands on it."""
-    v, w = [], []
-    for s in ('left', 'right'):
-        for joint in ('foot', 'toe_base'):
-            p = P[f'{s}_{joint}']
-            low = p[:, 1] - np.min(p[:, 1])
-            v.append(np.gradient(p, axis=0)[:, [0, 2]] * FPS)
-            w.append(low < .015)
-    v, w = np.concatenate(v), np.concatenate(w)
-    return -np.median(v[w], 0)
+def standing(body, source, count):
+    """Somebody who just stands: `count` frames of the plain standing clip, there and back again."""
+    file, clip = source.clips['idle']
+    P, Q = play(source.glbs, file, clip, FPS, 1, 1 + count / FPS / 2.5)
+    G, hips = retarget(source.rig, P, Q)
+    f = ((1 - np.cos(np.linspace(0, 2 * np.pi, count))) / 2 * (len(hips) - 1)).round().astype(int)
+    return {name: q[f] for name, q in G.items()}, hips[f]
 
 
-def build(body, source, parts, options):
-    rig, pieces, floor = source.rig, [], []
+def build(body, source, parts, options, ground, plain):
+    rig, pieces = source.rig, []
     for name, start, end, gently in parts:
         file, clip = source.clips[name]
         flip = end is not None and end < start
         P, Q = play(source.glbs, file, clip, FPS, *((end, start) if flip else (start, end)))
         G, hips = retarget(rig, P, Q)
+        if 'legs' in options:
+            G, hips = stand_like(body, G, *standing(body, plain, len(hips)), options['legs'] or 'chest')
         rot, root = localise(body, G), (hips - body.J[0]) / body.hip
         low = source.lowest(P, Q)
         # Touching is touching: small gaps and dips of the source's own feet are not kept.
         low = np.maximum(low, 0) * smoothstep(.012, .05, low)
         low *= float(options.get('air', 1))
         root[:, 1] += (low - body.lowest(rot, root)) / body.hip + float(options.get('up', 0))
+        if 'hinge' in options:
+            rot, root = from_the_hips(body, rot, root, float(options['hinge']), 9 if ground == 'stand' else 0)
+        if 'lean' in options:
+            rot = bear(body, rot, root, np.maximum(source.hands(P, Q), 0))
+        if 'lie' in options:
+            rot = lie_back(body, rot, root)
+        if 'hands' in options:
+            rot = raise_hands(body, rot, root, float(options['hands']))
+        if 'turn' in options:
+            rot, root = unhurried(rot, root, float(options['turn']))
         pieces.append((rot[::-1], root[::-1], gently) if flip else (rot, root, gently))
     rot, root = chain(pieces)
     rot = calm_arms(body, continuous(rot))
-    travel = np.zeros(2)
+    travel, on_the_spot = np.zeros(2), False
     if 'travel' in options:
         travel = (root[-1] - root[0])[[0, 2]] * FPS / (len(root) - 1)
-        if np.abs(travel).max() > .1:
+        on_the_spot = np.abs(travel).max() < .1
+        if not on_the_spot:
             root[:, [0, 2]] -= travel * np.arange(len(root))[:, None] / FPS
-        else:
-            travel = ground_speed(body, body.joints(rot, root)) / body.hip
     if 'find' in options:
         a, b = map(float, options['find'].split('-'))
         i, j = best_loop(body, rot, root, a, b)
@@ -459,23 +499,47 @@ def build(body, source, parts, options):
         rot, root = close_loop(rot, root)
         if 'soft' in options:
             low = body.lowest(rot, root)
-            rot = continuous(np.concatenate([rot[-1:], rot, rot[:1]]))
-            rot = unit(rot[:-2] / 4 + rot[1:-1] / 2 + rot[2:] / 4)
+            for _ in range(int(options['soft'] or 1)):
+                rot = continuous(np.concatenate([rot[-1:], rot, rot[:1]]))
+                rot = unit(rot[:-2] / 4 + rot[1:-1] / 2 + rot[2:] / 4)
             root[:, 1] += (low - body.lowest(rot, root)) / body.hip
-        root[:, [0, 2]] -= root[:, [0, 2]].mean(0)
-    rot = continuous(rot)
-    return rot, root, body.lowest(rot, root) / body.hip, loop, travel
+    if 'look' in options:
+        rot = look_up(body, rot, float(options['look']))
+    if 'open' in options:
+        hand = standing(body, plain, 1)[0]
+        still = localise(body, {name: q[:1] for name, q in hand.items()})
+        fingers = [i for i, name in enumerate(body.names) if '_hand_' in name]
+        rot[:, fingers] = still[:, fingers]
+    if 'lean' not in options:
+        rot = ease_wrists(body, rot)
+    rot = ease_elbows(body, rot)
+    low = np.maximum(body.lowest(rot, root), 0)
+    if 'travel' in options and on_the_spot:
+        root, travel = even_pace(body, rot, root, FPS)
+    if ground in ('stand', 'floor') and 'slide' not in options:
+        rot = plant(body, rot, root, loop, FPS, travel)
+    if ground in ('stand', 'floor'):
+        rot = settle(body, rot, root, 'lean' in options)
+    root[:, 1] += (low - body.lowest(rot, root)) / body.hip
+    root[:, [0, 2]] -= root[:, [0, 2]].mean(0)
+    soles = sole_points(body, worlds(body, rot), root * body.hip + body.J[0])
+    feet = np.stack([soles[s][..., 1].min(1) for s in ('left', 'right')], 1)
+    ends = {'feet': feet} | ({'hands': body.hand_heights(rot, root)} if 'lean' in options else {})
+    seat = body.seat_height(rot, root)
+    if seat.min() < .06 and ground != 'air':
+        ends['seat'] = seat[:, None]
+    return continuous(rot), root, low / body.hip, loop, travel, {k: np.maximum(v, low[:, None]) / body.hip for k, v in ends.items()}
 
 
 def pack(id, body, built):
-    rot, root, low, loop, travel = built
+    rot, root, low, loop, travel, ends = built
     moves = [j for j in range(64) if degrees_apart(rot[:, j], np.array([0, 0, 0, 1.])).max() > .1]
     q = np.round(rot[:, moves] * 32767 / STEP).astype(np.int32) * STEP
     meta = {'id': id, 'fps': FPS, 'frames': len(rot), 'loop': loop, 'joints': [body.names[j] for j in moves],
             'travel': [round(float(x), 4) for x in travel]}
     return write_pak(OUT / 'anim' / f'{id}.pak', meta, {
         'rot': np.clip(q, -32767, 32767).astype(np.int16), 'root': np.round(root, 5).astype(np.float32),
-        'low': np.round(low, 5).astype(np.float32)})
+        'low': np.round(low, 5).astype(np.float32), **{k: np.round(v, 4).astype(np.float32) for k, v in ends.items()}})
 
 
 if __name__ == '__main__':
@@ -506,7 +570,7 @@ if __name__ == '__main__':
                       'url': 'https://github.com/microsoft/Microsoft-Rocketbox'}
         if only and id not in only:
             continue
-        built = build(body, have[name], parse_parts(parts), options)
+        built = build(body, have[name], parse_parts(parts), options, ground, have['male'])
         size = pack(id, body, built)
         total += size
         entry['seconds'] = round((len(built[0]) - (0 if built[3] else 1)) / FPS, 2)

@@ -12,6 +12,9 @@ export class Clip {
     this.rot = arrays.rot;
     this.root = arrays.root;
     this.low = arrays.low;
+    this.feet = arrays.feet;
+    this.hands = arrays.hands; // only where they carry weight
+    this.seat = arrays.seat; // only where seat, knees or back come near the ground
     this.duration = (meta.frames - (meta.loop ? 0 : 1)) / meta.fps;
     this.slots = meta.joints.map(name => model.jointIndex.get(name));
     this.n = meta.joints.length;
@@ -30,13 +33,18 @@ export class Clip {
     }
     for (let k = 0; k < 3; k++) pose.root[k] = this.root[a * 3 + k] * (1 - u) + this.root[b * 3 + k] * u;
     pose.low = this.low[a] * (1 - u) + this.low[b] * u;
+    for (let k = 0; k < 2; k++) {
+      pose.feet[k] = this.feet[a * 2 + k] * (1 - u) + this.feet[b * 2 + k] * u;
+      pose.hands[k] = this.hands ? this.hands[a * 2 + k] * (1 - u) + this.hands[b * 2 + k] * u : 1;
+    }
+    pose.seat = this.seat ? this.seat[a] * (1 - u) + this.seat[b] * u : 1;
   }
 }
 
 const emptyPose = () => {
   const rot = new Float32Array(64 * 4);
   for (let i = 3; i < rot.length; i += 4) rot[i] = 1;
-  return {rot, root: new Float32Array(3), low: 0};
+  return {rot, root: new Float32Array(3), low: 0, seat: 1, feet: new Float32Array(2), hands: new Float32Array(2)};
 };
 
 const BIG = ['hips', 'spine_1', 'left_leg', 'right_leg', 'left_knee', 'right_knee'];
@@ -97,6 +105,9 @@ export class Player {
     pose.rot.fill(0);
     pose.root.fill(0);
     pose.low = 0;
+    pose.seat = 0;
+    pose.feet.fill(0);
+    pose.hands.fill(0);
     for (const t of tracks) {
       scratch.rot.fill(0);
       for (let i = 3; i < 256; i += 4) scratch.rot[i] = 1;
@@ -112,6 +123,11 @@ export class Player {
       last.set(scratch.rot);
       for (let k = 0; k < 3; k++) pose.root[k] += w * scratch.root[k];
       pose.low += w * scratch.low;
+      pose.seat += w * scratch.seat;
+      for (let k = 0; k < 2; k++) {
+        pose.feet[k] += w * scratch.feet[k];
+        pose.hands[k] += w * scratch.hands[k];
+      }
     }
     const h = rig.restHips.y / total, aside = life?.pose(pose.rot, rig.at, h * total);
     for (let j = 0; j < 64; j++) rig.bones[j].quaternion.fromArray(pose.rot, j * 4).normalize();
@@ -120,6 +136,6 @@ export class Player {
       rig.restHips.x + pose.root[0] * h, rig.restHips.y + pose.root[1] * h, rig.restHips.z + pose.root[2] * h);
     if (aside) rig.root.position.add(aside);
     rig.updateTwist();
-    this.contact?.fit(pose.low / total, dt);
+    this.contact?.fit(pose.low / total, pose.feet.map(high => high / total), pose.hands.map(high => high / total), dt, pose.seat / total);
   }
 }

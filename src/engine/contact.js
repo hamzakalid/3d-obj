@@ -1,6 +1,7 @@
 // Fits a movement to one person's shape: keeps the lowest point of the body at the height
-// the clip asks for, and swings arms out of a torso, thigh or face that is wider than the
-// clip expects.
+// the clip asks for, a seat or knees that rest on the ground there, the feet near the ground and hands that carry weight
+// at theirs, and swings arms out of a torso,
+// thigh or face that is wider than the clip expects.
 import {MathUtils, Quaternion, Vector3} from 'three/webgpu';
 
 const SLICE = .02, RAYS = 24, GIVE = .01, FADE = .04, MOST = .16; // GIVE: how far flesh and cloth yield
@@ -10,6 +11,7 @@ const ARM = [['elbow', 'hand', 0, null], ['elbow', 'hand', .35, null], ['elbow',
   ['hand', 'hand_middle_1', .8, .02], ['hand_middle_2', 'hand_middle_3', .5, .01], ['hand_index_3', 'hand_index_4', .8, .009],
   ['hand_pinky_3', 'hand_pinky_4', .8, .009], ['hand_thumb_3', 'hand_thumb_4', .8, .01]];
 const PALM = 4;
+const BACK = [['spine_1', 1 / 3], ['spine_2', 1 / 3], ['spine_3', 1 / 3], ['neck', -1]]; // how it bends; the head stays level
 
 const A = new Vector3(), B = new Vector3(), D = new Vector3(), Q = new Quaternion(), T = new Quaternion(), SWING = new Quaternion();
 
@@ -44,26 +46,38 @@ export class Contact {
     this.findFloorPoints([body, ...worn]);
     this.measureCore([body, ...worn]);
     this.measureArms(V, body.main, skin);
+    this.legs = ['left', 'right'].map(side => {
+      const [upper, fore, hand] = ['leg', 'knee', 'foot'].map(name => this.at[`${side}_${name}`]);
+      return {shoulder: this.at.hips, upper, fore, hand, turn: {upper: new Quaternion(), fore: new Quaternion()}, elbow: new Vector3(), wrist: new Vector3(), push: new Vector3(), hinge: new Vector3(-1, 0, 0)};
+    });
   }
 
-  /** The outermost vertices of every bone in 26 directions: one of them is always lowest. */
+  /** The outermost vertices of every bone in 26 directions, those of shoes apart: one of them is always lowest. */
   findFloorPoints(shapes) {
     const dirs = [];
     for (let i = 0; i < 27; i++) if (i !== 13) dirs.push([i % 3 - 1, (i / 3 | 0) % 3 - 1, (i / 9 | 0) - 1]);
-    const n = this.rig.bones.length, best = new Float32Array(n * 26).fill(-1e9), who = new Array(n * 26).fill(null);
+    const n = this.rig.bones.length, best = new Float32Array(n * 52).fill(-1e9), who = new Array(n * 52).fill(null);
     const feet = new Set(['left_foot', 'right_foot', 'left_toe_base', 'right_toe_base'].map(name => this.at[name]));
     for (const shape of shapes) for (let v = 0; v < shape.main.length; v++) {
       const {position: P, main, use} = shape;
       // Of the clothes only shoes touch the ground: a hem would fold up instead of lifting the person.
       if (use ? !use[v] : !feet.has(this.owner[main[v]])) continue;
       const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2];
-      for (let d = 0, o = main[v] * 26; d < 26; d++, o++) {
+      for (let d = 0, o = (main[v] + (use ? 0 : n)) * 26; d < 26; d++, o++) {
         const reach = x * dirs[d][0] + y * dirs[d][1] + z * dirs[d][2];
         if (reach > best[o]) { best[o] = reach; who[o] = {shape, v}; }
       }
     }
     const {rest} = this.rig, bones = [], arms = [];
-    this.floorOwners = who.flatMap((w, o) => w ? [this.owner[o / 26 | 0]] : []);
+    this.floorOwners = who.flatMap((w, o) => w ? [this.owner[(o / 26 | 0) % n]] : []);
+    const legs = ['left', 'right'].map(side => ['foot', 'toe_base'].map(name => this.at[`${side}_${name}`]));
+    const hands = ['left', 'right'].map(side => Object.keys(this.at).filter(name => name.startsWith(`${side}_hand`)).map(name => this.at[name]));
+    // 0: none of these, 1 and 2: left and right foot, 3 and 4: their shoes, 5 and 6: the hands
+    this.floorParts = who.flatMap((w, o) => {
+      if (!w) return [];
+      const owner = this.owner[(o / 26 | 0) % n], foot = legs.findIndex(leg => leg.includes(owner)), hand = hands.findIndex(bones => bones.includes(owner));
+      return foot >= 0 ? foot + (o < n * 26 ? 1 : 3) : hand >= 0 ? hand + 5 : 0;
+    });
     for (const {shape: {position: P, skinIndex, skinWeight}, v} of who.filter(Boolean)) {
       for (let k = 0; k < 4; k++) {
         const w = skinWeight[v * 4 + k] / 65535, b = skinIndex[v * 4 + k];
@@ -135,7 +149,9 @@ export class Contact {
         }
         return {bone: f, offset: offset.multiplyScalar(t), thick, limb: from === 'elbow' ? 'fore' : 'hand', from: new Vector3(), p: new Vector3()};
       });
+      const [upper, fore, hand] = ['arm', 'elbow', 'hand'].map(name => new Vector3().fromArray(rest, j(name) * 3));
       return {shoulder: j('shoulder'), upper: j('arm'), fore: j('elbow'), hand: j('hand'), points,
+        bend: upper.sub(fore).cross(hand.sub(fore)).normalize(),
         turn: {upper: new Quaternion(), fore: new Quaternion(), hand: new Quaternion()},
         elbow: new Vector3(), wrist: new Vector3(), push: new Vector3(),
         eased: [0, 1, 2].map(() => new Quaternion())};
@@ -144,16 +160,81 @@ export class Contact {
 
   /**
    * Call after posing the rig. `low`: how high the lowest point should be, in hip heights;
-   * dt: seconds since the last call, 0 for a pose that has nothing to do with it.
+   * feet, hands: the same for the left and the right one, of which only hands near the ground carry weight;
+   * dt: seconds since the last call, 0 for a pose that has nothing to do with it;
+   * seat: the height of the lowest point that is no hand and no foot, if it comes near the ground.
    */
-  fit(low, dt = 0) {
+  fit(low, feet, hands, dt = 0, seat = 1) {
     const {rig} = this;
     this.solve(rig.root.position);
     if (this.clearArms(dt)) {
       rig.updateTwist();
       this.solve(rig.root.position);
     }
-    rig.root.position.y += low * rig.restHips.y + this.sole - this.lowest();
+    const {sole} = this, scale = rig.restHips.y, heights = this.heights(), near = high => 1 - MathUtils.smoothstep(high * scale, .03, .08);
+    const under = [1, 2].map(i => Math.min(heights[i] + sole, heights[i + 2])); // the feet as they stand in their shoes
+    const carry = Array.from(hands, near), free = carry.map((much, i) => heights[i + 5] + much); // a hand that carries comes to the ground by itself
+    // Who sits, kneels or lies does so with seat, knees or back, however thick the soles; the legs make room for that.
+    const up = MathUtils.lerp(low * scale + sole - Math.min(heights[0], ...under, ...free), seat * scale + sole - heights[0], near(seat));
+    rig.root.position.y += up;
+    this.solve(rig.root.position);
+    let moved = false;
+    this.legs.forEach((leg, i) => {
+      const gap = feet[i] * scale + sole - under[i] - up, by = Math.max(0, Math.abs(gap) - .002) * near(feet[i]);
+      if (!by) return;
+      const move = Math.sign(gap) * Math.min(by, .12), kneels = near(seat) * (1 - MathUtils.smoothstep(this.pos[leg.fore].y - sole, .09, .16));
+      if (kneels) this.liftShin(leg, kneels * move);
+      if (kneels < 1) this.moveEnd(leg, B.set(0, (1 - kneels) * move, 0));
+      moved = true;
+    });
+    for (const [i, arm] of this.arms.entries()) { // hands that only lie there do not sink in
+      const sunk = sole - heights[i + 5] - up;
+      if (carry[i] || sunk < .002) continue;
+      this.moveEnd({...arm, hinge: arm.bend}, B.set(0, sunk, 0));
+      moved = true;
+    }
+    if (carry.some(much => much)) {
+      this.bear(carry, carry.map((much, i) => much * (hands[i] * scale + sole - heights[i + 5] - up)));
+      moved = true;
+    }
+    if (!moved) return;
+    rig.updateTwist();
+    this.solve(rig.root.position);
+  }
+
+  /** Raises the foot behind a knee that rests on the ground: the shin turns about the knee. */
+  liftShin({upper, fore, hand}, by) {
+    const {pos, quat, rig: {bones}} = this;
+    A.copy(pos[hand]).sub(pos[fore]);
+    const long = Math.max(.1, Math.hypot(A.x, A.z));
+    A.cross(B.set(0, 1, 0)).normalize().applyQuaternion(Q.copy(quat[upper]).conjugate());
+    bones[fore].quaternion.premultiply(T.setFromAxisAngle(A, Math.atan(by / long)));
+    this.solve(this.rig.root.position);
+  }
+
+  /** Moves the hands up by `gaps`: the arms reach, and for what those that `carry` weight lack, the back bends. */
+  bear(carry, gaps) {
+    const {arms, pos, quat, at, rig: {bones, parents, root}} = this, spine = pos[at.spine_1];
+    const goals = arms.map(({hand}, i) => pos[hand].clone().setY(pos[hand].y + gaps[i])), facing = arms.map(({hand}) => quat[hand].clone());
+    for (let pass = 0; pass < 4; pass++) { // shoulders that sink also move forward or back
+      const turn = Math.max(...arms.map(({upper, fore, hand}, i) => {
+        const long = .985 * (pos[upper].distanceTo(pos[fore]) + pos[fore].distanceTo(pos[hand])), {x, y, z} = A.copy(pos[upper]).sub(goals[i]);
+        return carry[i] * (y - Math.sqrt(Math.max(0, long * long - x * x - z * z))) / Math.hypot(pos[upper].x - spine.x, pos[upper].z - spine.z);
+      }));
+      if (turn < .002) break;
+      A.copy(pos[arms[0].upper]).add(pos[arms[1].upper]).multiplyScalar(.5).sub(spine).cross(B.set(0, -1, 0)).normalize();
+      for (const [name, share] of BACK) {
+        const bone = at[name];
+        T.setFromAxisAngle(B.copy(A).applyQuaternion(Q.copy(quat[parents[bone]]).conjugate()), share * Math.min(turn, .4));
+        bones[bone].quaternion.premultiply(T);
+      }
+      this.solve(root.position);
+    }
+    arms.forEach((arm, i) => {
+      if (!carry[i]) return;
+      quat[arm.hand].copy(facing[i]);
+      this.moveEnd({...arm, hinge: arm.bend}, goals[i].sub(pos[arm.hand]));
+    });
   }
 
   /** World rotation and place of every bone, with the hips at `root`. */
@@ -168,9 +249,11 @@ export class Contact {
   }
 
   /** Height of the body's lowest point. */
-  lowest() {
-    const {floorBones: bones, floorArms: m, quat, pos} = this;
-    let low = Infinity;
+  lowest() { return Math.min(...this.heights()); }
+
+  /** Heights of the lowest points of: the body without hands and feet, left foot, right foot, left shoe, right shoe, left hand, right hand. */
+  heights() {
+    const {floorBones: bones, floorArms: m, floorParts: parts, quat, pos} = this, low = new Array(7).fill(Infinity);
     for (let i = 0; i < bones.length; i += 4) {
       let y = 0;
       for (let k = i; k < i + 4; k++) {
@@ -180,7 +263,8 @@ export class Contact {
         y += w * pos[bones[k]].y + 2 * (q.x * q.y + q.w * q.z) * m[k * 4 + 1]
           + (1 - 2 * (q.x * q.x + q.z * q.z)) * m[k * 4 + 2] + 2 * (q.y * q.z - q.w * q.x) * m[k * 4 + 3];
       }
-      if (y < low) low = y;
+      const part = parts[i >> 2];
+      if (y < low[part]) low[part] = y;
     }
     return low;
   }
@@ -209,8 +293,10 @@ export class Contact {
   }
 
   /** Bends one arm so that its hand moves by `by` and keeps facing the way it does. Needs solve() before and after. */
-  moveHand(side, by) {
-    const {quat, pos} = this, arm = this.arms[side === 'left' ? 0 : 1], {upper, fore, hand, turn} = arm, {bones} = this.rig;
+  moveHand(side, by) { this.moveEnd(this.arms[side === 'left' ? 0 : 1], by); }
+
+  moveEnd(arm, by) {
+    const {quat, pos} = this, {upper, fore, hand, turn} = arm, {bones} = this.rig;
     if (by.lengthSq() < 1e-8) return;
     turn.upper.identity();
     turn.fore.identity();
@@ -224,6 +310,9 @@ export class Contact {
     bones[fore].quaternion.copy(turn.upper).conjugate().multiply(turn.fore).normalize();
     bones[hand].quaternion.copy(turn.fore).conjugate().multiply(quat[hand]).normalize();
   }
+
+  /** The way out for the ball last asked about with depth(). */
+  get way() { return D; }
 
   /** How deep a ball lies inside the body; the way out is left in D. */
   depth(p, thick) {
@@ -328,15 +417,16 @@ export class Contact {
     elbow.sub(shoulder).applyQuaternion(SWING).add(shoulder);
   }
 
-  /** Bends one arm so its wrist moves by `arm.push`. */
-  reach({upper, fore, hand, turn, elbow, wrist, push}) {
+  /** Bends one arm so its wrist moves by `arm.push`; with a `hinge` (as legs have) it turns about that, however straight it is. */
+  reach({upper, fore, hand, turn, elbow, wrist, push, hinge}) {
     const {pos} = this, shoulder = pos[upper];
     const a = A.copy(shoulder).sub(elbow).length(), b = B.copy(wrist).sub(elbow).length(), now = shoulder.distanceTo(wrist);
     const goal = push.add(wrist).sub(shoulder), want = MathUtils.clamp(goal.length(), Math.abs(a - b) + .02, .99 * (a + b));
     const corner = d => Math.acos(MathUtils.clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1));
     D.crossVectors(A, B);
     // A bent arm reaches further by opening the elbow; a straight one only swings.
-    const bent = MathUtils.smoothstep(D.length() / (a * b), .3, .75);
+    const bent = hinge ? 1 : MathUtils.smoothstep(D.length() / (a * b), .3, .75);
+    if (hinge) D.copy(hinge).applyQuaternion(this.quat[upper]);
     if (bent) SWING.setFromAxisAngle(D.normalize(), bent * (corner(want) - corner(now)));
     else SWING.identity();
     wrist.copy(B).applyQuaternion(SWING).add(elbow).sub(shoulder).normalize();

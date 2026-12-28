@@ -1,7 +1,11 @@
 // Swinging hair: chains of points held by the head, pulled down by gravity and kept out
 // of the body. Position based, in short fixed steps, so the frame rate hardly matters.
 // No three.js here; all positions are in metres in the world.
-const STEP = 1 / 90, ROUNDS = 8, FASTEST = 7, STRAIGHT = .93, NEAR = .05;
+const STEP = 1 / 90, ROUNDS = 8, FASTEST = 7, STRAIGHT = .965, NEAR = .05;
+const SHOULDER = -.02; // height below the head joint where hair begins to meet the shoulders of some people
+
+/** Whether this is the head of somebody who lies on the floor. */
+const lying = head => head[13] < .45 && Math.abs(head[5]) < .7;
 
 /** Rotates (x, y, z) by the 3x3 part of the column-major 4x4 matrix m. */
 const turn = (m, x, y, z, out, o) => {
@@ -29,6 +33,7 @@ export class Swing {
     this.goal = f(n * 3); this.goalNow = f(n * 3); this.goalOld = f(n * 3); // where each joint sits if the hair moved stiffly
     this.pull = f(n * 3);   // gravity, shaped so that hair at rest keeps its form
     this.length = f(n); this.radius = f(n); this.near = f(n);
+    this.limp = f(n);       // 0: the pull keeps the form this part has at rest .. 1: it simply hangs and lies on the body it meets
     this.sides = [];
     for (const [ci, c] of this.chains.entries()) {
       this.rest.set(c.rest, c.from * 3);
@@ -36,6 +41,7 @@ export class Swing {
       for (let k = 1; k < c.count; k++) {
         const o = (c.from + k) * 3, r = this.rest;
         this.length[c.from + k] = Math.hypot(r[o] - r[o - 3], r[o + 1] - r[o - 2], r[o + 2] - r[o - 1]);
+        this.limp[c.from + k] = .75 * Math.min(1, Math.max(0, (SHOULDER - r[o + 1]) / .12));
       }
       const other = c.beside === undefined ? null : this.chains[c.beside] ?? {from: 0};
       if (other && ci !== c.beside) this.sides.push([ci, c.beside]);
@@ -65,14 +71,36 @@ export class Swing {
   /** Puts the hair where the head is and lets it come to rest there. */
   settle(head, ballMatrices, seconds = .8) {
     this.aim(head, ballMatrices);
-    this.x.set(this.goal);
-    this.old.set(this.goal);
     this.goalOld.set(this.goal);
+    this.x.set(this.goal);
+    if (lying(head)) this.spread(head);
+    this.old.set(this.x);
     this.ballOld.set(this.ball);
     this.goalNow.set(this.goal);
     this.ballNow.set(this.ball);
     this.weigh();
     for (let t = 0; t < seconds; t += STEP * 1.5) this.step(STEP * 1.5, 6);
+  }
+
+  /** Hair that somebody on the floor would lie on is swept up instead and fans out around the head. */
+  spread(head) {
+    const {x, ball, balls, length, radius} = this, l = Math.hypot(head[4], head[6]), ux = head[4] / l, uz = head[6] / l;
+    for (const c of this.chains) {
+      const root = c.from * 3, end = root + c.count * 3;
+      const under = (b, j) => {
+        for (let o = root + 3; !b.own && o < end; o += 3) {
+          if (x[o + 1] < ball[j * 3 + 1] + b.radius / 2 && Math.hypot(ball[j * 3] - x[o], ball[j * 3 + 2] - x[o + 2]) < b.radius) return true;
+        }
+      };
+      if (!balls.some(under)) continue;
+      const side = (x[root] - head[12]) * uz - (x[root + 2] - head[14]) * ux;
+      for (let i = c.from + 1, o = i * 3; o < end; i++, o += 3) {
+        const a = side * (3 + (i - c.from) * .5), low = Math.max(radius[i], x[o - 2] - length[i] / 2), flat = Math.sqrt(length[i] ** 2 - (x[o - 2] - low) ** 2);
+        x[o] = x[o - 3] + (ux * Math.cos(a) + uz * Math.sin(a)) * flat;
+        x[o + 1] = low;
+        x[o + 2] = x[o - 1] + (uz * Math.cos(a) - ux * Math.sin(a)) * flat;
+      }
+    }
   }
 
   /** Reads the new pose: head and ballMatrices are world matrices (arrays of 16). */
@@ -96,7 +124,7 @@ export class Swing {
     // The head's turn about the vertical alone: where hair would point if the head were upright.
     const c = head[0] + head[10], s = head[8] - head[2], l = Math.hypot(c, s);
     if (l > .15 || !this.facing) this.facing = [l > 1e-6 ? c / l : 1, l > 1e-6 ? s / l : 0];
-    const [cy, sy] = this.facing, d = this.scratch ??= new Float32Array(3);
+    const [cy, sy] = this.facing, d = this.scratch ??= new Float32Array(3), flat = this.flat = lying(head);
     for (const chain of this.chains) {
       const {from, count, stiffness, gravity} = chain;
       let hold = stiffness;
@@ -106,6 +134,8 @@ export class Swing {
         const x = (rest[o] - rest[o - 3]) / length, y = (rest[o + 1] - rest[o - 2]) / length, z = (rest[o + 2] - rest[o - 1]) / length;
         turn(head, x, y, z, d, 0);
         let gx = d[0] * hold + (cy * x + sy * z) * (1 - hold), gy = d[1] * hold + y * (1 - hold), gz = d[2] * hold + (cy * z - sy * x) * (1 - hold);
+        const limp = flat ? 1 : this.limp[from + k], f = (1 - limp) / (Math.hypot(gx, gy, gz) || 1);
+        gx *= f; gy = gy * f - limp; gz *= f;
         const g = Math.hypot(gx, gy, gz) || 1, t = gravity * (count - k);
         gx *= t / g; gy *= t / g; gz *= t / g;
         // Tension along each link carries everything below it.
@@ -204,12 +234,19 @@ export class Swing {
           // hair drags a little on what it lies on
           old[o] += (x[o] - old[o]) * .06; old[o + 1] += (x[o + 1] - old[o + 1]) * .06; old[o + 2] += (x[o + 2] - old[o + 2]) * .06;
         }
-        if (x[o + 1] < radius[i]) x[o + 1] = radius[i]; // the floor
+        if (x[o + 1] < radius[i]) { // the floor, where hair stays as it lies
+          x[o] += (old[o] - x[o]) * .3; x[o + 1] = radius[i]; x[o + 2] += (old[o + 2] - x[o + 2]) * .3;
+        }
       }
     }
+    // Exact lengths from the root on. Hair on the floor does without: each push at the head would shift all of it.
+    if (this.flat) return;
     for (const c of chains) for (let i = c.from + 1, o = i * 3; i < c.from + c.count; i++, o += 3) {
       const dx = x[o] - x[o - 3], dy = x[o + 1] - x[o - 2], dz = x[o + 2] - x[o - 1], s = length[i] / (Math.hypot(dx, dy, dz) || 1e-6);
-      x[o] = x[o - 3] + dx * s; x[o + 1] = x[o - 2] + dy * s; x[o + 2] = x[o - 1] + dz * s;
+      const ex = x[o - 3] + dx * s - x[o], ey = x[o - 2] + dy * s - x[o + 1], ez = x[o - 1] + dz * s - x[o + 2];
+      x[o] += ex; x[o + 1] += ey; x[o + 2] += ez;
+      // this last tidying up is no movement: as speed it would never let the hair come to rest
+      old[o] += ex; old[o + 1] += ey; old[o + 2] += ez;
     }
   }
 }

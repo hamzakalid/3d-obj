@@ -68,22 +68,22 @@ export const picky = () => keeper !== null;
 
 /** The window with the code of this person and a place for other codes. bring(code) resolves true when it worked. */
 export function codeWindow({code, bring}) {
-  const {node, body, open} = dialog('Keep this person', 'keep');
-  const own = h('textarea.code', {readOnly: true, rows: 4, spellcheck: false, 'aria-label': 'Character code', onfocus: () => own.select()});
-  const told = h('p.hint', {role: 'status'}), other = h('textarea.code', {id: 'other-code', rows: 3, spellcheck: false, autocomplete: 'off', oninput: () => { wrong.textContent = ''; }});
-  const wrong = h('p.hint', {role: 'alert'});
-  const copy = h('button.button.primary', {type: 'button', onclick: async () => {
+  const {node, body, open} = dialog('Keep this person as a code', 'codes');
+  const own = h('textarea.code', {readOnly: true, rows: 4, spellcheck: false, 'aria-label': 'Code of this person', onfocus: () => own.select()});
+  const told = h('p.small', {role: 'status'}), other = h('textarea.code', {id: 'other-code', rows: 3, spellcheck: false, autocomplete: 'off', oninput: () => { wrong.textContent = ''; }});
+  const wrong = h('p.small', {role: 'alert'});
+  const copy = h('button.button.solid', {type: 'button', onclick: async () => {
     told.textContent = await copyText(own.value, own) ? 'Copied. Paste it here another time and exactly this person comes back.'
       : 'The browser did not allow copying. The code is selected: copy it with Ctrl+C, or press and hold it.';
-  }}, 'Copy character code');
+  }}, 'Copy code');
   const take = async () => {
     const found = findCode(other.value.includes('p-') ? other.value : `p-${other.value}`);
     if (found && await bring(found)) node.close();
-    else wrong.textContent = 'That is not a whole character code. It starts with “p-” and is a few hundred letters long: copy all of it.';
+    else wrong.textContent = 'That is not a whole code. It starts with “p-” and is a few hundred letters long: copy all of it.';
   };
   body.append(
-    h('section', h('p', 'This code holds everything about the person on the stage. Keep it in a note or send it to somebody.'), own, copy, told),
-    h('section.stack', h('label', {htmlFor: 'other-code'}, 'Paste a character code'), other, wrong, h('button.button', {type: 'button', onclick: take}, 'Bring this person back')));
+    h('section', h('p', 'This code holds everything about the person on the stage. Put it in a note, or send it to somebody.'), own, copy, told),
+    h('section', h('label', {htmlFor: 'other-code'}, 'Paste a code'), other, wrong, h('button.button', {type: 'button', onclick: take}, 'Bring this person back')));
   return () => {
     own.value = code();
     told.textContent = wrong.textContent = other.value = '';

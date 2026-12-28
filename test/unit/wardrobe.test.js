@@ -27,6 +27,16 @@ test('clothes that cannot be worn together replace each other', () => {
   assert.equal(ids(putOn(wear('suit boots'), all.find(i => i.id === 'jeans'), all, 1)), 'boots jeans tshirt');
 });
 
+test('the vest that covers a bare chest goes when something real is put on', () => {
+  const on = (text, id, gender = 0) => ids(putOn(wear(text), all.find(i => i.id === id), all, gender));
+  assert.equal(on('vest jeans', 'blouse'), 'blouse jeans');
+  assert.equal(on('vest boxers', 'gown'), 'gown');
+  assert.equal(on('vest boxers', 'jeans'), 'jeans vest');
+  assert.equal(on('vest tshirt jeans', 'blouse'), 'blouse jeans vest', 'worn under a shirt on purpose');
+  assert.equal(on('vest jeans', 'tshirt', 1), 'jeans tshirt vest', 'men need none, so it was chosen');
+  assert.equal(on('vest jeans', 'coat'), 'coat jeans vest');
+});
+
 test('no hat goes over a hood that is up or over a headscarf', () => {
   const on = (text, id) => ids(putOn(wear(text), all.find(i => i.id === id), all, 0));
   assert.equal(on('hoodie jeans', 'cap'), 'cap jeans tshirt');

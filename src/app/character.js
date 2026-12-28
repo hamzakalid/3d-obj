@@ -63,6 +63,14 @@ export function checkSpec(raw, {wear, hair, anim, expressions, strandStyles = []
   return spec;
 }
 
+export const SCENE = {paper: '#6fb3c4', light: 'soft'};
+
+/** The paper behind the person and the light on them. lights: the ids there are. */
+export function checkScene(raw, lights) {
+  const {paper, light} = isObject(raw) ? raw : {};
+  return {paper: isColor(paper) ? paper.toLowerCase() : SCENE.paper, light: lights.includes(light) ? light : SCENE.light};
+}
+
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const byKind = (list, hair) => Object.fromEntries((list ?? []).map(i => [hair.find(h => h.id === i.id)?.kind ?? 'hair', i]));
 
@@ -117,11 +125,11 @@ const checkChoices = raw => Object.fromEntries(Object.entries(isObject(raw) ? ra
   .filter(([id, v]) => id.length <= TEXT && (v === 'off' || (Number.isInteger(v) && v >= 0 && v < 100))));
 
 /**
- * {text, seed, choices, spec} -> a code for links and for passing on by hand. Letters, digits and
- * hyphens only: other signs get lost where pages are shown inside other pages.
+ * {text, seed, choices, spec, scene} -> a code for links and for passing on by hand. Letters, digits and
+ * hyphens only: other signs get lost where pages are shown inside other pages. Older codes have no scene.
  */
-export async function packLink({text, seed, choices, spec}) {
-  const json = JSON.stringify([VERSION, text, seed, choices, spec], round);
+export async function packLink({text, seed, choices, spec, scene}) {
+  const json = JSON.stringify([VERSION, text, seed, choices, spec, ...(scene ? [scene] : [])], round);
   const bytes = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-0').replaceAll('/', '-1').replace(/=+$/, '');
 }
@@ -129,12 +137,20 @@ export async function packLink({text, seed, choices, spec}) {
 export async function unpackLink(packed) {
   if (packed.length > PACKED) throw new Error('Link too long');
   const bytes = Uint8Array.from(atob(packed.replaceAll('-0', '+').replaceAll('-1', '/')), c => c.charCodeAt(0));
-  const [version, text, seed, choices, spec] = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))));
+  const [version, text, seed, choices, spec, scene] = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))));
   if (version !== VERSION) throw new Error('Link from another version');
-  return {text: typeof text === 'string' ? text.slice(0, TEXT) : '', seed: seed >>> 0, choices: checkChoices(choices), spec};
+  return {text: typeof text === 'string' ? text.slice(0, TEXT) : '', seed: seed >>> 0, choices: checkChoices(choices), spec, ...(scene && {scene})};
 }
 
-/** The packed part of a code or of a whole link, as somebody pasted it, or null when there is none. */
+/**
+ * The packed part of a code or of a whole link, as somebody pasted it, or null when there is none.
+ * Chats and mails add a full stop or a bracket. The very first links began with `p=` and wrote - and _ for + and /.
+ */
 export function findCode(text) {
-  return text.replace(/\s+/g, '').match(/(?:^|#)p-([A-Za-z0-9-]{40,})$/)?.[1] ?? null;
+  const [, sign, packed] = text.replace(/\s+/g, '').match(/(?:^|#)p([-=])([\w-]{40,})[^\w-]*$/) ?? [];
+  if (sign === '=') return packed.replaceAll('-', '-0').replaceAll('_', '-1');
+  return packed && !packed.includes('_') ? packed : null;
 }
+
+/** Whether an address was meant to lead to somebody, even if half of it got lost on the way. */
+export const asksForSomebody = hash => /^#p[-=]/.test(hash);

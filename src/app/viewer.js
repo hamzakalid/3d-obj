@@ -1,7 +1,7 @@
 // Keeps the 3D person on screen in step with the character spec.
-import * as THREE from 'three/webgpu';
 import {Human} from '../engine/human.js';
 import {Stage} from '../engine/stage.js';
+import {subjectOf} from '../engine/subject.js';
 import {still} from './dom.js';
 
 const HOLD = 1; // seconds to stay on the last frame of a clip that does not loop
@@ -13,21 +13,18 @@ export class Viewer extends EventTarget {
     this.canvas = canvas;
     this.playing = !still.matches;
     this.human = new Human(library);
+    this.followers = new Set();
+  }
+
+  /** Calls back after every drawn frame, until the function this returns is called. */
+  each(follow) {
+    this.followers.add(follow);
+    return () => this.followers.delete(follow);
   }
 
   async init(options) {
     this.stage = await new Stage(this.canvas, {...options, transparent: true}).init();
     this.stage.scene.add(this.human.group);
-    const eye = new THREE.Vector3(), other = new THREE.Vector3();
-    this.stage.subject = {
-      ...this.stage.subject, height: 1.75, crown: () => this.human.crown(),
-      eyes: () => {
-        const {byName} = this.human.rig;
-        byName.get('left_eye').getWorldPosition(eye);
-        byName.get('right_eye').getWorldPosition(other);
-        return eye.lerp(other, .5);
-      }
-    };
     return this;
   }
 
@@ -69,10 +66,6 @@ export class Viewer extends EventTarget {
     if (look !== this.shown) {
       if (!await human.build(spec, {quick})) return;
       this.shown = human.rough ? null : look;
-      const {vertices: V} = human;
-      let top = 0;
-      for (let i = 1; i < V.length; i += 3) if (V[i] > top) top = V[i];
-      stage.subject.height = top;
       stage.stirred = true;
       this.measured = null;
     }
@@ -91,7 +84,7 @@ export class Viewer extends EventTarget {
     const clip = this.human.player.current?.clip;
     if (this.measured === (clip ?? 'still')) return;
     this.measured = clip ?? 'still';
-    this.stage.subject.points = this.human.reach(clip);
+    this.stage.subject = subjectOf(this.human, clip);
     this.stage.refit(still.matches || !this.running ? 0 : .5);
   }
 
@@ -105,6 +98,32 @@ export class Viewer extends EventTarget {
       this.human.update(0);
       this.stage.stirred = true;
     }
+    this.tell('play');
+  }
+
+  look(view) { this.stage.frame(view, {seconds: still.matches ? 0 : .7}); this.tell('look', view); }
+
+  /** The movement on the stage: {clip, time} with time in seconds from its beginning, or null. */
+  get moment() {
+    const now = this.human.player?.current;
+    if (!now) return null;
+    const {duration, meta} = now.clip;
+    return {clip: now.clip, time: meta.loop ? now.time % duration : Math.min(now.time, duration)};
+  }
+
+  /** Goes to a point of the movement, in seconds. */
+  seek(time) {
+    const {player} = this.human;
+    if (!player?.current) return;
+    player.tracks = [player.current];
+    Object.assign(player.current, {time, weight: 1});
+    this.human.update(0);
+    this.stage.stirred = true;
+  }
+
+  get speed() { return this.human.player?.speed ?? 1; }
+  set speed(times) {
+    if (this.human.player) this.human.player.speed = times;
     this.tell('play');
   }
 
@@ -129,6 +148,7 @@ export class Viewer extends EventTarget {
     }
     this.stage.update(dt);
     this.stage.draw(this.playing, this.work ? 0 : dt);
+    for (const follow of this.followers) follow(dt);
   }
 
   tell(type, detail) { this.dispatchEvent(new CustomEvent(type, {detail})); }

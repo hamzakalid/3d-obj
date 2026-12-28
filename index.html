@@ -6,13 +6,11 @@
 <title>Anybody: a few words, one person</title>
 <meta name="claude:search" content="Anybody turns a few plain words, in English or Arabic, into a realistic, dressed and moving 3D person. Type looks, age, build, clothes, mood or a movement, such as “tall old man, white beard, angry”, or tap an example. Then change the body, face, skin, hair, clothes and movement with sliders and pictures, turn the person around, and save a picture or a 3D file (GLB) for Blender, Unity or Unreal Engine.">
 <meta name="description" content="Type a few words and get a dressed, moving 3D person you can edit and save as a picture or a GLB file.">
-<meta name="theme-color" content="#d2dcda">
-<link rel="preload" href="./data/body.pak" as="fetch" crossorigin>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%238a1c4a'/%3E%3Ccircle cx='16' cy='8.5' r='3.6' fill='%23fff'/%3E%3Cpath d='M9 27v-9.5c0-2.5 1.6-4 4-4h6c2.4 0 4 1.5 4 4V27h-3.4v-8h-1.2v8h-4.8v-8h-1.2v8z' fill='%23fff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#d9e2e4">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c4261a'/%3E%3Ccircle cx='16' cy='8.5' r='3.6' fill='%23fff'/%3E%3Cpath d='M9 27v-9.5c0-2.5 1.6-4 4-4h6c2.4 0 4 1.5 4 4V27h-3.4v-8h-1.2v8h-4.8v-8h-1.2v8z' fill='%23fff'/%3E%3C/svg%3E">
 </head>
 <body>
-<a class="skip" href="#description">Skip to the description</a>
-<div class="backdrop"><canvas id="person" tabindex="0" role="application" aria-roledescription="3D view" aria-label="3D person"></canvas></div>
+<main class="stage" inert><canvas id="person" tabindex="0" role="application" aria-roledescription="3D view" aria-label="3D person"></canvas></main>
 <noscript><p class="blocked">This page draws in 3D and needs JavaScript. Turn it on for this site and reload.</p></noscript>
 <script type="module" src="./src/app/main.js"></script>
 </body>

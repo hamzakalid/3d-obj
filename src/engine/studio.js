@@ -2,26 +2,24 @@
 // soft dark patch where feet touch the floor.
 import * as THREE from 'three/webgpu';
 import {float, positionWorld, texture, uniform, uv, vec2, vec4} from 'three/tsl';
+import {SETUPS} from './lights.js';
 
-/** A dark room with softboxes, rendered once into an environment map. */
-export function studioEnvironment(renderer) {
+/**
+ * A dark room with softboxes, rendered into an environment map. around: see lights.js.
+ * `target`: the render target of an earlier map, which then shows the new room.
+ */
+export function studioEnvironment(renderer, around = SETUPS.soft.around, target = null) {
   const room = new THREE.Scene();
-  const box = (color, power, w, h, position, look = [0, 1.2, 0]) => {
+  room.background = new THREE.Color(around.color).multiplyScalar(around.dim);
+  for (const {color, power, w, h, place, look = [0, 1.2, 0]} of around.boxes) {
     const material = new THREE.MeshBasicMaterial({color: new THREE.Color(color).multiplyScalar(power), side: THREE.DoubleSide});
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
-    panel.position.set(...position);
+    panel.position.set(...place);
     panel.lookAt(...look);
     room.add(panel);
-  };
-  room.background = new THREE.Color('#8b9092').multiplyScalar(.34);
-  box('#fff6ec', 9, 2.4, 3.2, [3.2, 3.0, 4.2]); // key softbox, front left of the person
-  box('#eaf1ff', 1.7, 3.0, 4.0, [-5.0, 1.8, 2.6]); // wide fill
-  box('#ffffff', 5, .7, 4.2, [-4.2, 2.2, -3.6]); // strip behind, for a clean edge
-  box('#ffffff', 5, .7, 4.2, [4.4, 2.2, -3.4]);
-  box('#ffffff', 2.4, 5, 5, [0, 6.5, 0], [0, 0, .01]); // overhead
-  box('#f3ece4', .5, 12, 12, [0, -1.4, 0], [0, 5, .01]); // light coming back off the floor
+  }
   const generator = new THREE.PMREMGenerator(renderer);
-  const target = generator.fromScene(room, .035, .1, 40, {position: new THREE.Vector3(0, 1.2, 0)});
+  target = generator.fromScene(room, .035, .1, 40, {position: new THREE.Vector3(0, 1.2, 0), renderTarget: target});
   room.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
   generator.dispose();
   return target.texture;

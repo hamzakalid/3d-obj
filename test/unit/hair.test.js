@@ -82,6 +82,18 @@ test('long hair falls and lies still again after shaking', () => {
   assert.ok(apart(s.x, before) < .01, `still moves ${apart(s.x, before)} m in half a second`);
 });
 
+test('long hair of somebody who lies on the floor lies still', () => {
+  const s = hair({radius: .022}, 7), head = matrix({roll: 1.6, at: [0, .2, 0]}), body = matrix({roll: 1.6, at: [.35, .2, 0]});
+  for (let i = 0; i <= 60; i++) s.update(i ? 1 / 60 : 0, head, [head, body]);
+  let most = 0;
+  for (let i = 0; i < 240; i++) {
+    const before = s.x.slice();
+    s.update(1 / 60, head, [head, body]);
+    most = Math.max(most, apart(s.x, before) * 60);
+  }
+  assert.ok(most < .02, `still moves at ${most} m/s`);
+});
+
 test('stays out of the body', () => {
   const s = hair();
   for (let i = 0; i < 240; i++) {

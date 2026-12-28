@@ -26,6 +26,7 @@ const listed = (words, most = 8) => {
 function remarks(text, asides, {strange, fixes, names}, dressed) {
   const notes = [], say = (level, line) => notes.push({level, text: line});
   if (text.length > LONGEST) say('warn', `Only the first ${LONGEST} characters were read.`);
+  if (text.trim() && !/[\p{L}\p{N}]/u.test(text)) say('warn', 'There are no words in this, so it could be anybody.');
   const read = [...new Map(fixes)].filter(([from, to]) => from.toLowerCase() !== to);
   if (read.length) say('info', `Read ${read.slice(0, 6).map(([from, to]) => `“${from}” as “${to}”`).join(', ')}.`);
   if (strange.length) say('warn', `Not understood: ${listed(strange)}.`);

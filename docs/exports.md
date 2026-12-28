@@ -56,6 +56,9 @@ of it they were three to six times as long.
 - In the **Unity** and **VRM** files, sleeves and trousers twist a little less finely than in the app: a Humanoid has no bones
   for that. This is where the 41 mm come from, inside the wide sleeve of an abaya. No skin came through in the poses that
   differ most.
+- **Skirts, dresses and robes** bring bones of their own, called `Skirt…`, when the file has a movement or the pose of the moment.
+  They play what the app shows, but do not react to other movements. A file in the rest pose has none: there the cloth follows the
+  legs, as skirts usually do.
 - **Long hair** follows with at most four bones per point. Single tips are up to 18 mm off when it swings fast, 45 mm in the
   long curls of the tallest person.
 - **Blender** leaves out the movement of things held in the hand when it opens the file made for *Unity*. Use the file for

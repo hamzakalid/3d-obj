@@ -1,4 +1,7 @@
 // The current character with undo and redo.
+//
+// state: {text, seed, choices, chips, notes} from the words, `spec` (docs/DATA.md), `scene`: {paper, light} it is shown in,
+// and `six`: [{seed, spec}], the people on the contact sheet (spec: only once somebody changed it).
 export class Store extends EventTarget {
   past = [];
   future = [];
@@ -18,11 +21,13 @@ export class Store extends EventTarget {
     this.tell(live);
   }
 
-  /** Changes the spec by hand: `change` gets a copy to alter. */
+  /** Changes the person by hand: `change` gets a copy of the spec to alter, or is a patch for the state: {scene: {light: 'sunset'}}. */
   edit(change, options) {
-    const spec = structuredClone(this.state.spec);
-    change(spec);
-    this.set({...this.state, spec}, options);
+    if (typeof change === 'function') {
+      const spec = structuredClone(this.state.spec);
+      change(spec);
+      this.set({...this.state, spec}, options);
+    } else this.set({...this.state, ...change, ...(change.scene && {scene: {...this.state.scene, ...change.scene}})}, options);
   }
 
   commit() {

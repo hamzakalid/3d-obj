@@ -1,0 +1,52 @@
+// Turns words, links and codes into people that the catalogues can dress.
+import {STRAND_STYLES} from '../engine/strand-styles.js';
+import {understand} from '../parse/index.js';
+import {checkScene, checkSpec, unpackLink} from './character.js';
+import {dressed, fits} from './wardrobe.js';
+
+export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+
+/** Six people for the same words: this one, and five more that always come out the same for it. */
+export function sixFrom(seed) {
+  const six = [{seed}];
+  for (let s = seed; six.length < 6; six.push({seed: s})) {
+    s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x297a2d39 >>> 0;
+    s = (s ^ s >>> 12) >>> 1;
+  }
+  return six;
+}
+
+/** Some movements were recorded with a woman and with a man, under one name. Of each name the one on the stage, or else the one that fits. */
+export function movesFor(anim, {gender, animation}) {
+  const best = new Map(), rank = i => i.id === animation ? 2 : fits(i, gender) ? 1 : 0;
+  for (const i of anim) if (!best.has(i.name) || rank(i) > rank(best.get(i.name))) best.set(i.name, i);
+  return anim.filter(i => best.get(i.name) === i);
+}
+
+export class PersonReader {
+  /** expressions: the names there are; known once the body model is there. */
+  constructor(catalogues, lights) {
+    Object.assign(this, {catalogues, lights, expressions: []});
+  }
+
+  check(raw) {
+    const {wear} = this.catalogues, spec = checkSpec(raw, {...this.catalogues, expressions: this.expressions, strandStyles: STRAND_STYLES});
+    spec.wear = dressed(spec.wear, wear, spec.gender);
+    return spec;
+  }
+
+  /** {spec, chips, notes} for these words. */
+  read(text, seed, choices) {
+    const result = understand(text, this.catalogues, {seed, choices});
+    return {...result, spec: this.check(result.spec)};
+  }
+
+  /** The state for somebody new. */
+  fresh(text, seed, scene) { return {text, seed, choices: {}, ...this.read(text, seed, {}), scene: checkScene(scene, this.lights), six: sixFrom(seed)}; }
+
+  /** The state from the packed part of a link or a code. */
+  async unpack(packed) {
+    const {text, seed, choices, spec, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices);
+    return {text, seed, choices, chips, notes, spec: this.check(spec), scene: checkScene(scene, this.lights), six: sixFrom(seed)};
+  }
+}

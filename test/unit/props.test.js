@@ -81,6 +81,36 @@ for (const [name, controls] of Object.entries(builds)) test(`things fit somebody
   }
 });
 
+for (const [name, controls] of Object.entries(builds)) test(`hands do what they should on somebody ${name}`, () => {
+  const human = person(controls), {contact} = human.player, spot = new Vector3(), times = [.05, .2, .35, .5, .65, .8, .95];
+  const along = (object, joint) => object.worldToLocal(spot.copy(human.at(joint)));
+  for (const [id, type, sides] of [['hammer', 'hammer', ['right']], ['great-sword', 'greatsword', ['left', 'right']], ['staff', 'staff', ['left', 'right']], ['dig', 'shovel', ['left', 'right']]]) for (const share of times) {
+    const {object} = human.pose(id, share)[type];
+    for (const side of sides) for (const finger of ['index', 'middle', 'ring']) for (const joint of [2, 3]) {
+      const {x, z} = along(object, `${side}_hand_${finger}_${joint}`), off = Math.hypot(x, z);
+      assert.ok(off > .014 && off < .05, `${id} at ${share}: ${side} ${finger} ${joint} is ${off.toFixed(3)} from the middle of the handle`);
+    }
+  }
+  for (const [id, type] of [['dig', 'shovel'], ['mine', 'pickaxe'], ['golf', 'club'], ['staff', 'staff']]) for (const share of times) {
+    const {object} = human.pose(id, share)[type];
+    object.traverse(({geometry, matrixWorld}) => {
+      const at = geometry?.attributes.position;
+      for (let i = 0; i < (at?.count ?? 0); i += 7) if (Math.abs(spot.fromBufferAttribute(at, i).applyMatrix4(matrixWorld).x - human.at('spine_1').x) < .1) assert.ok(contact.depth(spot, 0) < .03, `${id} at ${share}: the ${type} is in the belly`);
+    });
+  }
+  for (const id of ['work-table-female', 'work-table-male', 'sit-table-female']) for (const share of times) {
+    const {table} = human.pose(id, share), top = table.object.children.reduce((y, {geometry}) => { geometry.computeBoundingBox(); return Math.max(y, geometry.boundingBox.max.y); }, 0) + table.object.position.y;
+    for (const side of ['left', 'right']) for (const finger of ['thumb', 'index', 'middle', 'pinky']) {
+      const {y, z} = human.at(`${side}_hand_${finger}_4`);
+      assert.ok(z < table.object.position.z || y > top, `${id} at ${share}: ${side} ${finger} is ${(top - y).toFixed(3)} below the top`);
+    }
+  }
+  for (const [id, type] of [['eat', 'apple'], ['sing', 'microphone']]) {
+    const {object} = human.pose(id, .5)[type];
+    assert.ok(object.getWorldPosition(spot).distanceTo(human.at('head')) < .24, `${id}: ${type} at the mouth, ${spot.distanceTo(human.at('head')).toFixed(2)}`);
+  }
+});
+
 test('things go when nobody needs them, or when told to', () => {
   const human = person({}), shown = () => human.group.getObjectByName('chair');
   human.pose('sit-female', 0);

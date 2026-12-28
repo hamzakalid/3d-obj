@@ -1,6 +1,6 @@
 // Uses the app in a real browser the way a person would, and checks what comes out.
-//   node test/e2e/app.mjs [--out folder] [--url http://...] [--webgpu] [--dark] [--only words,words]
-// --out keeps pictures and saved files; --url tests an app that is already being served;
+//   node test/e2e/app.mjs [--out folder] [--url http://...] [--webgpu] [--dark] [--only words,phone]
+// --out keeps pictures of every screen and the saved files; --url tests an app that is already being served;
 // --only runs the steps whose names contain one of the words.
 import assert from 'node:assert/strict';
 import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
@@ -17,7 +17,7 @@ const args = process.argv.slice(2), flag = name => { const i = args.indexOf(`--$
 const out = flag('out') ?? mkdtempSync(join(tmpdir(), 'app-')), webgpu = args.includes('--webgpu');
 mkdirSync(out, {recursive: true});
 
-const server = await createServer({root: fileURLToPath(new URL('../..', import.meta.url)), logLevel: 'silent', server: {port: 0}});
+const server = await createServer({root: fileURLToPath(new URL('../..', import.meta.url)), logLevel: 'silent', server: {port: 0, hmr: false}});
 await server.listen();
 const local = `http://localhost:${server.httpServer.address().port}/`, base = (flag('url') ?? local) + (webgpu ? '' : '?gl=webgl');
 const browser = await chromium.launch({args: webgpu
@@ -46,16 +46,17 @@ function watch(page) {
   page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
   return page;
 }
-async function open(width, height, hash = '') {
+/** A page of its own. moving: with animation; without, the page only draws when something changes, which leaves time for the rest. */
+async function open(width, height, {hash = '', app = 'studio', moving = false} = {}) {
   const context = await browser.newContext({
-    viewport: {width, height}, hasTouch: width < 800, colorScheme: args.includes('--dark') ? 'dark' : 'light', acceptDownloads: true
+    viewport: {width, height}, hasTouch: width < 800, colorScheme: args.includes('--dark') ? 'dark' : 'light', acceptDownloads: true, reducedMotion: moving ? 'no-preference' : 'reduce'
   });
   const page = watch(await context.newPage());
   await page.goto(base + hash);
-  await page.waitForSelector('html[data-app=open]', {state: 'attached', timeout: PATIENCE});
+  await page.waitForSelector(`html[data-app=${app}]`, {state: 'attached', timeout: PATIENCE});
   return page;
 }
-const ready = page => page.waitForSelector('html[data-state=ready]', {state: 'attached', timeout: PATIENCE});
+const ready = page => page.waitForSelector('html[data-app=studio][data-state=ready]', {state: 'attached', timeout: PATIENCE});
 /** The character on screen, read from the address bar, which is what a copied link holds. */
 async function current(page) {
   await ready(page);
@@ -64,130 +65,343 @@ async function current(page) {
   assert.match(hash, /^#[A-Za-z0-9-]+$/); // all that gets through to a page inside another one
   return unpackLink(findCode(hash));
 }
-const picture = (page, name) => page.screenshot({path: join(out, `${name}.png`)});
+const picture = (page, name) => page.screenshot({path: join(out, `${name}.png`), timeout: PATIENCE});
 const saved = async (page, button, name) => {
   const [download] = await Promise.all([page.waitForEvent('download', {timeout: PATIENCE}), page.getByRole('button', {name: button}).click()]);
   await download.saveAs(join(out, name));
   return readFileSync(join(out, name));
 };
+/** Opens a panel from the rail. */
+async function panel(page, name) {
+  const tab = page.locator('.rail').getByRole('button', {name, exact: true});
+  if (await tab.getAttribute('aria-expanded') !== 'true') await tab.click();
+}
+const describe = async (page, text) => {
+  await panel(page, 'Words');
+  await page.locator('#description').fill(text);
+  await page.locator('#description').press('Enter');
+};
+/** The contact sheet, once so many pictures are on it. */
+const sheet = (page, many) => page.waitForFunction(n => document.querySelectorAll('.six canvas').length >= n, many, {timeout: PATIENCE});
+/** What sticks out of the page sideways, except for rows that scroll on their own. */
+const tooWide = page => page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => {
+  const {width, right, left} = e.getBoundingClientRect();
+  if (!width || (right <= innerWidth + 1 && left >= -1)) return false;
+  for (let p = e; p !== document.body; p = p.parentElement) if (p.matches('.set, .stage, .wires, .sr') || /auto|scroll|hidden/.test(getComputedStyle(p).overflowX)) return false;
+  return true;
+}).map(e => e.outerHTML.slice(0, 120)));
 
 try {
   let page, state;
   /** The page and the person of the steps before, or new ones where those were left out. */
-  const start = async () => { page ??= await open(1280, 800); state ??= await current(page); };
-  await step('opens with an example on the stage and ideas beside it', async () => {
-    page = await open(1280, 800);
+  const start = async () => {
+    if (!page) {
+      page = await open(1280, 800, {app: 'first'});
+      await page.locator('#first-words').fill('Asia, black, ugly');
+      await page.keyboard.press('Enter');
+    }
+    state ??= await current(page);
+    await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach(d => d.close())); // what a failed step left open
+  };
+
+  await step('first visit: shows a line-up of people before there is any 3D', async () => {
+    page = await open(1280, 800, {app: 'first'});
     if (webgpu) assert.ok(await page.evaluate(async () => Boolean(await navigator.gpu?.requestAdapter())), 'this browser has no WebGPU');
+    const people = page.locator('.line button:visible');
+    assert.ok(await people.count() >= 5);
+    assert.ok(await page.locator('.line img').evaluateAll(async all => (await Promise.all(all.map(i => i.decode().then(() => i.naturalWidth > 100, () => false)))).every(Boolean)), 'pictures are missing');
+    assert.deepEqual(await tooWide(page), []);
+    await picture(page, '01-first-visit');
+  });
+
+  await step('first visit: brings somebody from the line-up onto the stage', async () => {
+    page ??= await open(1280, 800, {app: 'first'});
+    const who = page.locator('.line button').first(), words = await who.innerText();
+    await who.click();
+    await page.waitForTimeout(400);
+    await picture(page, '02-loading');
     state = await current(page);
-    assert.ok(state.spec.wear.length > 0);
-    assert.equal(await page.getByLabel('Describe a person').inputValue(), state.text);
-    assert.ok(state.text && await page.getByRole('button', {name: 'woman in a hijab, waving'}).isVisible());
-    await picture(page, '0-first');
+    assert.equal(state.text, words);
+    assert.ok(state.spec.wear.length > 0 && state.scene.paper);
+    assert.equal(await page.locator('#description').inputValue(), words);
     assert.match(await page.locator('#person').getAttribute('aria-label'), /3D person.*wearing/);
   });
 
-  await step('understands “Asia, black, ugly”', async () => {
-    await start();
-    await page.getByLabel('Describe a person').click();
-    await page.keyboard.type('Asia, black, ugly');
-    await page.keyboard.press('Enter');
-    state = await current(page);
-    assert.equal(state.text, 'Asia, black, ugly');
-    assert.deepEqual(await page.locator('.gloss .word').allTextContents(), ['Asia', 'black', 'ugly']);
-    assert.ok(state.spec.ancestry.asian > .5);
-    await picture(page, '1-words');
+  await step('first visit: letters twice as large cover nobody', async () => {
+    for (const [width, height] of [[1280, 800], [1024, 768], [390, 844]]) {
+      const other = await open(width, height, {app: 'first'});
+      await other.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await other.waitForTimeout(300);
+      const [words, heads] = await other.evaluate(() => [document.querySelector('.help').getBoundingClientRect().bottom, Math.min(...[...document.querySelectorAll('.line img')].filter(i => i.checkVisibility()).map(i => i.getBoundingClientRect().top))]);
+      assert.ok(words <= heads + 4, `${width} × ${height}: the words end at ${words}, the heads begin at ${heads}`);
+      assert.deepEqual(await tooWide(other), []);
+      await other.context().close();
+    }
   });
 
-  await step('switches what “black” means', async () => {
+  await step('first visit: Enter pressed again and again still makes one person', async () => {
+    const other = await open(1280, 800, {app: 'first'}), box = other.locator('#first-words');
+    await box.focus();
+    await other.keyboard.insertText('old man, '.repeat(60));
+    await other.getByText('Only 400 characters fit in here').waitFor();
+    await box.fill('old man');
+    for (let i = 0; i < 4; i++) await other.keyboard.press('Enter');
+    assert.equal(await other.locator('.loading').count(), 1);
+    await ready(other);
+    assert.equal(await other.locator('.loading').count(), 0);
+    assert.ok(await other.getByRole('button', {name: 'Undo'}).isDisabled(), 'there is something to undo already');
+    assert.equal(await other.evaluate(() => document.activeElement.id), 'description');
+    await other.context().close();
+  });
+
+  await step('words: understands “Asia, black, ugly”', async () => {
+    await start();
+    await describe(page, 'Asia, black, ugly');
+    state = await current(page);
+    assert.equal(state.text, 'Asia, black, ugly');
+    assert.deepEqual(await page.locator('.gloss li .big').allTextContents(), ['Asia', 'black', 'ugly']);
+    assert.ok(state.spec.ancestry.asian > .5);
+  });
+
+  await step('words: develops six people for them, and brings another one onto the stage', async () => {
+    await start();
+    await sheet(page, 6);
+    await picture(page, '03-words');
+    const before = state, third = page.locator('.six button').nth(2);
+    await third.click();
+    state = await current(page);
+    assert.notEqual(state.seed, before.seed);
+    assert.equal(state.text, before.text);
+    assert.equal(await third.getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', {name: 'Undo'}).click();
+    state = await current(page);
+    assert.deepEqual(state, before);
+    await page.getByRole('button', {name: 'Six more'}).click();
+    state = await current(page);
+    assert.notEqual(state.seed, before.seed);
+  });
+
+  await step('words: switches what “black” means', async () => {
+    await start();
     const chip = page.locator('.gloss li', {hasText: 'black'}).first(), before = state.spec;
     assert.ok(await chip.getByRole('radio').count() > 2);
-    await chip.getByRole('radio', {name: /skin/i}).check();
+    await chip.getByRole('radio', {name: 'Skin'}).check({force: true});
     state = await current(page);
     assert.notEqual(state.spec.skin.color, before.skin.color);
     assert.deepEqual(state.spec.ancestry, before.ancestry);
-    await chip.getByRole('radio', {name: /clothes/i}).check();
+    await chip.getByRole('radio', {name: 'Clothes'}).check({force: true});
     state = await current(page);
     assert.equal(state.spec.skin.color, before.skin.color);
-    await picture(page, '2-clothes-black');
   });
 
-  await step('ignores a word and takes it back', async () => {
+  await step('words: leaves a word out and takes it back', async () => {
+    await start();
     const before = state.spec;
-    await page.getByRole('button', {name: 'Ignore “Asia”'}).click();
+    await page.getByRole('button', {name: 'Leave out “Asia”'}).click();
     await page.getByRole('button', {name: 'Use “Asia” again'}).click();
     assert.deepEqual((await current(page)).spec, before);
   });
 
-  await step('changes the height with the keyboard, then undoes it', async () => {
+  await step('clothes: gives a garment another colour', async () => {
+    await start();
+    await panel(page, 'Clothes');
+    await page.locator('.worn .dot').first().click();
+    await page.locator('.clothes input[type=color]').first().fill('#2244cc');
+    state = await current(page);
+    assert.ok(JSON.stringify(state.spec.wear).includes('#2244cc'));
+    await picture(page, '04-clothes');
+  });
+
+  await step('hair and face: every panel opens with this person in it', async () => {
+    await start();
+    for (const [i, name] of ['Hair', 'Face'].entries()) {
+      await panel(page, name);
+      await page.waitForTimeout(1500);
+      await picture(page, `0${5 + i}-${name.toLowerCase()}`);
+      assert.deepEqual(await tooWide(page), []);
+    }
+    await page.getByRole('radio', {name: 'Happy'}).check({force: true});
+    state = await current(page);
+    assert.ok(state.spec.expression.happy > .3);
+  });
+
+  await step('body: changes the height with the keyboard, then undoes it', async () => {
     await start();
     const before = (await current(page)).spec.heightCm;
-    await page.getByRole('tab', {name: 'Body'}).click();
-    await page.getByRole('slider', {name: 'Height'}).focus();
+    await panel(page, 'Body');
+    await page.locator('.panel.body input[type=range]').first().focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     assert.equal((await current(page)).spec.heightCm, before + 4);
-    for (let i = 0; i < 4; i++) await page.getByRole('button', {name: 'Undo'}).click();
+    await picture(page, '07-body');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
     assert.equal((await current(page)).spec.heightCm, before);
   });
 
-  await step('changes the colour of a garment', async () => {
+  await step('moves: finds one, plays it and goes through it on the film', async () => {
     await start();
-    await page.getByRole('tab', {name: 'Clothes'}).click();
-    await page.locator('.wearing input[type=color]').first().fill('#2244cc');
-    state = await current(page);
-    assert.ok(JSON.stringify(state.spec.wear).includes('#2244cc'));
-    await picture(page, '3-colour');
-  });
-
-  await step('finds a movement and plays it', async () => {
-    await start();
-    await page.getByRole('tab', {name: 'Motion'}).click();
-    const sheets = await page.locator('#panel-motion .picture').evaluateAll(all => [...new Set(all.map(p => p.style.backgroundImage.slice(5, -2)))]);
+    await panel(page, 'Moves');
+    const sheets = await page.locator('.panel.moves .thing').evaluateAll(all => [...new Set(all.map(p => p.style.backgroundImage.slice(5, -2)).filter(Boolean))]);
     assert.ok(sheets.length > 0 && await page.evaluate(async all => (await Promise.all(all.map(url => fetch(url)))).every(r => r.ok), sheets), 'pictures are missing');
-    await page.getByLabel('Find a movement').fill('wave');
-    await page.locator('#panel-motion .gallery').getByRole('radio').first().check({force: true});
+    await page.getByLabel('Find a move').fill('wave');
+    await page.locator('.panel.moves .items').getByRole('radio').first().check({force: true});
     const old = state.spec.animation;
     state = await current(page);
     assert.notEqual(state.spec.animation, old);
-    const frames = [];
-    for (let i = 0; i < 3; i++) { frames.push((await page.locator('#person').screenshot()).toString('base64')); await page.waitForTimeout(500); }
-    assert.equal(new Set(frames).size, 3, 'the person does not move');
-    await picture(page, '4-wave');
+    await page.waitForFunction(() => document.querySelectorAll('.strip canvas').length === 6);
+    const gate = page.getByRole('slider', {name: 'Moment in the movement'}), look = async () => (await page.locator('#person').screenshot()).toString('base64');
+    await gate.focus();
+    const poses = [await look()];
+    for (let i = 0; i < 2; i++) { await page.keyboard.press('PageUp'); await page.waitForTimeout(400); poses.push(await look()); }
+    assert.equal(new Set(poses).size, 3, 'the person does not move');
+    assert.ok(Number(await gate.getAttribute('aria-valuenow')) > 1);
+    await picture(page, '08-moves');
   });
 
-  if (webgpu) await step('grows hair strand by strand, and cuts it off again', async () => {
+  await step('backdrop: hangs another paper and changes the light', async () => {
     await start();
-    await page.getByRole('tab', {name: 'Hair'}).click();
-    const strands = page.getByRole('group', {name: 'Strand by strand'});
-    await strands.getByRole('radio').nth(1).check({force: true});
+    await panel(page, 'Backdrop');
+    await page.getByRole('radio', {name: 'Marigold'}).check({force: true});
+    await page.getByRole('radio', {name: 'Sunset'}).check({force: true});
+    state = await current(page);
+    assert.deepEqual(state.scene, {paper: '#e8a93a', light: 'sunset'});
+    await page.waitForTimeout(1500);
+    await picture(page, '09-backdrop');
+  });
+
+  if (webgpu) await step('hair: grows it strand by strand, and cuts it off again', async () => {
+    await start();
+    await panel(page, 'Hair');
+    const strands = page.getByRole('switch', {name: /Every strand/});
+    await strands.check({force: true});
     assert.ok((await current(page)).spec.strands);
-    await picture(page, '4-strands');
-    await strands.getByRole('radio', {name: 'Off'}).check({force: true});
+    await picture(page, '05-strands');
+    await strands.uncheck({force: true});
     state = await current(page);
     assert.equal(state.spec.strands, null);
   });
 
-  await step('is drawn with every pixel once it stands still', async () => {
+  await step('stage: a click on the clothes opens them, keys turn and zoom, Escape closes', async () => {
     await start();
-    const bench = page.getByRole('group', {name: 'View'});
-    await bench.getByRole('button', {name: 'Pause'}).click();
-    await page.waitForFunction(() => { const c = document.querySelector('#person'); return Math.abs(c.width - c.clientWidth * Math.min(2, devicePixelRatio)) < 2; });
-    await bench.getByRole('button', {name: 'Play'}).click();
+    await page.keyboard.press('Escape');
+    if (await page.locator('.panel:visible').count()) await page.locator('.panel:visible').getByRole('button', {name: 'Close', exact: true}).click();
+    const {x, y, width, height} = await page.locator('#person').boundingBox(), chest = [x + width / 2, y + height * .4];
+    await page.mouse.move(...chest);
+    await page.locator('.pointed').waitFor();
+    await picture(page, '10-touch');
+    await page.mouse.click(...chest);
+    await page.locator('.panel.clothes').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.panel.clothes').waitFor({state: 'hidden'});
+    await page.locator('#person').focus();
+    const look = async () => (await page.locator('#person').screenshot()).toString('base64'), before = await look();
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('+');
+    await page.waitForTimeout(700);
+    assert.notEqual(await look(), before);
+    await page.getByRole('button', {name: 'Show the face'}).click();
+    await page.waitForTimeout(1200);
+    await picture(page, '11-face');
+    await page.getByRole('button', {name: 'Show the whole person'}).click();
   });
 
-  await step('saves a picture', async () => {
+  await step('stage: a phone laid on its side shows the person beside the panel, and nothing is lost by it', async () => {
     await start();
-    await page.getByRole('button', {name: 'Save', exact: true}).click();
-    await page.getByRole('switch', {name: 'Transparent background'}).check();
+    await panel(page, 'Backdrop');
+    /** The mean colour of the paper beside the head, as [red, green, blue]. */
+    const paper = async () => {
+      await page.waitForTimeout(900);
+      const {x, y, width} = await page.locator('#person').boundingBox();
+      const shot = await page.screenshot({clip: {x: x + width / 2 - 190, y: y + 120, width: 40, height: 8}});
+      return page.evaluate(async url => {
+        const pixel = new OffscreenCanvas(1, 1).getContext('2d');
+        pixel.drawImage(await createImageBitmap(await (await fetch(url)).blob()), 0, 0, 1, 1);
+        return [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      }, `data:image/png;base64,${shot.toString('base64')}`);
+    };
+    const before = await paper();
+    for (const [width, height] of [[667, 375], [568, 320]]) {
+      await page.setViewportSize({width, height});
+      await page.waitForTimeout(500);
+      const {width: w, height: h} = await page.locator('#person').boundingBox();
+      assert.ok(w > 150 && h > 200, `${w} × ${h} pixels are left for the person on ${width} × ${height}`);
+      assert.deepEqual(await tooWide(page), []);
+      await picture(page, `11-side-${width}`);
+    }
+    await page.setViewportSize({width: 1280, height: 60}); // hardly any window at all
+    await page.waitForTimeout(500);
+    await page.setViewportSize({width: 1280, height: 800});
+    const after = await paper();
+    assert.ok(before.every((c, i) => Math.abs(c - after[i]) < 12), `the paper was ${before} and is ${after}`);
+  });
+
+  await step('stage: is drawn with every pixel once it stands still', async () => {
+    await start();
+    const play = page.locator('.reel').getByRole('button', {name: /^(Play|Pause)$/});
+    if (await play.getAttribute('aria-label') === 'Pause') await play.click();
+    await page.waitForFunction(() => { const c = document.querySelector('#person'); return Math.abs(c.width - c.clientWidth * Math.min(2, devicePixelRatio)) < 2; });
+  });
+
+  await step('my people: keeps somebody, with a name, over a reload', async () => {
+    await start();
+    await page.getByRole('button', {name: 'Keep', exact: true}).click();
+    await page.getByText('They hang in My people').waitFor();
+    const people = page.locator('.studio .head').getByRole('button', {name: /My people/});
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('people'))[0].picture);
+    await people.click();
+    const name = page.getByRole('textbox', {name: 'Name'});
+    await name.fill('Amara, head chef');
+    await name.press('Enter');
+    await picture(page, '12-my-people');
+    await page.reload();
+    await ready(page);
+    assert.equal(await page.getByRole('button', {name: 'Kept'}).getAttribute('aria-pressed'), 'true');
+    await people.click();
+    assert.equal(await name.inputValue(), 'Amara, head chef');
+    assert.ok(await page.locator('.wires img').first().evaluate(async i => { await i.decode(); return i.naturalWidth > 100; }));
+    await page.getByRole('button', {name: 'More for Amara, head chef'}).click();
+    await page.getByRole('menuitem', {name: 'Remove'}).click();
+    await page.getByText('Nobody hangs here yet').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Find somebody', 'the keyboard is lost');
+    await picture(page, '13-nobody');
+    await page.locator('.toast').getByRole('button', {name: 'Undo'}).click();
+    await page.getByRole('button', {name: 'Open Amara, head chef'}).click();
+    await page.locator('dialog.people').waitFor({state: 'hidden'});
+    assert.deepEqual(await current(page), state);
+  });
+
+  await step('export: a picture without the background', async () => {
+    await start();
+    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /Picture/}).check({force: true});
+    await page.getByRole('switch', {name: /See-through/}).check({force: true});
     const png = await saved(page, 'Save picture', 'person.png');
     assert.equal(png.toString('latin1', 1, 4), 'PNG');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 1600]);
-    await picture(page, '5-save');
+    await picture(page, '14-export');
   });
 
-  await step('saves a 3D file that opens again', async () => {
+  await step('export: can be stopped, and then nothing is saved', async () => {
     await start();
-    if (!await page.locator('dialog.save').isVisible()) await page.getByRole('button', {name: 'Save', exact: true}).click();
-    const glb = await saved(page, 'Save 3D file', 'person.glb');
+    if (!await page.locator('dialog.export').isVisible()) await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /Unity/}).check({force: true});
+    let files = 0;
+    const count = () => files++;
+    page.on('download', count);
+    await page.getByRole('button', {name: 'Save for Unity'}).click();
+    await page.getByRole('button', {name: 'Cancel'}).click();
+    await page.getByText('Stopped. Nothing was saved.').waitFor();
+    await page.waitForTimeout(1500);
+    page.off('download', count);
+    assert.equal(files, 0);
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save for Unity');
+  });
+
+  await step('export: a 3D file for Blender that opens again', async () => {
+    await start();
+    if (!await page.locator('dialog.export').isVisible()) await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /Blender/}).check({force: true});
+    const glb = await saved(page, 'Save for Blender', 'person.glb');
+    await picture(page, '15-export-blender');
     assert.equal(glb.toString('latin1', 0, 4), 'glTF');
     assert.equal(glb.readUInt32LE(8), glb.length);
     const other = await (await browser.newContext()).newPage();
@@ -209,37 +423,44 @@ try {
   });
   await page?.keyboard.press('Escape');
 
-  await step('brings back exactly the same person from the link', async () => {
+  await step('link: brings back exactly the same person', async () => {
     await start();
-    const hash = new URL(page.url()).hash, again = await open(768, 1024, hash);
+    const again = await open(768, 1024, {hash: new URL(page.url()).hash});
     assert.deepEqual(await current(again), state);
-    assert.ok(await again.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await picture(again, '6-link-768');
+    assert.deepEqual(await tooWide(again), []);
+    await picture(again, '16-link-768');
     await again.context().close();
   });
 
-  await step('comes back with the last person after a reload without a link', async () => {
+  await step('link: the last person is back without one, and a broken one says so', async () => {
     await start();
-    await page.goto(new URL('about:blank').href);
+    await page.goto('about:blank');
     await page.goto(base);
-    await page.waitForSelector('html[data-app=open]', {state: 'attached', timeout: PATIENCE});
     assert.deepEqual(await current(page), state);
+    await page.evaluate(() => { location.hash = `p-${'a'.repeat(60)}`; });
+    await page.getByText('damaged or incomplete').waitFor();
+    const stranger = await open(1280, 800, {hash: '#p-abc', app: 'first'}); // most of it got lost
+    await stranger.getByText('damaged or incomplete').waitFor();
+    await stranger.context().close();
+    // The browser may report what the code did not unpack to; the page has said so.
+    for (let i = problems.length; i--;) if (/damaged/.test(problems[i])) problems.splice(i, 1);
   });
 
-  await step('makes somebody from Arabic words with one tap', async () => {
+  await step('words: speaks Arabic with those who write it', async () => {
     await start();
-    await page.locator('.ideas').evaluate(d => { d.open = true; });
-    await page.locator('.ideas button[lang=ar]').click();
+    await describe(page, 'رجل عجوز، أبيض، ثوب');
     const {text, spec} = await current(page);
     assert.match(text, /^\p{Script=Arabic}/u);
     assert.ok(spec.age > 55 && spec.gender === 1);
-    assert.equal(await page.getByLabel('Describe a person').evaluate(e => getComputedStyle(e).direction), 'rtl');
-    await picture(page, '7-arabic');
+    assert.equal(await page.locator('.panel.words').evaluate(e => getComputedStyle(e).direction), 'rtl');
+    await page.getByText('كيف فهمنا كلماتك').waitFor();
+    await sheet(page, 6);
+    await picture(page, '17-arabic');
   });
 
-  await step('names everybody whose work is in here, with the licences', async () => {
+  await step('credits: names everybody whose work is in here, with the licences', async () => {
     await start();
-    await page.getByRole('button', {name: 'Show credits and licences'}).click();
+    await page.locator('.rail').getByRole('button', {name: 'Credits'}).click();
     const licences = page.locator('dialog.credits details[id^=licence-]');
     await licences.first().waitFor();
     for (const one of await licences.all()) {
@@ -247,20 +468,64 @@ try {
       await one.locator('pre').filter({hasText: /licen[cs]e|copyright|CC0/i}).waitFor();
     }
     await page.getByText('SCOWL word lists').first().scrollIntoViewIfNeeded();
-    await picture(page, '12-credits');
+    await picture(page, '18-credits');
     await page.keyboard.press('Escape');
   });
 
-  await step('works on a phone', async () => {
-    const phone = await open(375, 812);
-    await phone.getByLabel('Describe a person').fill('old woman, grey hair, walking');
-    await phone.getByRole('button', {name: 'Create'}).click();
+  await step('logo: leads back to the line-up, and from there to the studio', async () => {
+    await start();
+    await page.getByRole('button', {name: 'Anybody', exact: true}).click();
+    await page.getByRole('heading', {name: 'Who are you looking for?'}).waitFor();
+    await page.getByRole('button', {name: 'Back to the studio'}).click();
+    await ready(page);
+  });
+
+  for (const [width, height] of [[390, 844], [375, 667]]) await step(`phone: every screen on ${width} × ${height}`, async () => {
+    await page?.close();
+    page = null;
+    const phone = await open(width, height, {app: 'first'}), shot = name => picture(phone, `phone-${width}-${name}`);
+    const fits = async () => assert.deepEqual(await tooWide(phone), []);
+    await shot('01-first-visit');
+    await fits();
+    await phone.locator('#first-words').fill('old woman, grey hair, walking');
+    await phone.getByRole('button', {name: 'Show me six'}).click();
     assert.ok((await current(phone)).spec.age > 55);
-    await picture(phone, '8-phone');
-    await phone.getByRole('tab', {name: 'Hair'}).click();
+    await sheet(phone, 2);
+    await shot('02-words');
+    await fits();
+    for (const [i, name] of ['Clothes', 'Hair', 'Face', 'Body', 'Moves', 'Backdrop'].entries()) {
+      await panel(phone, name);
+      await phone.waitForTimeout(1500);
+      await shot(`0${3 + i}-${name.toLowerCase()}`);
+      await fits();
+    }
+    await phone.locator('.rail').getByRole('button', {name: 'Backdrop', exact: true}).click();
     await phone.waitForTimeout(1200);
-    await picture(phone, '9-phone-hair');
-    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is wider than the phone');
+    await shot('09-film');
+    const small = await phone.evaluate(() => [...document.querySelectorAll('button, input:not([type=color]), textarea')].filter(e => {
+      const {width: w, height: h} = (e.closest('label') ?? e).getBoundingClientRect();
+      return e.checkVisibility() && w && (h < 40 || w < 24);
+    }).map(e => e.outerHTML.slice(0, 100)));
+    assert.deepEqual(small, [], 'too small for a finger');
+    const {x, y, width: w, height: h} = await phone.locator('#person').boundingBox();
+    await phone.touchscreen.tap(x + w / 2, y + h * .42);
+    await phone.locator('.panel:visible').waitFor();
+    await phone.getByRole('button', {name: 'Keep', exact: true}).click();
+    await phone.waitForFunction(() => JSON.parse(localStorage.getItem('people'))[0].picture);
+    await phone.locator('.studio .head').getByRole('button', {name: /My people/}).click();
+    await shot('10-my-people');
+    await fits();
+    await phone.getByRole('button', {name: 'Back to the studio'}).click();
+    await phone.getByRole('button', {name: 'Export', exact: true}).click();
+    await phone.getByRole('radio', {name: /Unity/}).check({force: true});
+    await phone.waitForTimeout(800);
+    await shot('11-export');
+    await fits();
+    for (const name of ['VRM avatar', 'Other 3D programs']) {
+      await phone.locator('.card').filter({hasText: name}).locator('input').check({force: true});
+      assert.equal(await phone.evaluate(() => document.querySelector('.docket').previousElementSibling.querySelector('b').textContent), name, 'the options are under another card');
+    }
+    await phone.context().close();
   });
 
   // The published copy lives in a closed frame of another page: no downloads, no windows, no address of its own.
@@ -271,57 +536,58 @@ try {
   });
   await new Promise(done => around.listen(0, done));
   const inside = async (keeper, context) => {
-    if (!context) {
-      // Without movement the page only draws when something changes, which leaves time for the rest.
-      inner.push(context = await browser.newContext({viewport: {width: 1000, height: 760}, acceptDownloads: true, reducedMotion: 'reduce'}));
-    }
+    if (!context) inner.push(context = await browser.newContext({viewport: {width: 1000, height: 760}, acceptDownloads: true, reducedMotion: 'reduce'}));
     const outer = watch(await context.newPage());
     if (keeper) await outer.addInitScript(keeper);
     await outer.goto(`http://127.0.0.1:${around.address().port}/`);
     const frame = outer.frames()[1];
-    await frame.waitForSelector('html[data-app=open]', {state: 'attached', timeout: PATIENCE});
+    await frame.waitForSelector('html[data-app]', {state: 'attached', timeout: PATIENCE});
     return {outer, frame, context};
   };
+  const meet = async (frame, text) => {
+    await frame.locator('#first-words').fill(text);
+    await frame.getByRole('button', {name: 'Show me six'}).click();
+    await ready(frame);
+  };
 
-  await step('hands out and takes a character code inside another page', async () => {
+  await step('inside another page: hands out and takes the code of a person', async () => {
     await start();
     await page.close();
+    page = null;
     const {outer, frame, context} = await inside();
     const code = `p-${await packLink(state)}`;
-    await frame.getByLabel('Describe a person').fill('old bald man');
-    await frame.getByRole('button', {name: 'Create'}).click();
-    await frame.getByText('Hair: bald').waitFor();
-    await ready(frame);
-    await frame.getByRole('button', {name: 'Copy or paste a character code'}).click();
-    await frame.getByRole('textbox', {name: 'Paste a character code'}).fill('p-nonsense');
+    await meet(frame, 'old bald man');
+    await frame.getByRole('button', {name: 'Copy or paste a code'}).click();
+    await frame.getByRole('textbox', {name: 'Paste a code'}).fill('p-nonsense');
     await frame.getByRole('button', {name: 'Bring this person back'}).click();
-    await frame.getByText('not a whole character code').waitFor();
-    await frame.getByRole('textbox', {name: 'Paste a character code'}).fill(code);
-    await picture(outer, '10-code');
+    await frame.getByText('not a whole code').waitFor();
+    await frame.getByRole('textbox', {name: 'Paste a code'}).fill(code);
+    await picture(outer, '19-code');
     await frame.getByRole('button', {name: 'Bring this person back'}).click();
     await frame.locator('dialog[open]').waitFor({state: 'detached'}); // the code has to be unpacked first
     await ready(frame);
-    assert.equal(await frame.getByLabel('Describe a person').inputValue(), state.text);
-    await frame.getByRole('button', {name: 'Copy or paste a character code'}).click();
+    assert.equal(await frame.locator('#description').inputValue(), state.text);
+    await frame.getByRole('button', {name: 'Copy or paste a code'}).click();
     await frame.waitForFunction(code => document.querySelector('textarea.code').value === code, code);
-    await frame.getByRole('button', {name: 'Copy character code'}).click();
-    await frame.locator('dialog[open] [role=status]').filter({hasText: /Copied|copy it/}).waitFor();
+    await frame.getByRole('button', {name: 'Copy code'}).click();
+    await frame.locator('dialog[open] [role=status]').filter({hasText: /Copied|copy it/}).first().waitFor();
     await outer.close();
     const again = await inside(null, context);
     await ready(again.frame);
-    assert.equal(await again.frame.getByLabel('Describe a person').inputValue(), state.text, 'the last person is gone after a reload');
+    assert.equal(await again.frame.locator('#description').inputValue(), state.text, 'the last person is gone after a reload');
     // Nothing can be saved here, so the page has to say what to do instead.
-    await again.frame.getByRole('button', {name: 'Save', exact: true}).click();
+    await again.frame.getByRole('button', {name: 'Export', exact: true}).click();
+    await again.frame.getByRole('radio', {name: /Picture/}).check({force: true});
     await again.frame.getByRole('button', {name: 'Save picture'}).click();
     await again.frame.getByText('Press and hold the picture').waitFor();
-    assert.ok(await again.frame.locator('.large img').evaluate(async i => { await i.decode(); return i.naturalWidth > 1000; }));
-    await picture(again.outer, '11-no-saving');
+    assert.ok(await again.frame.locator('.outcome img').evaluate(async i => { await i.decode(); return i.naturalWidth > 1000; }));
+    await picture(again.outer, '20-no-saving');
     await context.close();
     // The browser itself reports the download that it stopped, which is what this step is about.
     for (let i = problems.length; i--;) if (/download/i.test(problems[i]) && /sandbox/i.test(problems[i])) problems.splice(i, 1);
   });
 
-  await step('saves through the page around it, and says so when that refuses', async () => {
+  await step('inside another page: works without any storage, and saves through the page around it', async () => {
     const {frame, context} = await inside(() => {
       Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Not here', 'SecurityError'); }}); // some frames do this
       window.kept = [];
@@ -331,13 +597,18 @@ try {
         return {status: 'saved'};
       }} : null};
     });
-    await frame.getByRole('button', {name: 'Save', exact: true}).click();
+    await meet(frame, 'old bald man');
+    await frame.getByRole('button', {name: 'Keep', exact: true}).click();
+    await frame.getByText('may not store anything').waitFor();
+    await frame.getByRole('button', {name: 'Export', exact: true}).click();
+    await frame.getByRole('radio', {name: /Picture/}).check({force: true});
     await frame.getByRole('button', {name: 'Save picture'}).click();
-    await frame.getByText('Picture saved.').waitFor();
+    await frame.getByText(/^Saved as/).waitFor();
     await frame.getByRole('button', {name: 'Save picture'}).click();
     await frame.getByText('Nothing was saved, as you chose').waitFor();
-    await frame.getByRole('button', {name: 'Save 3D file'}).click();
-    await frame.getByText('Unpack the zip file').waitFor({timeout: PATIENCE});
+    await frame.getByRole('radio', {name: /Blender/}).check({force: true});
+    await frame.getByRole('button', {name: 'Save for Blender'}).click();
+    await frame.getByText(/^Saved as .*zip/).waitFor({timeout: PATIENCE});
     const kept = await frame.evaluate(() => window.kept);
     assert.deepEqual(kept.map(([name, blob, head]) => [name.split('.').at(-1), blob, head]), [['png', true, '137,80,78,71'], ['zip', true, '80,75,3,4']]);
     await context.close();

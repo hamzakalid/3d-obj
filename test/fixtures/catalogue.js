@@ -61,10 +61,10 @@ robe_wizard | Wizard's robe | dress | 6 | any | fantasy | robe #100e31, stars #9
 hood_monk | Monk's hood | head | 7 | any | traditional fantasy | hood #382926 | hood, monk hood, cowl, hooded, cloak hood
 hood_wizard | Wizard's hood | head | 7 | any | fantasy | hood #08092d, stars #b28033 | wizard hood, magic hood, starry hood, sorcerer hood
 wetsuit | Black bodysuit | full | 2.5 | any | sport fantasy swim | suit #232323 | bodysuit, wetsuit, diver, surfer, catsuit, spy suit, ninja, speed suit
-space_suit | Space suit | full | 2.5 | any | fantasy | suit #c2c2b9, panels #444a54, stripes #c12e0e | space suit, astronaut, cosmonaut, pilot suit, racing suit, race driver, sci-fi suit
-neon_suit | Neon bodysuit | full | 2.5 | any | fantasy | suit #020507, light #0a8498 | neon suit, cyber suit, cyberpunk, futuristic, rave, glowing suit, hacker
+space_suit | Space suit | suit | 2.5 | any | fantasy | suit #dcdcd6, panels #4a5362, stripes #c8441a | space suit, astronaut, cosmonaut, pilot suit, racing suit, race driver, sci-fi suit, space uniform, space officer, galactic uniform, starship
+neon_suit | Neon bodysuit | suit | 2.5 | any | fantasy | suit #14161c, light #22d3ee | neon suit, cyber suit, cyberpunk, futuristic, rave, glowing suit, hacker, sci-fi
 hero_suit | Hero suit | suit | 2.5 | any | fantasy | suit #970d0c | superhero, hero suit, super hero, hero costume, comic hero, red suit, spandex
-hero_hood | Hero hood | head | 7 | any | fantasy | hood #420000 | hero hood, balaclava, superhero hood, racing hood, cowl
+hero_hood | Hero hood | head | 7 | any | fantasy | hood #7a1015 | hero hood, balaclava, superhero hood, racing hood, cowl
 shoes_leather | Brown leather shoes | shoes | 1.5 | any | formal work casual | shoes #89492f | leather shoes, brown shoes, dress shoes, oxfords, brogues, smart shoes, lace-up shoes
 shoes_black | Black leather shoes | shoes | 1.5 | any | formal work | shoes #242424 | black shoes, dress shoes, formal shoes, oxfords, smart shoes
 sneakers_white | White sneakers | shoes | 1.5 | any | casual sport | shoes #aaa5a3 | sneakers, trainers, running shoes, white sneakers, gym shoes, sports shoes, tennis shoes
@@ -75,15 +75,15 @@ boots_viking | Viking boots | shoes | 3 | any | fantasy traditional | boots #6b4
 boots_folded | Folded-top boots | shoes | 3 | any | fantasy | boots #c50f0e | pirate boots, hero boots, red boots, folded boots, superhero boots, santa boots
 shoes_flat | Strap flats | shoes | 1.5 | any | casual modest traditional | shoes #434040 | flats, mary janes, ballet flats, cloth shoes, slippers, kung fu shoes, black flats
 fedora | Fedora | head | 8 | any | casual formal | hat #777070 | fedora, hat, trilby, felt hat, detective hat, gangster hat, grey hat
-bucket_hat | Bucket hat | head | 8 | any | casual | hat #55795b, band #1e2c20 | bucket hat, cloche, sun hat, fishing hat, camouflage hat, camo hat, summer hat
-santa_hat | Santa hat | head | 8 | any | fantasy | hat #db204b, trim #fefefe | santa hat, christmas hat, santa, xmas, father christmas, elf hat
+bucket_hat | Bucket hat | head | 8 | any | casual sport swim | hat #6d7450, band #4d5339 | bucket hat, sun hat, fishing hat, summer hat, festival hat, fisherman hat
+santa_hat | Santa hat | head | 8 | any | fantasy casual | hat #b3161f, trim #f4f1ea | santa hat, christmas hat, santa, xmas, father christmas, elf hat
 helmet_motorcycle | Motorcycle helmet | head | 8 | any | sport work | shell #282725, visor #010101 | motorcycle helmet, helmet, biker helmet, crash helmet, racing helmet, biker
 horns_bull | Bull horns | head | 8 | any | fantasy | horns #cbd0d3 | horns, bull horns, demon horns, devil horns, minotaur, viking horns
-mask_cat | Cat mask | face | 6.5 | any | fantasy | mask #000000 | cat mask, cat, bat mask, cat ears, halloween mask, black cat
+mask_cat | Cat mask | face | 6.5 | any | fantasy | mask #17171b | cat mask, cat, bat mask, cat ears, halloween mask, black cat
 glasses_black | Black-framed glasses | face | 6.5 | any | casual work | frame #17181f | glasses, black glasses, spectacles, thick glasses, nerd glasses, reading glasses, geek, hipster
 sunglasses | Sunglasses | face | 6.5 | any | casual swim | frame #121214, arms #121214, lenses #0b0c0e | sunglasses, shades, dark glasses, black sunglasses, cool, aviators, bodyguard
 glasses_rimless | Rimless glasses | face | 6.5 | any | casual work | arms #0f1322, bridge #6a6a70 | rimless glasses, frameless glasses, thin glasses, professor, doctor glasses
-visor | Glowing visor | face | 6.5 | any | fantasy |  | visor, cyber visor, futuristic glasses, vr headset, cyberpunk glasses, robot visor
+visor | Glowing visor | face | 6.5 | any | fantasy | visor #101318, light #35e0f2 | visor, cyber visor, futuristic glasses, vr headset, cyberpunk glasses, robot visor
 rb_shirt_white | White dress shirt | top | 1 | any | formal work | shirt #d8d8d8 | shirt, dress shirt, white shirt, button-up shirt, office shirt, formal shirt
 rb_shirt_tie | Shirt and striped tie | top | 1 | any | work formal | shirt #c9cbd3, tie #948f92 | shirt and tie, office shirt, tie, necktie, teacher, office worker
 rb_shirt_flannel | Red flannel shirt | top | 1 | any | casual work | shirt #812424 | flannel shirt, checked shirt, plaid shirt, lumberjack shirt, red shirt
@@ -104,7 +104,6 @@ rb_tunic_hijab | Long tunic, trousers and hijab | suit | 2.5 | female | modest t
 rb_football_kit | Football kit | full | 2.5 | any | sport | stripes #b4b3b3, kit #2d2d2d, trim #b53119 | football kit, soccer kit, football shirt, soccer player, footballer, jersey
 rb_tank_sport | Sport tank top | top | 2.5 | any | sport | top #183662 | tank top, sleeveless shirt, running shirt, gym shirt, singlet, runner
 rb_shorts_sport | White sport shorts | bottom | 2 | any | sport | shorts #b7b7b7 | sport shorts, running shorts, gym shorts, shorts, white shorts
-rb_shoes_running | Grey running shoes | shoes | 1.5 | any | sport | shoes #b0afa9, trim #393432 | running shoes, trainers, sneakers, sport shoes, jogging shoes
 rb_chef | Chef's whites and apron | full | 2.5 | any | work | jacket #d5d5d7, apron #c6c7c9, trousers #171717 | chef, cook, chef jacket, apron, kitchen, baker
 rb_hat_chef | Chef's hat | head | 8 | any | work | hat #ccced1 | chef hat, cook hat, toque, kitchen
 rb_overalls_blue | Blue work clothes | full | 2.5 | any | work | overalls #194074, boots #95764f | overalls, coveralls, boiler suit, work clothes, mechanic, plumber, electrician, construction worker, builder
@@ -129,8 +128,8 @@ rb_cap | Beige baseball cap | head | 8 | any | casual sport work | cap #9c8971 |
 export const hair = rows(`
 buzz | Buzz cut | hair | buzz | straight | any |  | buzz cut, buzzcut, buzz, crew cut, shaved, very short, military cut
 coily-short | Short coils | hair | short | coily | any |  | short coils, short afro, coily, kinky, twa, teeny weeny afro, natural hair, curly crop
-cropped | Cropped | hair | short | straight | male |  | cropped, crop, caesar cut, short, neat
-short-side-part | Short side part | hair | short | straight | any |  | side part, side parting, short, neat, classic, business cut, gentleman cut
+cropped | Short, combed back | hair | short | straight | male |  | slicked back, swept back, combed back, cropped, crop, short, neat
+short-side-part | Short side part | hair | short | straight | any |  | side part, side parting, short, neat, classic, business cut, gentleman cut, caesar cut
 short-swept | Short, swept up | hair | short | wavy | male |  | swept up, quiff, tousled, short, textured crop, brushed up, messy, spiky
 short-fringe | Short with side fringe | hair | short | straight | any | bangs | side fringe, pixie, pixie cut, short, side bangs
 layered | Short layers | hair | short | straight | any |  | short layers, layered, layers, short, feathered, messy, choppy, shaggy, tousled
@@ -152,8 +151,7 @@ cornrows-long | Cornrows with long ends | hair | long | coily | any |  | long co
 curls-short | Short curls | hair | short | curly | any |  | short curls, curls, curly, curly hair, curly bob, ringlets, corkscrew curls, loose curls
 curls | Shoulder curls | hair | medium | curly | any |  | curls, curly, curly hair, ringlets, corkscrew curls, spiral curls, shoulder length, big curls
 curls-long | Long curls | hair | long | curly | any |  | long curls, curls, curly, curly hair, ringlets, corkscrew curls, spiral curls, big hair
-bob | Bob | hair | medium | straight | female |  | bob, bob cut, chin length, side swept, side swept bangs
-bob-swept | Swept bob | hair | medium | straight | female |  | swept bob, bob, bob cut, side part bob
+bob | Bob | hair | medium | straight | female |  | bob, bob cut, chin length, side swept, side swept bangs, swept bob, side part bob
 blunt-bob | Blunt bob | hair | medium | straight | female |  | blunt bob, bob, bob cut, lob, long bob, sleek
 blunt-bob-bangs | Blunt bob with bangs | hair | medium | straight | female | bangs | blunt bob with bangs, bob, bangs, fringe, bob with fringe
 curled-bob | Curled bob | hair | medium | straight | female |  | curled bob, curled under, bob, bob cut, retro, pageboy
@@ -242,7 +240,7 @@ jumping-jacks | Jumping jacks | sport | any | air | 1.25 | loop | jumping jacks,
 swim-crawl | Swimming | sport | any | air | 2.04 | loop | swimming, swim, swimmer, front crawl, freestyle, pool, sea
 golf | Golf swing | sport | any | stand | 4.42 | loop | golf, golfing, golfer, golf swing, playing golf, tee off
 fishing | Casting a fishing line | sport | any | stand | 4.75 | loop | fishing, fish, fisherman, angler, casting, fishing rod, rod
-climb | Climbing | sport | any | air | 2.08 | loop | climbing, climb, climber, rock climbing, bouldering, mountaineer, wall
+climb-ladder | Climbing a ladder | sport | any | air | 3.62 | loop | climbing a ladder, ladder, climbing, climb, climber, climb up, rock climbing, firefighter, window cleaner
 punch | Punching | action | any | stand | 1.67 | loop | punching, punch, boxing, boxer, jab, fight, fighting, sparring
 kick-front | Front kick | action | any | stand | 1.33 | loop | kick, kicking, front kick, karate, kung fu, martial arts, taekwondo, fight
 sword-swing | Sword swing | action | any | stand | 1.88 | loop | sword, sword swing, slash, swordfight, knight, samurai, warrior, viking, attack

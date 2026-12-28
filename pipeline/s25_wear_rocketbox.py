@@ -31,6 +31,7 @@ from rocketbox_items import AVATARS, ITEMS
 # Metres between skin and cloth, so that layers start out in the right order.
 GAP = {1: .004, 1.5: .003, 2: .006, 2.5: .009, 3: .008, 3.1: .009, 4: .011, 5: .015, 6: .012, 7: .008, 8: .005}
 CROTCH = .66  # of the lowest trousers
+WAIST = .62  # share of the height up to which trousers go below a jacket
 HANGS_FROM = {'loose': CROTCH, 'coat': CROTCH + .14, 'skirt': CROTCH + .04}  # and lower, between the legs
 HIDING = {  # how hidden_skin() looks at each kind
     'close': {},
@@ -157,13 +158,13 @@ def pieces(item):
     return out
 
 
-def plain_patch(piece, uv, scale, island, label):
+def plain_patch(piece, uv, scale, island, label, cloth=None):
     """Middle of a place in the texture where the cloth is plain and as usual, its half width in metres, and
-    the triangle there."""
+    the triangle there. cloth: look only on this island."""
     h, w = piece.texel.shape
     small = np.asarray(Image.fromarray((piece.rgba[..., :3] * 255).astype(np.uint8)).resize((w, h), Image.BOX), np.float32) / 255
     names, many = np.unique(label, return_counts=True)
-    t = np.where(label == names[many.argmax()])[0]
+    t = np.where(label == names[many.argmax()] if cloth is None else island == cloth)[0]
     centre = uv[t].mean(1)
     usual = np.median(look_up(small, centre), 0)
     for half in (.05, .035, .022, .012):
@@ -183,7 +184,7 @@ def plain_patch(piece, uv, scale, island, label):
     raise ValueError('no plain cloth')
 
 
-def lengthen(P, F, uv, body, to, piece, island, label):
+def lengthen(P, F, uv, body, to, piece, island, label, cloth=None):
     """Continues a garment along the body, up or down to height `to`, with plain cloth: for
     trousers that ended under a shirt and shirts that ended in trousers. Returns new parts, the new
     triangles first, and the triangle whose place in the texture each one has."""
@@ -199,7 +200,7 @@ def lengthen(P, F, uv, body, to, piece, island, label):
         return P, F, uv, np.arange(len(F))
     size = np.linalg.norm(P[F[:, 0]] - P[F[:, 1]], axis=1)
     scale = np.median(np.linalg.norm(uv[:, 0] - uv[:, 1], axis=1) / np.maximum(size, 1e-6))
-    centre, half, source = plain_patch(piece, uv, scale, island, label)
+    centre, half, source = plain_patch(piece, uv, scale, island, label, cloth)
     strip, faces, sheet, n = [P], [], [], len(P)
     quad = np.array([[1, 0, 2], [1, 2, 3]])
     for e in rim:
@@ -217,6 +218,8 @@ def lengthen(P, F, uv, body, to, piece, island, label):
     fresh[len(P):] = np.abs(Q[len(P):, 1] - edge) > 1e-6
     place = np.round(Q / 1e-5).astype(int) @ [1, 7919, 104729]
     fresh[len(P):] &= ~np.isin(place[len(P):], place[:len(P)])
+    if cloth is not None:  # below a buttoned front the two halves meet
+        Q[fresh & (np.abs(Q[:, 0]) < .012), 0] = 0
     q, f, _, _ = body.query(Q, k=16)
     Q[fresh] = q[fresh] + body.N[f][fresh] * .006
     owner = np.r_[np.full(2 * len(faces), source), np.arange(len(F))]
@@ -305,6 +308,37 @@ def region_mask(rgb, cloth, label, island, at, item):
     return out, found
 
 
+def without_print(rgb, box, far, tint=False):
+    """Paints over letters: whatever is further than `far` from the usual colour inside the box (left, top, right, bottom).
+    tint: whatever differs in tint only, so that black and white lines stay."""
+    x0, y0, x1, y1 = box
+    out = rgb.copy()
+    part = out[y0:y1, x0:x1]
+    seen = part - part.mean(-1, keepdims=True) if tint else part
+    ink = np.linalg.norm(seen - np.median(seen.reshape(-1, 3), 0), axis=-1) > far / 255
+    ink = ndi.binary_dilation(ink, iterations=2)
+    at = ndi.distance_transform_edt(ink, return_distances=False, return_indices=True)
+    part[ink] = part[tuple(at)][ink]
+    for _ in range(60):
+        part[ink] = ndi.uniform_filter(part, (3, 3, 1))[ink]
+    return out
+
+
+def without_spikes(P, made, F, far):
+    """Puts points back in line that stand `far` further out from the points around them than in the cloth as `made`."""
+    first, at = weld(made, 1e-4)
+    a, b = np.concatenate([at[F], np.roll(at[F], 1, 1)]).ravel(), np.concatenate([np.roll(at[F], 1, 1), at[F]]).ravel()
+    near = coo_matrix((np.ones(len(a)), (a, b)), (len(first), len(first))).tocsr()
+    near.data[:] = 1
+    near = near.multiply(1 / np.maximum(near.sum(1), 1)).tocsr()
+    Q, own = P[first], made[first] - near @ made[first]
+    for _ in range(3):
+        line = near @ Q + own
+        out = np.linalg.norm(Q - line, axis=1) > far
+        Q[out] = line[out]
+    return Q[at]
+
+
 def zones(zone, kind):
     """What each part of a garment may follow: sleeves only their arm, trouser legs only their leg."""
     h = host()
@@ -373,16 +407,17 @@ def outward(P, F, body, kind):
     return N / (np.linalg.norm(N, axis=1, keepdims=True) + 1e-9)
 
 
-def outer_cloth(P, F, zone, N, patch, skirt=False, rim=.015):
+def outer_cloth(P, F, zone, N, patch, rim, skirt=False):
     """Triangles to keep: without the turned-in edges of hems and openings, and without shirts deep
     below a coat. Nobody sees them, and on some bodies they would poke through. `N`: outward(), `patch`: the
-    piece of cloth each triangle belongs to. The hem of a `skirt` may be turned in far and slanting."""
+    piece of cloth each triangle belongs to, `rim`: metres that stay beyond the edge of what covers it, per triangle.
+    The hem of a `skirt` may be turned in far and slanting."""
     first, at = weld(P)
     Q, T = P[first], solid(at[F])
     out = cover(Q, T, zone[first], N[first], .05, [(0, 0), (.6, 0), (-.6, 0), (0, .6), (0, -.6)]) >= 0
     e = np.sort(np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]], 1)
     L = coo_matrix((np.linalg.norm(Q[e[:, 0]] - Q[e[:, 1]], axis=1) + 1e-9, e.T), (len(Q), len(Q))).tocsr()
-    far = dijkstra(L.maximum(L.T), indices=np.where(~out)[0], min_only=True, limit=.2) > rim
+    far = dijkstra(L.maximum(L.T), indices=np.where(~out)[0], min_only=True, limit=.2)
     at_sample = np.einsum('sk,tkc->tsc', SAMPLES, P[F]).reshape(-1, 3)
     n = np.repeat(N[F].mean(1), len(SAMPLES), 0)
     lid = first_hit(at_sample + n * .0005, n, np.full(len(n), .08), P, F)[0].reshape(len(F), -1)
@@ -391,7 +426,12 @@ def outer_cloth(P, F, zone, N, patch, skirt=False, rim=.015):
     inward = (way * n[::len(SAMPLES)]).sum(1) < np.where(hem, -.05, -.5) * np.linalg.norm(way, axis=1)
     turned = inward & ((lid < np.where(hem, .08, .02)[:, None]).mean(1) > .3)
     facing = np.bincount(patch, turned) > .6 * np.bincount(patch)  # goes as a whole, or its edge would look torn
-    return ~(far[at[F]].all(1) & (lid < .05).all(1)) & ~(turned | (inward & facing[patch]))
+    return ~((far[at[F]] > rim[:, None]).all(1) & (lid < .05).all(1)) & ~(turned | (inward & facing[patch]))
+
+
+def folded(P, F, zone, item):
+    """Triangles of a hood, whose folds show their inside wherever one looks."""
+    return (P[F][..., 1].min(1) > item.get('hood', 9)) & (zone[F] % RIGHT == TORSO).any(1)
 
 
 def tied(P, F, zone):
@@ -516,12 +556,53 @@ def swing(P, links, where):
     return links | {'skinIndex': index, 'skinWeight': weight}
 
 
-def as_made(links, W, where):
-    """The weights its maker gave the cloth: for capes that span from the arms to the legs."""
+def flared(P, tunic, by):
+    """Room for the steps of somebody in tunic and trousers: the hem of the tunic stands `by` metres further from the
+    legs, in front and behind, and the trousers are slimmer where it covers them."""
+    out, y, skirt = P.copy(), P[:, 1], tunic & (np.abs(P[:, 0]) < .3)
+    hem = y[skirt].min()
+    out[skirt, 2] += np.sign(P[skirt, 2]) * by * (1 - smoothstep(hem, CROTCH + .05, y[skirt]))
+    joints = np.array([host().gnm.joint('left_' + j) for j in ('foot', 'knee', 'leg')])
+    x, z = (np.interp(y, joints[:, 1], joints[:, k]) for k in (0, 2))
+    slim = ~tunic * .35 * smoothstep(hem - .15, hem + .02, y) * (1 - smoothstep(CROTCH + .02, CROTCH + .1, y))
+    out[:, 0] -= (P[:, 0] - np.sign(P[:, 0]) * x) * slim
+    out[:, 2] -= (P[:, 2] - z) * slim
+    return out
+
+
+def beside_arms(P, links, where):
+    """A shawl over back and chest stays there when the arms swing, or they would draw it through the body."""
+    h = host()
+    arms = [i for i, b in enumerate(h.bones) if any(k in b for k in ('_arm', 'elbow', 'hand'))]
+    W = np.zeros((len(P), len(h.bones)))
+    np.add.at(W, (np.arange(len(P))[:, None], links['skinIndex']), links['skinWeight'] / 65535)
+    back = np.where(h.ext & (np.asarray(h.W[:, arms].sum(1)).ravel() < .02))[0]
+    far, near = cKDTree(h.gnm.V[back]).query(P, k=80)
+    trunk = np.stack([(np.asarray(h.W[back][:, b].todense()).ravel()[near] / (far + .03)).sum(1) for b in range(len(h.bones))], 1)
+    trunk /= trunk.sum(1, keepdims=True)
+    less = where * W[:, arms].sum(1) * (1 - smoothstep(.17, .33, np.abs(P[:, 0]))) * (1 - smoothstep(1.2, 1.4, P[:, 1]))
+    keep = 1 - less / np.maximum(W[:, arms].sum(1), 1e-6)
+    W[:, arms] *= keep[:, None]
+    W += trunk * less[:, None]
+    near, w = neighbours(P[where], .04)  # its folds stay on top of each other
+    W[where] = np.einsum('nk,nkb->nb', np.squeeze(w), W[where][near])
+    i, w = top(csr_matrix(W), 4, fade=True)
+    index, weight = links['skinIndex'].copy(), links['skinWeight'].copy()
+    index[less > 0], weight[less > 0] = i[less > 0], coarse(w[less > 0])
+    return links | {'skinIndex': index, 'skinWeight': weight}
+
+
+def as_made(P, links, W, where):
+    """The weights its maker gave the cloth: for capes that span from the arms to the legs. What hangs down in front keeps
+    the weights of a skirt, or it would stand off like a board as soon as somebody sits down."""
     h = host()
     to = csr_matrix((np.ones(len(BONES)), (np.arange(len(BONES)), [h.bones.index(MAP[b]) for b in BONES])),
                     (len(BONES), len(h.bones)))
-    i, w = top(csr_matrix(W) @ to, 4, fade=True)
+    made, skirt = (csr_matrix(W) @ to).toarray(), np.zeros((len(P), len(h.bones)))
+    np.add.at(skirt, (np.arange(len(P))[:, None], links['skinIndex']), links['skinWeight'] / 65535)
+    arms = [i for i, b in enumerate(h.bones) if any(k in b for k in ('arm', 'elbow', 'hand'))]
+    lap = (1 - smoothstep(CROTCH - .02, CROTCH + .2, P[:, 1])) * smoothstep(-.06, .04, P[:, 2]) * (1 - smoothstep(.1, .5, made[:, arms].sum(1)))
+    i, w = top(csr_matrix(made + (skirt - made) * lap[:, None]), 4, fade=True)
     index, weight = links['skinIndex'].copy(), links['skinWeight'].copy()
     index[where], weight[where] = i[where], coarse(w[where])
     return links | {'skinIndex': index, 'skinWeight': weight}
@@ -575,8 +656,15 @@ def build(item):
         keep = p.clear() < .99
         V, T, uv, own = p.P, p.F[keep], p.uv[keep], np.where(keep)[0]
         if item.get('reach') and s == 0:
-            V, T, uv, more = lengthen(V, T, uv, f.skin, item['reach'] * tall, p, p.island[own], p.label[own])
+            V, T, uv, more = lengthen(V, T, uv, f.skin, item['reach'] * tall, p, p.island[own], p.label[own],
+                                      item.get('strip'))
             own = own[more]
+        low = p.label[own] == 'bottom'
+        if s == 0 and low.any() and not low.all() and not item.get('tucked'):  # jackets ride up on other bodies
+            i, t = np.unique(T[low], return_inverse=True)
+            Q, t, cloth, more = lengthen(V[i], t.reshape(-1, 3), uv[low], f.skin, WAIST * tall, p, p.island[own][low], p.label[own][low])
+            T, uv, own = np.r_[T[~low], t + len(V)], np.r_[uv[~low], cloth], np.r_[own[~low], own[low][more]]
+            V = np.r_[V, Q]
         isl, lab_ = p.island[own], p.label[own]
         P.append(V)
         F.append(T + n)
@@ -617,6 +705,12 @@ def build(item):
         rgb = np.where(cloth[..., None], lift_shadows(rgb, cloth & plain), rgb)
     if 'fill' in item:
         rgb = spread(ndi.grey_closing(rgb, (item['fill'], item['fill'], 1)), cloth)
+    for *box, far in item.get('names', ()):
+        rgb = without_print(rgb, box, far)
+    for *box, far in item.get('marks', ()):
+        rgb = without_print(rgb, box, far, tint=True)
+    for x0, y0, x1, y1, dx, dy in item.get('patch', ()):
+        rgb[y0:y1, x0:x1] = rgb[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
     mask, regions = region_mask(rgb, cloth, *texels, item)
     if 'dye' in item:
         rgb, mask, regions = dyed(rgb, cloth, mask, regions, item['dye'])
@@ -632,11 +726,17 @@ def build(item):
         _, t, share, _ = Surface(parts[0].P, parts[0].F).query(P, k=16)
         made = np.einsum('vk,vkb->vb', share, parts[0].W[parts[0].F[t]])
         cape = np.isin(np.arange(len(P)), F[label == item['cape']])
+        front = cape & (P[:, 1] < 1.1)
+        x, y, z = P[front].T
+        middle = smoothstep(-.06, .04, z) * (1 - smoothstep(.25, .42, np.abs(x)))
+        P[front, 1] += item['front'] * (1.1 - y) / (1.1 - y.min()) * middle
     closed = is_closed(item)
     if 'grow' in item:
         for side in (P[:, 0] > 0, P[:, 0] <= 0):
             middle = (P[side].min(0) + P[side].max(0)) / 2 * [1, 0, 1]
             P[side] = (P[side] - middle) * [item['grow'], 1, item['grow']] + middle
+    if 'heel' in item:
+        P[:, 2] += item['heel'] * np.clip((-.03 - P[:, 2]) / (-.03 - P[:, 2].min()), 0, 1)
     if 'tilt' in item:
         middle, a = P.mean(0), np.radians(item['tilt'])
         P = (P - middle) @ [[1, 0, 0], [0, np.cos(a), np.sin(a)], [0, -np.sin(a), np.cos(a)]] + middle
@@ -645,17 +745,32 @@ def build(item):
         pull = f.skin.N[t] * np.clip(((P - q) * f.skin.N[t]).sum(1) - .01, 0, .1)[:, None] * item['snug']
         near, w = neighbours(P, .05)
         P = P - (pull[near] * w).sum(1) * np.isin(zone, (TORSO, LEG, LEG + RIGHT))[:, None]
+    if 'longer' in item:
+        trunk, waist = zone % RIGHT == TORSO, WAIST * tall
+        P[trunk, 1] -= item['longer'] * np.clip((waist - P[trunk, 1]) / (waist - P[trunk, 1].min()), 0, 1)
+    if 'higher' in item:
+        P[:, 1] += item['higher'] * np.clip((P[:, 1] - CROTCH) / (P[:, 1].max() - CROTCH), 0, 1)
     if kind not in ('hat', 'shoe'):  # lids of sleeves and trouser legs would drag the hems along
-        keep = ~((zone[F] % RIGHT != TORSO).all(1) & buried(f.dressed, P, F))
+        hips = (label == 'bottom') & (P[F][..., 1].min(1) > CROTCH)
+        keep = (zone[F] % RIGHT == TORSO).any(1) | hips | ~buried(f.dressed, P, F)
         F, uv, label, island, sheet = F[keep], uv[keep], label[keep], island[keep], sheet[keep]
     firm = f.body[:, 1] > (.09 if 'shoes' in label else -1)  # soles stay on the floor
     lifted = f.lift(P, F, [(part, skin & firm) for part, skin in zones(zone, kind)], item.get('gap', GAP[item['layer']]))
     if closed:
         i = np.unique(F[label == 'shoes'])
         lifted[i] = P[i] + (lifted[i] - P[i]) * smoothstep(.1, .16, P[i, 1])[:, None]
-    P = lifted
+    P = without_spikes(lifted, P, F, item['calm']) if 'calm' in item else lifted
+    if 'lap' in item:
+        shawl = np.isin(np.arange(len(P)), F[np.isin(label, ('hat', 'opacity'))])
+        _, t, _, _ = f.skin.query(P, k=16)
+        P = P + f.skin.N[t] * (item['lap'] * shawl * (1 - smoothstep(1.2, 1.45, P[:, 1])))[:, None]
+    if 'straps' in item:
+        q, t, _, _ = f.skin.query(P, k=16)
+        off = np.clip(((P - q) * f.skin.N[t]).sum(1) - .002, 0, .03) * smoothstep(item['straps'] - .05, item['straps'], P[:, 1])
+        P = P - f.skin.N[t] * off[:, None]
     if kind not in ('hat', 'shoe'):
-        keep = outer_cloth(P, F, zone, outward(P, F, f.skin, kind), island + 1000 * sheet, kind == 'skirt')
+        rim = np.where(label == 'bottom', .05, .015)  # one can look below the hem of a jacket
+        keep = outer_cloth(P, F, zone, outward(P, F, f.skin, kind), island + 1000 * sheet, rim, kind == 'skirt') | folded(P, F, zone, item)
         F, uv, label = F[keep], uv[keep], label[keep]
     fabric = item['fabric'] if isinstance(item['fabric'], dict) else {}
     cloth_of = np.array([fabric.get(x, fabric.get('', 'cotton')) if fabric else item['fabric'] for x in label])
@@ -670,12 +785,17 @@ def build(item):
     if kind in ('hat', 'shoe'):
         links = stiff(P, links, kind)
     else:
-        links = swing(P, links, hanging(P, F, kind))
+        low = hanging(P, F, kind)
+        if 'flare' in item:
+            P = flared(P, low, item['flare'])
+        links = swing(P, links, low)
         if 'cape' in item:
-            links = as_made(links, made[of], cape[of])
+            links = as_made(P, links, made[of], cape[of])
+        if 'lap' in item:
+            links = beside_arms(P, links, shawl[of])
     if kind != 'hat' and (kind != 'shoe' or tall_boot):
         # a narrow toe cap runs through the foot, but is no lining
-        keep = ~buried(h, P, F) | (zone[F] % RIGHT == FOOT).all(1)
+        keep = ~buried(h, P, F) | (zone[F] % RIGHT == FOOT).all(1) | folded(P, F, zone, item)
         F, cloth_of = F[keep], cloth_of[keep]
 
     opaque = look_up(alpha, np.einsum('sk,tkc->tsc', SAMPLES, uv[F])) > .5
@@ -690,7 +810,7 @@ def build(item):
     for name in dict.fromkeys(cloth_of):
         t = np.where(cloth_of == name)[0]
         groups.append({'start': int(t[0]) * 3, 'count': len(t) * 3, 'image': 0,
-                       'cut': cut, 'sides': 2, 'fabric': str(name)})
+                       'cut': cut, 'sides': item.get('sides', 2), 'fabric': str(name)})
     meta = {'id': item['id'], 'layer': item['layer'], 'hair': item.get('hair', 'keep'), 'groups': groups,
             'mask': 1, 'regions': regions}
     if kind in ('hat', 'shoe') and not tall_boot:

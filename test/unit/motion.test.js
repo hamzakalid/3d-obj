@@ -45,15 +45,18 @@ test('the catalogue is complete and every movement can be found', () => {
 test('every pack has unit rotations for joints of the body', () => {
   const joints = new Set(model.meta.bones.slice(0, 64));
   for (const e of entries) {
-    const {meta, arrays: {rot, root, low}} = clips.get(e.id), n = meta.joints.length;
+    const {meta, arrays: {rot, root, low, feet, hands = []}} = clips.get(e.id), n = meta.joints.length;
     assert.equal(meta.id, e.id);
     assert.equal(meta.loop, e.loop, e.id);
     assert.ok(meta.joints.every(name => joints.has(name)), e.id);
     assert.equal(rot.length, meta.frames * n * 4, e.id);
     assert.equal(root.length, meta.frames * 3, e.id);
     assert.equal(low.length, meta.frames, e.id);
+    assert.equal(feet.length, meta.frames * 2, e.id);
+    assert.ok(low.every((v, f) => v <= Math.min(feet[2 * f], feet[2 * f + 1]) + .001), `${e.id}: a foot below the lowest point`);
     assert.ok(Math.abs(e.seconds - (meta.frames - (meta.loop ? 0 : 1)) / meta.fps) < .01, e.id);
-    assert.ok([...root, ...low].every(Number.isFinite), e.id);
+    assert.ok([0, meta.frames * 2].includes(hands.length), e.id);
+    assert.ok([...root, ...low, ...feet, ...hands].every(Number.isFinite), e.id);
     for (let i = 0; i < rot.length; i += 4) {
       const length = Math.hypot(rot[i], rot[i + 1], rot[i + 2], rot[i + 3]) / 32767;
       assert.ok(Math.abs(length - 1) < .001, `${e.id}: ${length}`);
@@ -96,6 +99,50 @@ test('people of every build stand on the ground', () => {
         const low = player.contact.lowest(), {pos, at} = player.contact;
         assert.ok(low > -.05 && low < .4, `${e.id} on ${name}: ${low}`);
         assert.ok(pos[at.head].y > Math.min(pos[at.left_foot].y, pos[at.right_foot].y) + .4, `${e.id} on ${name} is upside down`);
+        const [, ...feet] = player.contact.heights(), {pose} = player;
+        pose.feet.forEach((high, i) => assert.ok(high > .003 || Math.abs(feet[i]) < .03, `${e.id} on ${name}: a foot ${(feet[i] * 100).toFixed(1)} cm off the ground`));
+      }
+    }
+  }
+});
+
+test('hands that carry weight are on the ground, whatever the build', () => {
+  const leaning = entries.filter(e => clips.get(e.id).arrays.hands);
+  assert.ok(leaning.length > 3);
+  for (const controls of [{}, {gender: 1, weight: 2.8, tall: 2}, {gender: -1, weight: -1.8, tall: 2.5}, {gender: -1, weight: -2, tall: -2}]) {
+    const {V, J} = model.shape({controls}), rig = new Rig(model), player = new Player(rig);
+    rig.setJoints(J);
+    player.contact = new Contact(rig, model, V);
+    for (const e of leaning) {
+      const clip = new Clip(clips.get(e.id), model);
+      for (let k = 0; k < 8; k++) {
+        player.still(clip, k / 8 * clip.duration);
+        const hands = player.contact.heights().slice(5);
+        player.pose.hands.forEach((high, i) => assert.ok(high > .012 || Math.abs(hands[i]) < .025, `${e.id}: a hand ${(hands[i] * 100).toFixed(1)} cm off the ground`));
+      }
+    }
+  }
+});
+
+test('who sits, kneels or lies rests on the ground, whatever the build and the shoes', () => {
+  const resting = entries.filter(e => clips.get(e.id).arrays.seat);
+  assert.ok(resting.length > 8);
+  for (const controls of [{}, {gender: 1, weight: 2.6, tall: 1}, {gender: -1, weight: -1, tall: -2}]) for (const sole of [0, -.03]) {
+    const {V, J} = model.shape({controls}), rig = new Rig(model), player = new Player(rig);
+    rig.setJoints(J);
+    player.contact = new Contact(rig, model, V, [], sole);
+    for (const e of resting) {
+      const clip = new Clip(clips.get(e.id), model);
+      for (let k = 0; k < 8; k++) {
+        player.still(clip, k / 8 * clip.duration);
+        const seat = player.contact.heights()[0] - sole;
+        assert.ok(player.pose.seat > .012 || Math.abs(seat) < .025, `${e.id}: ${(seat * 100).toFixed(1)} cm off the ground`);
+        if (e.id !== 'sleep') continue;
+        rig.root.updateMatrixWorld(true);
+        for (const [name, high] of [['head', .2], ['left_elbow', .12], ['right_elbow', .12]]) {
+          const y = rig.byName.get(name).matrixWorld.elements[13] - sole;
+          assert.ok(y < high, `${name} of a sleeper hangs ${(y * 100).toFixed(1)} cm above the ground`);
+        }
       }
     }
   }

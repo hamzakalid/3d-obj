@@ -52,31 +52,37 @@ function wearViews(item) {
   ];
 }
 
+/** Faces are looked at from between the eyes, so much lower and so far back, to show: brows, lashes, or the whole beard. */
+const FACE = {brows: {eyes: [-.015, -.02], span: .24}, lashes: {eyes: [0, -.01], span: .15}, beard: {eyes: [-.085, -.03], span: .36}, moustache: {eyes: [-.055, -.02], span: .24}};
 function hairViews(item) {
-  const g = item.gender === 'male' || ['beard', 'moustache'].includes(item.kind) ? 1 : item.gender === 'female' ? 0 : Number(item.length === 'short' || item.length === 'buzz'), face = item.kind !== 'hair', w = [TOP, JEANS, SHOES];
-  const on = (body, tint, view, who = g) => ({spec: {...BODIES[body](who), wear: w, hair: [...item.kind === 'hair' ? [] : short(who, true).filter(h => hair.find(i => i.id === h.id).kind !== item.kind),
-    ...item.kind === 'hair' ? [short(who)[1]] : [], {id: item.id, color: tint}].map(h => ({...h, color: h.id === item.id || item.kind === 'hair' ? tint : h.color}))}, view: {clip: stand(who), time: .6, look: 'head', span: face ? .34 : item.length === 'long' ? .85 : .55, ...view}});
+  const g = item.gender === 'male' || ['beard', 'moustache'].includes(item.kind) ? 1 : item.gender === 'female' ? 0 : Number(item.length === 'short' || item.length === 'buzz'), face = FACE[item.kind], w = [TOP, JEANS, SHOES];
+  const on = (body, tint, view, who = g, more = {}) => ({spec: {...BODIES[body](who), wear: w, hair: [...item.kind === 'hair' ? [] : short(who, true).filter(h => hair.find(i => i.id === h.id).kind !== item.kind),
+    ...item.kind === 'hair' ? [short(who)[1]] : [], {id: item.id, color: tint}].map(h => ({...h, color: item.kind === 'lashes' && h.id === item.id ? '#17110f' : h.id === item.id || item.kind === 'hair' ? tint : h.color})), ...more},
+    view: {clip: stand(who), time: .6, look: 'head', span: item.length === 'long' ? .85 : .55, ...face, ...view}});
   return [
     ['front', on('usual', '#2a1a12', {yaw: 0})], ['side', on('usual', '#2a1a12', {yaw: 85})], [face ? 'three quarters' : 'back', on('usual', '#2a1a12', {yaw: face ? 40 : 180})],
-    ['light', on('tall', '#d9b77e', {yaw: 35})], ['grey, heavy', on('heavy', '#a9a7a3', {yaw: -35})],
-    face ? ['other sex', on('usual', '#5b3218', {yaw: 10}, item.kind === 'brows' || item.kind === 'lashes' ? 1 - g : g)] : ['running', on('strong', '#7a2f1c', {clip: 'run', time: .3, settle: .7, yaw: 120, span: .95})]
+    [item.kind === 'lashes' ? 'light skin' : 'light', on('tall', '#d9b77e', {yaw: 35})], [item.kind === 'lashes' ? 'dark skin, heavy' : 'grey, heavy', on('heavy', '#a9a7a3', {yaw: -35})],
+    item.kind === 'lashes' ? ['eyes shut', on('usual', '#2a1a12', {yaw: 10}, g, {expression: {blink: 1}})] : item.kind === 'brows' ? ['other sex', on('usual', '#5b3218', {yaw: 10}, 1 - g)]
+      : face ? ['chin up, red', on('usual', '#7a2f1c', {yaw: 10, clip: 'thinking', time: 1.2})] : ['running', on('strong', '#7a2f1c', {clip: 'run', time: .3, settle: .7, yaw: 120, span: .95})]
   ];
 }
 
 const FRAMES = 8;
 function animViews(item) {
-  const g = item.gender === 'male' ? 1 : item.gender === 'female' ? 0 : Number(item.id.length % 2), w = [TOP, JEANS, SHOES], view = {yaw: 30, span: 2.35, look: [0, 1, 0]};
+  const g = item.gender === 'male' ? 1 : item.gender === 'female' ? 0 : Number(item.id.length % 2), w = [TOP, JEANS, SHOES], view = {yaw: 30, span: 2.35, look: [0, 1, 0], ...item.keywords.includes('lying down') && {yaw: 70, span: 2.9, look: [0, .5, .1]}};
   return [...Array.from({length: FRAMES}, (_, i) => [`${(item.seconds * i / FRAMES).toFixed(1)} s`, {spec: {...BODIES.usual(g), wear: w}, view: {...view, clip: item.id, time: item.seconds * i / FRAMES}}]),
-    ['heavy', {spec: {...BODIES.heavy(1 - g), wear: w}, view: {...view, yaw: -40, clip: item.id, time: item.seconds * .4}}],
-    ['long robe', {spec: {...BODIES.tall(0), wear: [{id: pick(wear, 'abaya', 'gown')}, {id: 'shoes_flat'}]}, view: {...view, span: 2.5, look: [0, 1.05, 0], clip: item.id, time: item.seconds * .6}}]];
+    ['heavy', {spec: {...BODIES.heavy(1 - g), wear: w}, view: {...view, yaw: -10 - view.yaw, clip: item.id, time: item.seconds * .4}}],
+    ['long robe', {spec: {...BODIES.tall(0), wear: [{id: pick(wear, 'abaya', 'gown')}, {id: 'shoes_flat'}]}, view: {...view, span: view.span + .15, clip: item.id, time: item.seconds * .6 - .6, settle: .6}}]];
 }
 
 function propViews(item) {
-  const g = item.gender === 'male' ? 1 : 0, w = [TOP, JEANS, SHOES], at = item.props.find(p => p.at !== 'floor')?.at ?? 'floor';
+  const g = item.gender === 'male' ? 1 : 0, w = [TOP, JEANS, SHOES], touched = item.props.find(p => p.hand), at = touched?.hand ?? item.props.find(p => p.at !== 'floor')?.at ?? 'floor';
   const hand = at === 'floor' ? null : at === 'hand_l' ? 'left_hand_middle_1' : 'right_hand_middle_1', near = {look: hand ?? [0, .7, 0], span: hand ? .7 : 1.7};
-  const shot = (body, who, part, view) => ({spec: {...BODIES[body](who), wear: w}, view: {clip: item.id, time: item.seconds * part, ...view}});
+  const round = yaw => touched ? 180 + (at === 'hand_l' ? -yaw : yaw) : yaw; // a door or a button is seen from the person's side
+  const thrown = item.props.find(p => p.flies), pace = thrown ? 1.6 * thrown.to : 1; // what is thrown is seen while it is in the hand
+  const shot = (body, who, part, view) => ({spec: {...BODIES[body](who), wear: w}, view: {clip: item.id, time: item.seconds * part * pace, ...view}});
   return [['whole, front', shot('usual', g, .35, {yaw: 10, span: 2.35, look: [0, 1, 0]})], ['whole, side', shot('usual', g, .35, {yaw: 95, span: 2.35, look: [0, 1, 0]})],
-    ['close', shot('usual', g, .35, {yaw: 35, ...near})], ['close, other side', shot('usual', g, .6, {yaw: -60, ...near})], ['heavy, close', shot('heavy', 1 - g, .5, {yaw: 20, ...near})], ['tall, whole', shot('tall', 1 - g, .75, {yaw: -35, span: 2.6, look: [0, 1.1, 0]})]];
+    ['close', shot('usual', g, .35, {yaw: round(35), ...near})], ['close, other side', shot('usual', g, .6, {yaw: round(-60), ...near})], ['heavy, close', shot('heavy', 1 - g, .5, {yaw: round(20), ...near})], ['tall, whole', shot('tall', 1 - g, .75, {yaw: -35, span: 2.6, look: [0, 1.1, 0]})]];
 }
 
 const [part, parts] = flag('part', '1/1').split('/').map(Number), only = flag('only')?.split(','), slots = flag('slot')?.split(',');
@@ -104,7 +110,12 @@ try {
       const shots = [];
       for (const [label, {spec, view}] of views(item)) {
         try {
-          shots.push([label, await page.evaluate(([s, v]) => window.bench.show(s, v), [spec, view])]);
+          shots.push([label, await page.evaluate(async ([s, {eyes, ...v}]) => {
+            const picture = await window.bench.show(s, v);
+            if (!eyes) return picture;
+            const [a, b] = ['left_eye', 'right_eye'].map(name => window.bench.human.rig.byName.get(name).matrixWorld.elements);
+            return window.bench.view({...v, look: [(a[12] + b[12]) / 2, (a[13] + b[13]) / 2 + eyes[0], (a[14] + b[14]) / 2 + eyes[1]]});
+          }, [spec, view])]);
         } catch (error) {
           failed = true;
           console.error(`${item.id}, ${label}:`, error.message.split('\n')[0]);

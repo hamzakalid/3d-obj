@@ -32,18 +32,26 @@ meta, common: `id`, `images` (written by save_bound), `groups`:
 `[{start, count, image, cut, ...}]` (`image` = index into images, `cut` = alpha threshold, 0 = opaque).
 
 meta, wear only:
-- `layer`: 0 underwear and tights, .25 socks, .5 vests, 1 tops worn tucked in, 1.5 low shoes (under
-  trousers), 2 trousers, 2.5 tops worn loose, 3 boots (trousers go inside), 3.1 skirts and dresses,
-  4 knitwear and gloves, 5 jackets and suits, 6 robes, 6.5 glasses, 7 scarves and hoods, 8 hats.
-  `separate` in `cloth.js` keeps cloth of a higher layer outside cloth of a lower one.
+- `layer`: 0 underwear and tights, .25 socks, .5 vests, 1 tops worn tucked in, 1.3 skin-tight suits (into
+  the shoes), 1.5 low shoes (under trousers), 2 trousers, 2.5 tops worn loose, 3 boots (trousers go
+  inside), 3.1 skirts and dresses, 4 knitwear and gloves, 5 jackets and suits, 6 robes, 6.5 glasses, 7
+  scarves and hoods, 8 hats. `separate` in `cloth.js` keeps cloth of a higher layer outside cloth of a
+  lower one.
 - `rigid: true` for things that keep their shape and push softer cloth inwards (shoes, hats).
 - more in `groups`: `fabric` (cotton, crepe, canvas, denim, wool, knit, silk, spandex, leather,
-  rubber, plastic, metal, glass), `normal` (image index), `sides: 2`, `opacity`.
+  rubber, plastic, metal, glass), `normal` (image index), `sides` (2: seen from inside too; 1 with `cut`: from
+  outside only, for thin straps), `opacity`.
 - `hair`: `keep` (default), `cap` (hair is cut where the hat sits), `hide` (no hair, as under a hijab).
 - `mask`: index of an image whose R, G, B channels mark up to three recolourable regions,
   named in order by `regions` (`[{name, color}]`, also in the catalogue). A group may have a `mask` of its own.
 - array `cover`: one bit per GNM vertex (little-endian bits), set where the garment fully
   hides the body. The engine drops skin there, and inner garments under outer ones.
+
+Skirts, dresses and robes need nothing special in their file. `hangs` in `skirt.js` knows them by their cloth, which runs
+around both legs down to the hem. The engine ties what is below the hips to strings of extra bones (`Skirt`), and `drape.js`
+lets the strings fall over legs, seat and floor. A pose alone always gives the same folds; in a movement the cloth swings after
+the legs. Skin under a skirt, down to 6 cm above the hem, is drawn as a lining in the colour of the skirt, and a shirt ends just
+inside the waistband. For a chair or a stool to carry a skirt, its shape in `prop-shapes.js` says where the seat is (`seated`).
 
 meta, hair only:
 - `kind`: `hair`, `brows`, `lashes`, `beard`, `moustache`.
@@ -55,6 +63,8 @@ meta, hair only:
 - `groups[].gloss` (0..1, default 1) is how shiny a part is; `groups[].soft: true` means it lies on the skin
   and is only blended (brows, lashes, stubble, the short hairs along a hairline). `groups[].normal` is the
   index of a normal map (braids, locs, twists, curls), as in clothes.
+- `groups[].round: true`: a ball of coils, lit as one round body.
+- `overEars: true`: hangs down over the ears, so hair.js pushes it out where this person's ears stick out further.
 - `scalp` (0..1, default .85): how much the skin under the hair is painted in its colour. Low where partings show.
 
 arrays, hair only: `tone` u8 V x 2 (how open to the light, root to tip), `blink` f32 V x 3 (lashes: extra
@@ -91,7 +101,9 @@ movement once. The table is `PROPS` in `pipeline/s40_motion.py`; `python pipelin
 - `turn: [x, y, z]`: a correction in its own frame, in degrees.
 - `flies: true`: let go at `to`, it flies on. `waits`: until when it stands on the floor.
 - `far: "hand_l"`: for a pole in both hands, the hand nearer its working end (right if left out).
+- `turns: [from, to]`: while the free hand turns a page of the book. `taps: 3`: how often it taps on the phone.
 - `draw: [from, to]`: when a bow is drawn. `tip`: how far a watering can is tipped. `over: true`: a table above the knees.
+- `hand: "hand_l"|"hand_r"`: the hand that touches something on the floor. `opens: [from, to]`: while it holds the knob of a door.
 
 ## anim/<id>.pak
 meta `{id, fps, frames, loop, joints: [GNM joint names], travel: [x, z]}`; arrays `rot` i16
@@ -99,23 +111,37 @@ frames x joints x 4 (quaternion x,y,z,w times 32767; the joint's rotation relati
 rest pose, in the parent's frame), `root` f32 frames x 3 (hip offset from rest, in units of
 rest hip height, with steady travel removed; `travel` is that travel per second), `low` f32
 frames (height of the body's lowest point above the floor, in hip heights: 0 while anything
-touches the ground). Clips made for each sex are `<name>-female` and `<name>-male`.
+touches the ground), `feet` f32 frames x 2 (the same for the left and the right foot alone) and,
+only where somebody leans on them, `hands` f32 frames x 2.
+Clips made for each sex are `<name>-female` and `<name>-male`.
 
-The clips are made on the average body. `src/engine/contact.js` fits each pose to the person at
-hand: it moves the hips so that the lowest point of this body and these shoes is at `low`, and
-pushes arms and hands out of a wider body and its clothes.
+The clips are made on the average body, where `pipeline/motion.py` also mends what the sources
+do badly: wrists and elbows bent too far, feet and hands that slide or float, fists where a hand
+should hang. `src/engine/contact.js` fits each pose to the person at hand: it moves the hips so that
+the lowest point of this body and these shoes is at `low`, bends the legs until feet near the
+ground are as high as `feet` says, brings hands that carry weight to the ground (the back bends if
+the arms are too short), and pushes arms and hands out of a wider body and its clothes.
 
 ## skin/
 See `pipeline/s10_skin.py` and `src/engine/skin.js`. `sites` in its `index.json` are the places where moles and
 other blemishes may be: `[[u, v, image widths per metre, zone]]` (`src/engine/blemishes.js`).
 
 ## thumbs/
-The small pictures of clothes, hair and movements lie on sheets, `<wear|hair|anim>-<n>.webp`, 64 to each
-(8 x 8, 160 x 200 pixels every 208 rows; the numbers are in `src/app/thumbs.js`). `index.json` is
-`{folder: {id: [place, mark]}}`: place 70 is the 7th picture of sheet 1, and the mark is a hash of the pack the
-picture was made from. `node tools/thumbs.mjs [folder] [--only id,id]` draws what is new or changed and puts it on
-its sheet; several runs may work at the same time. The app shows names where a picture is missing.
-The grey mannequin wears plain grey underwear wherever the item leaves it bare.
+The small pictures the app shows for clothes, hair, movements, moods and lights. They are see-through and lie on
+sheets, `<wear|hair|anim|mood|light>-<sheet>.webp`: 20 to each (4 x 5, 320 x 400 pixels every 336 x 416; the numbers
+are in `src/app/thumbs.js`), with things of one sort together (`wear-top-0`, `anim-dance-1`), so that a list only
+loads what it shows. `index.json` is `{folder: {id: [sheet, place, mark]}}`; the mark is a hash of the packs and of the
+description the picture was made from.
+
+`node tools/thumbs.mjs [folder ...] [--only id,id] [--seconds 600] [--all]` draws what is new or changed and puts it on
+its sheet; several runs may work at the same time. After a change of the engine (cloth, hair, light) only `--all` draws
+everything again. What the pictures show stands in `tools/shots.mjs`: garments alone, hair on a head, movements with the
+people of a small cast. `dev/pictures.js` draws them in the page.
+
+## public/lineup
+The people of the first visit, cut out with the shadow at their feet: `<id>.webp` and `<id>-small.webp` for phones.
+Their words and seeds stand in `tools/lineup.mjs`, which `tools/thumbs.mjs` runs too; it writes `src/app/lineup.js`,
+where `code` opens exactly the person in the picture.
 
 ## public/credits
 `credits.json` `{works: [{name, author, url, use, license}], licences: [{id, name, file}]}` is what
@@ -156,8 +182,12 @@ drops everything else, so a new field needs a rule there.
 
 A link is the address of the page and `#p-<code>`; the same `p-<code>` alone can be copied and pasted where links do not
 work (inside another page), and lies in `localStorage` under `person` for the next visit. The code is
-`[version, text, seed, choices, spec]` as JSON, deflated, in base64 with `-0` for `+` and `-1` for `/`, so it holds nothing
-but letters, digits and hyphens.
+`[version, text, seed, choices, spec, scene]` as JSON, deflated, in base64 with `-0` for `+` and `-1` for `/`, so it holds nothing
+but letters, digits and hyphens. `scene` is `{paper: '#hex', light}`, with `light` an id from `LIGHTS` in
+`src/engine/set.js`; codes from before there were papers have none, and `checkScene` gives them the usual one.
+
+`localStorage` also holds `people`, everybody in My people as `[{code, name, wide, picture}]` (src/app/kept.js), `theme`
+(`light`, `dark` or `auto`) and `export`, the last target. The page works without any storage; it says so where that matters.
 
 ## How a person gets onto the stage
 `Human.build(spec)` in `src/engine/human.js`:
