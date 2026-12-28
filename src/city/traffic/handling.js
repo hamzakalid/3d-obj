@@ -1,61 +1,119 @@
-// How a car drives: gas, brakes, steering, what it bumps into. Pure numbers, no picture and no player, so that it can be tested alone.
+// How a car drives: engine and gears, brakes, steering, tyres that hold or slide, what it bumps into. Pure numbers, no picture and no player, so that it can be tested alone.
 //
-// The rear axle runs where the car points, the front one where the wheels point; what is left of sideways speed is rubbed off by the tyres,
-// quickly as a rule and slowly while the hand brake holds the rear wheels: that is the slide.
+// Two axles with weight on them, each with tyres that push sideways the more the further they are turned away from where they really go, up to about nine degrees; beyond that they slide.
+// Braking puts the weight on the front, a wheel that is held by its brake only rubs against its way and steers no more. A helping hand keeps whoever only has keys from spinning round.
 const USUAL = {gas: 5.4, stop: 9.5, aside: 7.2, lock: .62, quick: 1}; // of a car that says nothing else, see WAYS in kinds.js
-const HAND = 6.5, BACK = 5.5, REVERSE = 3.4; // metres a second, a second; BACK: fastest backwards, metres a second
-const GRIP = 9, SLIDE = 1.9; // how fast sideways speed goes
-const BUMP = .12, RUB = .2, SPIN = 2.2, STEP = .3, ROOM = .35; // how much a wall gives back, and how much it slows down who slides along it; radians a second that a bump turns the car at most; heights a wheel climbs; radius of the corners of a car
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const BACK = 5.5, REVERSE = 3.4; // metres a second: fastest backwards; metres a second, a second
+const G = 9.81, FIRM = 12.5, SHAPE = 1.45, RUBS = .92, EVEN = 1.06; // the curve of a tyre: how soon it holds and how much it lets go beyond its best; how well one holds that does not turn; brakes as a whole against `stop`
+const GEARS = [0, 5, 9.5, 15, 22, 31, 60], SHIFT = .17; // metres a second at which the next gear comes; seconds without pull between two
+const BUMP = .12, RUB = .2, SPIN = 2.6, STEP = .3, ROOM = .35; // how much a wall gives back, and how much it slows down who slides along it; radians a second that a bump turns the car at most; heights a wheel climbs; radius of the corners of a car
+const DENSE = 112; // kilogrammes for each cubic metre of the box round a car
+const ROAD = {grip: 1, drag: 0}, STILL = {x: 0, z: 0};
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), rise = (v, a, b) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+/** How much of its best a tyre holds at an angle between where it points and where it goes. */
+export const holds = angle => Math.sin(SHAPE * Math.atan(FIRM * angle));
 
 export class Handling {
   /**
    * solids: core/solids.js; size: {long, wide, high, front, base, way} of kinds.js; dry(x, z): whether a wheel may be there.
-   * Put it somewhere with put().
+   * Put it somewhere with put(). speed and side: metres a second ahead and to the left; spin: radians a second that it turns.
    */
   constructor(solids, size, dry = () => true) {
-    Object.assign(this, {solids, size, dry, way: {...USUAL, ...size.way}, x: 0, z: 0, y: 0, heading: 0, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, hit: 0, held: false, stuck: 0, glide: null});
+    Object.assign(this, {solids, size, dry, way: {...USUAL, ...size.way}, mass: size.long * size.wide * size.high * DENSE, weak: 0, bias: 0, gear: 1, turns: 850, shifting: 0, press: 0, locked: false, slips: {front: 0, rear: 0, spin: 0}, slope: 0, push: 0, blow: null, x: 0, z: 0, y: 0, heading: 0, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, hit: 0, held: false, stuck: 0, glide: null});
     const {long, wide} = size, hx = wide / 2 - ROOM, hz = long / 2 - ROOM, r = wide / 2, rows = Math.max(1, Math.ceil((long - wide) / (wide * .7)));
     // The car as round pieces: one at each corner, and big ones along its middle. [aside, ahead, radius]
     this.pieces = [[hx, hz, ROOM], [-hx, hz, ROOM], [hx, -hz, ROOM], [-hx, -hz, ROOM], ...Array.from({length: rows + 1}, (_, i) => [0, (long / 2 - r) * (1 - 2 * i / rows), r])];
     this.rear = size.front - size.base; // of the middle of the car; below zero
   }
-  put(x, y, z, heading) { Object.assign(this, {x, y, z, heading, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, stuck: 0, glide: null, good: {x, z, heading}}); return this; }
+  put(x, y, z, heading) { Object.assign(this, {x, y, z, heading, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, push: 0, press: 0, locked: false, gear: 1, slope: 0, stuck: 0, glide: null, good: {x, z, heading}}); return this; }
 
   /** Metres that the car needs to stand. */
   get stops() { return this.speed * this.speed / (2 * this.way.stop); }
 
   /**
-   * hands: {gas: 0..1, brake: 0..1, x: -1..1 (right), hand: bool}; top: metres a second that the ground allows; people: [{x, z, dx, dz, speed}] near by, whom the car never touches.
+   * hands: {gas: 0..1, brake: 0..1, x: -1..1 (right), hand: bool}; top: metres a second that the ground allows; people: [{x, z, dx, dz, speed}] near by, whom the car never touches;
+   * road: {grip: 1 on dry asphalt, drag: metres a second, a second, that soft ground takes}.
    */
-  update(seconds, {gas = 0, brake = 0, x = 0, hand = false}, {top = 25, people = []} = {}) {
-    const before = this.speed, from = this.heading; this.hit = 0; this.held = false;
+  update(seconds, {gas = 0, brake = 0, x = 0, hand = false}, {top = 25, people = [], road = ROAD} = {}) {
+    const before = this.speed, from = this.heading, {slips} = this; this.hit = 0; this.held = false; this.blow = null; slips.front = slips.rear = slips.spin = 0;
     if (this.glide) return this.slip(seconds);
+    top *= 1 - .3 * this.weak; gas *= 1 - .4 * this.weak; this.hill(seconds);
     for (let left = Math.min(seconds, .25); left > 1e-6;) {
       const s = Math.min(left, 1 / 60, .3 / Math.max(1, Math.abs(this.speed))); left -= s;
-      this.wheels(s, gas, brake, x, hand, top);
+      this.hands(s, gas, brake, x, hand, road);
       this.guard(s, people);
-      this.roll(s, hand, people);
+      const was = {x: this.x, z: this.z, heading: this.heading}, touched = people.map(p => Math.max(0, this.touches(p)));
+      const parts = Math.ceil(s / .006); for (let i = 0; i < parts; i++) this.tyres(s / parts, gas, brake, hand, top, road);
+      this.roll(was, touched, people);
     }
+    this.engine(seconds, gas);
     this.pull = seconds ? (this.speed - before) / seconds : 0;
     const way = Math.hypot(this.x - (this.was?.x ?? this.x), this.z - (this.was?.z ?? this.z)); this.was = {x: this.x, z: this.z};
     this.stuck = Math.max(gas, brake) > .3 && !this.held && way < .3 * seconds ? this.stuck + seconds : 0;
     if (this.stuck > 1) { this.stuck = 0; this.glide ??= this.loosen(); }
-    this.turning = seconds ? wrap(this.heading - from) / seconds : 0;
+    this.turning = seconds ? wrap(this.heading - from) / seconds : 0; this.push = this.turning * this.speed;
     return this;
   }
 
-  /** What engine, brakes and the steering wheel do. */
-  wheels(s, gas, brake, x, hand, top) {
-    let {speed} = this; const {size: {base}, way} = this, v = Math.abs(speed), slow = d => { speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - d * s); };
-    if (gas > .02 && speed > -.2) { if (speed < top * gas ** .5) speed += way.gas * gas * (1 - (Math.max(0, speed) / top) ** 2 * .85) * s; } else if (gas > .02) slow(way.stop * gas);
-    if (brake > .02 && speed > .2) slow(way.stop * brake); else if (brake > .02 && !hand && gas < .02) speed = Math.max(Math.min(speed, -BACK * brake), speed - REVERSE * brake * s);
-    if (hand) slow(HAND);
-    if (gas < .02 && brake < .02) slow(1.1 + .0022 * v * v);
-    if (speed > top) speed = Math.max(top, speed - 4.5 * s); // grass, or a narrow street
-    this.speed = speed;
-    const most = Math.min(way.lock, Math.atan(base * way.aside / Math.max(1, v * v))), goal = -x * most, quick = way.quick * (2.6 - 1.5 * Math.min(1, v / 22)) * (Math.abs(goal) < Math.abs(this.steer) ? 1.7 : 1);
+  /** How steep it goes up where the car points. */
+  hill(seconds) {
+    const {solids, x, z} = this, dx = Math.sin(this.heading) * 1.4, dz = Math.cos(this.heading) * 1.4, now = clamp((solids.ground(x + dx, z + dz) - solids.ground(x - dx, z - dz)) / 2.8, -.3, .3);
+    this.slope += (now - this.slope) * Math.min(1, seconds * 5);
+  }
+
+  /** The gear that fits, and how fast the engine turns in it. Gives way for a moment while the next one goes in. */
+  engine(seconds, gas) {
+    const v = Math.abs(this.speed), {gear} = this; this.shifting = Math.max(0, this.shifting - seconds);
+    if (this.speed > 0 && !this.shifting) { if (v > GEARS[gear] && gear < GEARS.length - 1) { this.gear++; this.shifting = SHIFT; } else if (gear > 1 && v < GEARS[gear - 1] * .82) this.gear = Math.max(1, GEARS.findIndex(t => v < t)); } else if (this.speed <= 0) this.gear = 1;
+    const low = GEARS[this.gear - 1], share = clamp((v - low) / (GEARS[this.gear] - low), -.3, 1.05), goal = this.slips.spin > .3 ? 5200 : v < .3 ? 850 + gas * 1700 : 1250 + (this.gear === 1 ? 0 : 500) + share * (this.gear === 1 ? 3000 : 2300) + gas * 450;
+    this.turns += (goal - this.turns) * Math.min(1, seconds * (this.shifting ? 14 : 8));
+  }
+
+  /** The steering wheel, which turns less far the faster one goes, and the foot on the brake. */
+  hands(s, gas, brake, x, hand, {grip}) {
+    const {size: {base}, way, speed, side} = this, v = Math.abs(speed), astray = v > 4 ? Math.atan2(side, v) : 0, fast = speed > 4 ? rise(Math.abs(astray), .06, .3) : 0;
+    const most = Math.min(way.lock, Math.atan(base * way.aside * (.35 + .65 * grip) / Math.max(1, v * v))), goal = clamp(-x * most + astray * fast * (hand ? .3 : .8) + this.bias * .02, -way.lock, way.lock); // in a slide the wheels turn by themselves to where the car goes, as they do in a real one
+    const quick = way.quick * (2.6 - 1.5 * Math.min(1, v / 22)) * (Math.abs(goal) < Math.abs(this.steer) || fast > .3 ? 1.7 : 1);
     this.steer += clamp(goal - this.steer, -quick * s, quick * s);
+    const foot = speed > .2 ? brake : speed < -.2 ? gas : 0; this.press += clamp(foot - this.press, -12 * s, 6.5 * s);
+    this.locked = v > 2.2 && this.press * EVEN > grip * (this.locked ? .88 : 1);
+  }
+
+  /** What engine, brakes and tyres do to the car in a very short time. */
+  tyres(s, gas, brake, hand, top, {grip, drag}) {
+    const {size: {base, front: a, high, long, wide}, way, rear, slips} = this, b = -rear, bulk = (long * long + wide * wide) / 12, best = way.stop * grip * EVEN, rises = high * .36; let {speed: u, side: w, spin: r} = this;
+    const v = Math.abs(u), sign = u < 0 ? -1 : 1, load = clamp((this.pull || 0) * rises / (base * G), -.3, .3), onFront = clamp(b / base - load, .15, .85), onRear = 1 - onFront;
+    let ahead = 0, slow = 0;
+    // The engine.
+    if (gas > .02 && u > -.2) { if (u < top * gas ** .5) ahead = Math.min(way.gas * gas * (1 - (Math.max(0, u) / top) ** 2 * .85) * (this.shifting ? .3 : 1), best * .75); }
+    else if (brake > .02 && u <= .2 && !hand && gas < .02) ahead = u > -BACK * brake ? -REVERSE * brake : 0;
+    if (gas < .02 && brake < .02) slow += (u > 0 ? [0, 1.35, 1.1, .85, .7, .6, .5][this.gear] : 1.2) + .0016 * v * v; // rolls out against the engine
+    slow += drag * Math.min(1, v / 3);
+    if (u > top) slow += 4.5; // grass, or a narrow street
+    // A tyre: its push to the side, and against the way when it does not turn. share: of the weight; at: metres before the middle; turned: how far the wheel is; held: 0..1 by the brake.
+    let sum = 0, turn = 0, along = 0;
+    const tyre = (share, at, turned, held, pull) => {
+      const c = Math.cos(turned), n = Math.sin(turned), across = w + r * at, f = u * c + across * n, l = across * c - u * n, angle = Math.abs(Math.atan2(l, Math.abs(f) + .4)), whole = best * share, stiff = 1 / (s * (1 + at * at / bulk)) * share;
+      const left = Math.sqrt(Math.max(.12, 1 - Math.min(1, pull / (whole || 1)) ** 2)); // what brakes and engine use is missing at the side
+      let side = -Math.sign(l) * Math.min(whole * holds(angle) * left, Math.abs(l) * stiff), back = 0;
+      if (held) { const way = Math.hypot(f, l) || 1, rub = Math.min(whole * RUBS, way * stiff); side = side * (1 - held) * .8 - l / way * rub * held; back = -f / way * rub * held; }
+      const px = back * c - side * n, py = side * c + back * n; along += px; sum += py; turn += py * at / bulk;
+      return angle;
+    };
+    const stop = this.press * best, front = tyre(onFront, a, this.steer, this.locked ? .82 : 0, Math.max(stop * onFront * .9, Math.abs(ahead) * .6)), back = tyre(onRear, rear, 0, hand ? .93 : 0, stop * onRear * .8);
+    if (stop > .01) slow += stop * ((this.locked ? .18 : 1) * onFront + (hand ? .07 : 1) * onRear);
+    const steep = v < .4 && gas < .02 && brake < .02 ? 0 : -G * this.slope;
+    const before = u; u += (along + ahead + steep) * s; const rub = Math.min(Math.abs(u), slow * s); u -= Math.sign(u) * rub;
+    if ((this.press > .3 || hand) && before * u < 0) u = 0;
+    w += sum * s; r += turn * s;
+    // The helping hand: turns no faster than the wheels ask for, a little of it also in a slide.
+    const astray = Math.atan2(w, Math.max(1, u)); if (Math.hypot(u, w) > 3 && u > -1) r += (Math.max(0, u) * Math.tan(this.steer) / base - r) * Math.min(1, (hand ? 1.5 + 6 * rise(Math.abs(astray), .5, .95) : 1.6 + 8 * rise(Math.abs(astray), .08, .3)) * s);
+    if (gas < .02 && brake < .02 && Math.abs(u) < .06 && Math.abs(w) < .2) u = 0;
+    const c = Math.cos(r * s), n = Math.sin(r * s); this.speed = u * c + w * n; this.side = w * c - u * n; this.spin = r; // where it goes does not turn with the car
+    this.heading += r * s; const dx = Math.sin(this.heading), dz = Math.cos(this.heading); this.x += (dx * this.speed + dz * this.side) * s; this.z += (dz * this.speed - dx * this.side) * s;
+    const fast = Math.hypot(u, w), much = rise(fast, 1.5, 5);
+    slips.front = Math.max(slips.front, this.locked ? much : rise(front, .15, .4) * much); slips.rear = Math.max(slips.rear, hand ? rise(fast, 1, 4) : rise(back, .15, .4) * much);
+    slips.spin = Math.max(slips.spin, hand && gas > .6 && fast < 3 ? 1 : gas > .9 && v < 2.6 && grip < .85 ? .6 : 0);
   }
 
   /** Slows down for whoever is where the car is about to be. */
@@ -71,18 +129,8 @@ export class Handling {
     if (Math.abs(speed) > most) { this.speed = ahead * Math.max(most, Math.abs(speed) - stop * 1.7 * s); this.held = true; }
   }
 
-  /** Moves the car on and out of whatever it ran into. */
-  roll(s, hand, people) {
-    const {rear, size: {base}} = this, was = {x: this.x, z: this.z, heading: this.heading};
-    let dx = Math.sin(was.heading), dz = Math.cos(was.heading);
-    const touched = people.map(p => Math.max(0, this.touches(p)));
-    const turn = this.speed * Math.tan(this.steer) / base * (hand && Math.abs(this.speed) > 4 ? 1.55 : 1) * s, rx = this.x + dx * rear + (dx * this.speed + dz * this.side) * s, rz = this.z + dz * rear + (dz * this.speed - dx * this.side) * s;
-    this.heading += turn + this.spin * s; this.spin *= Math.exp(-6 * s);
-    dx = Math.sin(this.heading); dz = Math.cos(this.heading);
-    this.x = rx - dx * rear; this.z = rz - dz * rear;
-    // The way it went before does not turn with the car: part of it is sideways now.
-    if (hand) this.side -= this.speed * Math.sin(turn);
-    this.side *= Math.exp(-(hand ? SLIDE : GRIP) * s);
+  /** Out of whatever it ran into, and back if somebody was in the way. */
+  roll(was, touched, people) {
     this.bounce();
     this.y = this.solids.floor(this.x, this.z, this.y + STEP);
     if (people.some((p, i) => this.touches(p) > touched[i] + 1e-4)) { Object.assign(this, was); this.speed = this.side = this.spin = 0; this.held = true; }
@@ -94,7 +142,7 @@ export class Handling {
     return Math.min(long / 2 + .3 - Math.abs(px * dx + pz * dz), wide / 2 + .24 - Math.abs(px * dz - pz * dx));
   }
 
-  /** Out of walls, trees and other cars, turning along them; not into the sea. */
+  /** Out of walls, trees and other cars, turning along them; not into the sea. What can be moved (a solid with `strike`) is pushed away as its weight allows. */
   bounce() {
     const {pieces, solids, size: {long, high}} = this, P = this.probe ??= {x: 0, y: 0, z: 0}, heavy = long * long / 5;
     let clear = false;
@@ -113,17 +161,21 @@ export class Handling {
       clear = false;
       const arm = lz * nx - lx * nz, share = 1 / (1 + arm * arm / heavy); // part of the push turns the car, the rest moves it
       this.x += nx * deepest * share; this.z += nz * deepest * share; this.heading += clamp(deepest * share * arm / heavy, -.05, .05);
-      const vx = dx * this.speed + dz * this.side, vz = dz * this.speed - dx * this.side, into = -(vx * nx + vz * nz);
+      const other = this.meets(this.x + lx, this.z + lz), theirs = other?.speeds?.() ?? STILL, ratio = other ? this.mass / other.mass : 0;
+      const vx = dx * this.speed + dz * this.side, vz = dz * this.speed - dx * this.side, into = -((vx - theirs.x) * nx + (vz - theirs.z) * nz);
       if (into > 0) {
-        this.hit = Math.max(this.hit, into);
-        const k = into * (1 + BUMP) * (.35 + .65 * share), along = Math.hypot(vx + nx * into, vz + nz * into), rub = 1 - Math.min(1, RUB * into / (along || 1)), wx = (vx + nx * into) * rub + nx * (k - into), wz = (vz + nz * into) * rub + nz * (k - into);
-        this.speed = wx * dx + wz * dz; this.side = (wx * dz - wz * dx) * .5;
-        this.spin = clamp(this.spin + k * arm / heavy, -SPIN, SPIN);
+        const firm = .35 + .65 * share, k = into * (1 + BUMP) / (1 / firm + ratio * 1.4), gone = k / (firm * (1 + BUMP)), along = Math.hypot(vx + nx * into, vz + nz * into), rub = 1 - Math.min(1, RUB * gone / (along || 1)), wx = (vx + nx * into) * rub + nx * (k - into), wz = (vz + nz * into) * rub + nz * (k - into);
+        if (gone > this.hit) { this.hit = gone; this.blow = {ahead: lx * dx + lz * dz, aside: lx * dz - lz * dx, nx: nx * dz - nz * dx, nz: nx * dx + nz * dz, force: gone, soft: Boolean(other)}; }
+        this.speed = wx * dx + wz * dz; this.side = (wx * dz - wz * dx) * .8;
+        this.spin = clamp(this.spin * (1 - Math.min(.6, into * .1)) + k * arm / heavy, -SPIN, SPIN);
+        other?.strike({x: this.x + lx, z: this.z + lz, nx: -nx, nz: -nz, dv: k * ratio, force: gone, by: this});
       }
     }
     // Wedged in: back to where it last stood free.
     if (!clear && this.inside()) { const {good} = this; Object.assign(this, good); this.speed *= -.2; this.side = this.spin = 0; } else this.good = {x: this.x, z: this.z, heading: this.heading};
   }
+  /** What can be moved at a place that was touched. */
+  meets(x, z) { let one = null; this.solids.near(x - .75, z - .75, x + .75, z + .75, s => { if (!s.strike) return false; one = s; return true; }); return one; }
   /** The deepest thing between the round pieces: posts, trunks and the corners of walls. */
   pierced(dx, dz) {
     const {solids, size: {long, wide, high}, y} = this, reach = Math.hypot(long, wide) / 2; let best = null;

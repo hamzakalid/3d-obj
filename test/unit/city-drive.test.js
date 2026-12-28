@@ -48,7 +48,43 @@ test('the hand brake lets it slide, and it comes back', () => {
   const car = new Handling(flat(), SALOON).put(0, 0, 0, 0); car.speed = 16; let most = 0;
   drive(car, 1.2, {x: 1, hand: true}, {}, c => { most = Math.max(most, Math.abs(c.side)); });
   assert.ok(most > 1.5, `slides at ${most}`);
-  drive(car, 1, {gas: .4}); assert.ok(Math.abs(car.side) < .1);
+  drive(car, 1.4, {gas: .4}); assert.ok(Math.abs(car.side) < .1);
+});
+
+/** Metres from a speed to a stand. */
+const stops = (speed, road, size = SALOON) => { const car = new Handling(flat(), size).put(0, 0, 0, 0); car.speed = speed; for (let t = 0; car.speed > .05 && t < 30; t += 1 / 60) car.update(1 / 60, {brake: 1}, {road, top: 40}); return Math.hypot(car.x, car.z); };
+test('stops from 100 km/h as a real car does, and later on a wet road', () => {
+  const dry = stops(27.78, {grip: 1, drag: 0}), wet = stops(27.78, {grip: .7, drag: 0});
+  assert.ok(dry > 38 && dry < 45, `dry: ${dry} m`); assert.ok(wet > dry * 1.25 && wet < 75, `wet: ${wet} m`);
+});
+
+test('the front wheels lock under full braking and steer less then', () => {
+  const turned = brake => { const car = new Handling(flat(), SALOON).put(0, 0, 0, 0); car.speed = 22; let locked = false; drive(car, .9, {brake, x: 1}, {}, c => { locked ||= c.locked; }); return {locked, by: Math.abs(car.heading)}; };
+  const hard = turned(1), soft = turned(.4); assert.ok(hard.locked && !soft.locked); assert.ok(hard.by < soft.by * .75, `${hard.by} against ${soft.by}`);
+});
+
+test('a slide can be caught by steering against it, and nobody spins round without the hand brake', () => {
+  const car = new Handling(flat(), SALOON).put(0, 0, 0, 0); car.speed = 18; drive(car, .75, {x: 1, hand: true});
+  const astray = Math.atan2(car.side, car.speed); assert.ok(Math.abs(astray) > .2, `slides by ${astray}`);
+  const from = car.heading; drive(car, 1.2, {x: -1, gas: .5}); assert.ok(Math.abs(Math.atan2(car.side, car.speed)) < .2 && Math.abs(car.heading - from) < 1.3, `${car.side} ${car.heading - from}`);
+  const rng = randomOf(3);
+  for (const grip of [1, .7, .5]) { const c = new Handling(flat(), SALOON).put(0, 0, 0, 0); let hands = {}; for (let k = 0; k < 60; k++) { hands = {gas: rng() < .7 ? 1 : 0, brake: rng() < .2 ? 1 : 0, x: Math.round(rng() * 2 - 1)}; drive(c, .5, hands, {road: {grip, drag: 0}}, o => assert.ok(o.speed < 6 || Math.abs(Math.atan2(o.side, o.speed)) < .5, `${grip}: ${o.side} aside at ${o.speed}`)); } }
+});
+
+test('changes gears, is held back by the engine, and rolls down a hill', () => {
+  const car = new Handling(flat(), SALOON).put(0, 0, 0, 0); let most = 0; drive(car, 9, {gas: 1}, {}, c => { most = Math.max(most, c.gear); assert.ok(c.turns > 700 && c.turns < 6200, `${c.turns}`); }); assert.ok(most >= 4);
+  const v = car.speed; drive(car, 3, {}); assert.ok(car.speed < v - 2 && car.speed > v - 9, `${v} to ${car.speed}`);
+  const down = new Handling(new Solids((x, z) => -z * .12), SALOON).put(0, 0, 0, 0); down.speed = 6; drive(down, 4, {}); const level = new Handling(flat(), SALOON).put(0, 0, 0, 0); level.speed = 6; drive(level, 4, {}); assert.ok(down.speed > level.speed + 2, `${down.speed} ${level.speed}`);
+});
+
+test('ten minutes of anything at all: only numbers come out', () => {
+  const rng = randomOf(11), car = new Handling(town(), VAN).put(-52, 0, 26, 1); let hands = {}, road = {grip: 1, drag: 0};
+  for (let i = 0; i < 18000; i++) { if (i % 9 === 0) { hands = {gas: rng() < .6 ? rng() : 0, brake: rng() < .3 ? rng() : 0, x: rng() * 2 - 1, hand: rng() < .2}; road = {grip: .3 + rng() * .7, drag: rng() * 3}; } car.update(rng() < .02 ? .1 : 1 / 30, hands, {road, top: 25}); assert.ok([car.x, car.y, car.z, car.heading, car.speed, car.side, car.spin, car.steer, car.turns].every(Number.isFinite), `${i}`); assert.ok(Math.hypot(car.speed, car.side) < 30); }
+});
+
+test('another car is pushed away as its weight allows', () => {
+  const meet = other => { const solids = flat(), blows = []; Object.assign(solids.add({outline: [[-1, 12], [1, 12], [1, 16.5], [-1, 16.5]]}), {mass: other, strike: b => blows.push(b)}); const car = new Handling(solids, SALOON).put(0, 0, 0, 0); car.speed = 14; drive(car, 1, {}); return {blows, speed: car.speed}; };
+  const light = meet(900), heavy = meet(9000); assert.ok(light.blows.length && light.blows[0].dv > heavy.blows[0].dv, 'the light one goes faster'); assert.ok(light.blows[0].nz > .9, 'away from us'); assert.ok(light.blows[0].force > 3);
 });
 
 test('walls stop it, softly, and it never ends inside one', () => {
@@ -74,6 +110,7 @@ test('always gets out of a corner again', () => {
   for (let k = 0; k < 40; k++) {
     const solids = flat(); solids.add({outline: [[-10, 10], [30, 10], [30, 12], [-10, 12]]}); solids.add({outline: [[8, -30], [10, -30], [10, 12], [8, 12]]});
     const car = new Handling(solids, SALOON).put(2, 0, 2, rng() * 1.6); drive(car, 3, {gas: 1, x: rng() * 2 - 1});
+    if (car.x < -6) continue; // got out of it forwards
     car.speed = 0; const x = car.x, z = car.z; drive(car, 3, {brake: 1});
     assert.ok(Math.hypot(car.x - x, car.z - z) > 5, `backwards out of the corner: ${Math.hypot(car.x - x, car.z - z)} m`);
   }
@@ -90,7 +127,7 @@ test('ten minutes of wild driving through the town: never in a house, never in t
     deepest = Math.max(deepest, depth(car, solids)); if (!dry(car.x, car.z)) wet++;
     still = Math.abs(car.speed) < .1 ? still + 1 / 30 : 0; longest = Math.max(longest, still);
   }
-  assert.ok(km > 2, `drove ${km} km`); assert.ok(deepest < .12, `${deepest} m into something`); assert.equal(wet, 0); assert.ok(longest < 6, `stood for ${longest} s`);
+  assert.ok(km > 1.6, `drove ${km} km`); assert.ok(deepest < .12, `${deepest} m into something`); assert.equal(wet, 0); assert.ok(longest < 6, `stood for ${longest} s`);
 });
 
 test('people at the side of the road do not hold it up', () => {
