@@ -113,8 +113,8 @@ export class Fleet {
       if (!car.seen) continue;
       if (dark < ground.instanceMatrix.count && !set.model.slim) { T.makeScale(set.model.size[0] + .5, 1, set.model.size[2] + .35).setPosition(0, .012, 0); M.multiplyMatrices(car.matrix, T).toArray(ground.instanceMatrix.array, dark++ * 16); }
       if (car.lamps.front > .1 && night > .25 && car.far < 110) for (const front of [true, false]) if (beams < light.instanceMatrix.count) {
-        const {size: [wide, , long]} = set.model, deep = front ? car === first ? 21 : 15 : 4, own = car === first && front ? 2.1 : 1; // the player drives by them
-        T.makeScale(wide * (front ? 3.1 : 1.7), 1, front ? deep : -deep).setPosition(0, .03, (front ? 1 : -1) * (long / 2 + deep / 2 - .1));
+        const {size: [wide, , long]} = set.model, mine = car === first && front, deep = front ? mine ? 27 : 15 : 4, own = mine ? 3.6 : 1; // the player drives by them
+        T.makeScale(wide * (mine ? 4 : front ? 3.1 : 1.7), 1, front ? deep : -deep).setPosition(0, .03, (front ? 1 : -1) * (long / 2 + deep / 2 - .1));
         M.multiplyMatrices(car.matrix, T).toArray(light.instanceMatrix.array, beams * 16);
         light.geometry.attributes.glow.array.set(front ? [.17 * night * own, .155 * night * own, .12 * night * own, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
       }
