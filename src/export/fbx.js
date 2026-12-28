@@ -354,12 +354,12 @@ async function paint(writer, pictures) {
     return textures.get(path);
   };
   for (const [i, m] of materials.entries()) {
-    const tint = m.color.map((c, k) => c * (m.shade?.[k] ?? 1)), {rough, metal} = average(m), shine = (1 - rough) ** 2 * 100, clear = m.alpha !== 'opaque' && m.map, body = m.map ? [1, 1, 1] : tint, glow = m.emissive ?? [0, 0, 0];
+    const tint = m.color.map((c, k) => c * (m.shade?.[k] ?? 1)), {rough, metal} = average(m), shine = (1 - rough) ** 2 * 100, clear = m.alpha !== 'opaque' && m.map, glass = m.map ? 0 : 1 - m.opacity, body = m.map ? [1, 1, 1] : tint, glow = m.emissive ?? [0, 0, 0];
     const id = scene.add('Material', m.name, '', [['Version', [102]], ['ShadingModel', ['phong']], ['MultiLayer', [0]], list(
-      color('EmissiveColor', glow), amount('EmissiveFactor', 1), color('AmbientColor', [0, 0, 0]), amount('AmbientFactor', 0), color('DiffuseColor', body), amount('DiffuseFactor', 1), color('TransparentColor', clear ? [1, 1, 1] : [0, 0, 0]), amount('TransparencyFactor', clear ? 1 : 0),
+      color('EmissiveColor', glow), amount('EmissiveFactor', 1), color('AmbientColor', [0, 0, 0]), amount('AmbientFactor', 0), color('DiffuseColor', body), amount('DiffuseFactor', 1), color('TransparentColor', clear || glass ? [1, 1, 1] : [0, 0, 0]), amount('TransparencyFactor', clear ? 1 : glass),
       color('SpecularColor', [1, 1, 1]), amount('SpecularFactor', .25 * (m.specular ?? 1)), amount('ShininessExponent', shine), color('ReflectionColor', [1, 1, 1]), amount('ReflectionFactor', metal),
       // The same once more under the names that Unity looks for.
-      vector('Emissive', glow), vector('Ambient', [0, 0, 0]), vector('Diffuse', body), vector('Specular', [1, 1, 1]), double('Shininess', shine), double('Opacity', 1), double('Reflectivity', metal))]);
+      vector('Emissive', glow), vector('Ambient', [0, 0, 0]), vector('Diffuse', body), vector('Specular', [1, 1, 1]), double('Shininess', shine), double('Opacity', 1 - glass), double('Reflectivity', metal))]);
     writer.materials.set(i, id);
     if (m.map) {
       const map = await texture(m.map, 'color', tint, `${m.name}_Color`);

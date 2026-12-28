@@ -1,7 +1,7 @@
 // The README.txt of the ZIP files: what to click in the program, in order, with the names that this character has.
 
 const either = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
-const named = (character, alpha) => either(character.materials.filter(m => m.alpha === alpha).map(m => m.name));
+const named = (character, alpha) => either(character.materials.filter(m => m.alpha === alpha && m.map).map(m => m.name));
 const speedOf = ({travel}) => Math.hypot(...travel);
 
 /** Breaks a line before it gets longer than 96 letters. `mark` goes in front of the first one, spaces before the others. */
@@ -45,6 +45,7 @@ function unity(character, {file, script, cutoff}) {
   ...chapter('Good to know', points([
     hair && `The script knows the Built-in and the Universal pipeline. In the High Definition pipeline, tick Alpha Clipping on the hair materials yourself (threshold ${cutoff}).`,
     things && `${things}: objects of their own in the FBX file. Each movement shows the ones it uses and shrinks the others to nothing.`,
+    things && 'If they stay away in a movement: Animation tab, Mask, Definition Create From This Model, then tick them under Transform and Apply.',
     'With a Humanoid rig, the person can play other humanoid animations, too.']))];
 }
 

@@ -80,6 +80,21 @@ export function seated({positions, indices}, before, now) {
   return P;
 }
 
+/**
+ * The stage draws hair twice, solid and then with soft edges. Returns the `groups` of its geometry that go into a file, each part once:
+ * solid if it can be, soft where it lies on the skin. The layers of a beard close above the skin show the same picture as the
+ * one on it and go with it: cut out by their clear parts, they would be a crust of flakes.
+ */
+export function hairLayers(groups, materials) {
+  const look = g => materials[g.materialIndex], solid = groups.filter(g => !look(g).transparent);
+  const skin = groups.filter(g => look(g).transparent && !solid.some(s => s.start === g.start)), above = [], cut = [];
+  for (const g of solid) {
+    const under = skin.find(s => look(s).map === look(g).map);
+    if (under) above.push({...g, materialIndex: under.materialIndex}); else cut.push(g);
+  }
+  return [...skin, ...above, ...cut];
+}
+
 const UNDER = [-.004, .02], RIM = .006; // metres: how far outside or inside of the hat hair may be; what stays above its edge
 
 /** Leaves out hair that is wholly under one of the `hats`, as seen from the middle of the head. */

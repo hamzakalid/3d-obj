@@ -61,7 +61,7 @@ export const hairName = (chain, at, naming) => {
 
 /** A name that is safe in every file system and program: `Black suit (slim)` -> `Black_suit_slim`. */
 export const safeName = (text, other = 'Character') =>
-  text.normalize('NFKD').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || other;
+  (text.normalize('NFKD').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || other).replace(/^(con|prn|aux|nul|(com|lpt)\d)$/i, '$&_'); // Windows keeps these
 
 /** Hands out names, each only once: `Oak`, `Oak_2`, ... Upper and lower case count as the same. */
 export function unique(used = new Set()) {

@@ -75,14 +75,14 @@ export class Materials {
 
   /** Returns the number of the new material. `name` must be safe for files. */
   add(m, name, kind) {
-    // Objects are all marked see-through on the stage, so that they can come and go softly.
-    const most = this.most[kind] ?? Infinity, blend = m.transparent && kind !== 'object', cut = m.alphaTest > 0 && !blend, clear = cut || blend;
+    // Objects are all marked see-through on the stage, so that they can come and go softly; glass is so when it is there.
+    const {solid = 1} = m.userData, most = this.most[kind] ?? Infinity, blend = m.transparent && (kind !== 'object' || solid < 1), cut = m.alphaTest > 0 && !blend, clear = cut || blend;
     const {aoMap: ao, roughnessMap: rough} = m, metal = m.metalness > 0 ? 255 : 0;
     const orm = (ao || rough) && this.picture(rough ?? ao, `${name}_ORM`, {most, change: data => {
       for (let i = 0; i < data.length; i += 4) { if (!ao) data[i] = 255; if (!rough) data[i + 1] = 255; data[i + 2] = metal; }
     }});
     this.list.push({
-      name, kind, color: m.color.toArray(), opacity: blend ? m.opacity : 1, roughness: m.roughness, metalness: m.metalness,
+      name, kind, color: m.color.toArray(), opacity: !blend ? 1 : kind === 'object' ? solid : m.opacity, roughness: m.roughness, metalness: m.metalness,
       map: m.map && this.picture(m.map, `${name}_Color`, {most, clear}),
       normalMap: m.normalMap && this.picture(m.normalMap, `${name}_Normal`, {most, change: m.normalScale.y > 0 ? downwards : null}),
       ormMap: orm || null,

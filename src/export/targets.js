@@ -32,7 +32,7 @@ export const TARGETS = [
     gather: {pose: 't', names: 'godot', twist: 'keep'}},
   {id: 'blender', name: 'Blender', file: 'GLB file', options: ['clips', 'detail'], detail: 'full',
     blurb: 'The whole character in full detail, with bones, face shapes and movements.',
-    steps: ['In Blender, choose File, Import, glTF 2.0.', 'Pick the file you saved.', 'Press the space bar to play the movement.', 'The other movements are in the Action Editor.'],
+    steps: ['In Blender, choose File, Import, glTF 2.0.', 'Pick the file you saved.', 'Press the space bar to play the movement. To see it again and again, set End in the Timeline to its last frame.', 'The other movements are in the Action Editor.'],
     gather: {pose: 'rest', names: 'plain', twist: 'keep'}},
   {id: 'web', name: 'Web', file: 'small GLB file', options: ['clips', 'detail'], detail: 'game',
     blurb: 'The smallest file, for three.js, Babylon.js and PlayCanvas.',
@@ -58,6 +58,9 @@ export const TARGETS = [
 
 export const targetOf = id => TARGETS.find(t => t.id === id) ?? (() => { throw new Error(`Unknown target ${id}`); })();
 
+/** What a file is called, without its ending. The files for two programs never have the same name. */
+export const savedName = (id, name) => `${safeName(name)}${['vrm', 'ar'].includes(id) ? '' : `-${id}`}`;
+
 /** The character as `id` needs it. Same options as exportFor(). */
 export async function characterFor(id, library, spec, {clips = [spec.animation], detail, pose, name = 'Character', now, onStep, signal} = {}) {
   const target = targetOf(id), can = option => target.options.includes(option);
@@ -76,10 +79,9 @@ export async function characterFor(id, library, spec, {clips = [spec.animation],
 export async function exportFor(id, library, spec, options = {}) {
   const target = targetOf(id), {onStep = () => {}, signal = null} = options, tools = {onStep, signal};
   const character = await characterFor(id, library, spec, options), file = safeName(character.name), notes = [];
-  const saved = ['vrm', 'ar'].includes(id) ? file : `${file}-${id}`; // or the files for two programs would have the same name
   if (spec.strands) notes.push('The strand hair was replaced by the nearest ordinary style.');
   const write = async text => { signal?.throwIfAborted(); onStep(text); await new Promise(next => setTimeout(next)); };
-  const done = (bytes, type, extension) => ({blob: bytes instanceof Blob ? bytes : new Blob([bytes], {type}), filename: `${saved}.${extension}`, notes});
+  const done = (bytes, type, extension) => ({blob: bytes instanceof Blob ? bytes : new Blob([bytes], {type}), filename: `${savedName(id, character.name)}.${extension}`, notes});
 
   await write('Writing the file…');
   if (['godot', 'blender', 'web'].includes(id)) {

@@ -5,9 +5,10 @@ import {inflateRawSync} from 'node:zlib';
 import {parsePak} from '../../src/lib/pak.js';
 import {boneName, hairName, NAMINGS, ROLES, safeName, twistName, unique} from '../../src/export/names.js';
 import {back, deformed, frozen, matrix, merged, placed, posed, product, rebind, restPlaces, rooted, sharedRoll, shortWay, tidyWeights, times, tPose, turned} from '../../src/export/pose.js';
-import {seated, Surface, withoutCovered} from '../../src/export/layers.js';
+import {hairLayers, seated, Surface, withoutCovered} from '../../src/export/layers.js';
 import {compacted, simplified} from '../../src/export/simplify.js';
 import {capsule} from '../../src/export/springs.js';
+import {savedName, TARGETS} from '../../src/export/targets.js';
 import {crc32, zip} from '../../src/export/zip.js';
 import {mulberry32} from '../../src/engine/body.js';
 
@@ -67,9 +68,35 @@ test('every bone has a name of its own in every engine', () => {
   assert.equal(twistName('leftLowerArm', 2, 3, 'unreal'), 'lowerarm_twist_01_l'); // the one at the wrist
 });
 
+test('Unity and Unreal find all the bones they know', () => {
+  const both = list => ['Left', 'Right'].flatMap(side => list.map(n => side + n)), fingers = (names, parts) => names.flatMap(f => parts.map(p => f + p));
+  // UnityEngine.HumanBodyBones without Jaw
+  const unity = ['Hips', 'Spine', 'Chest', 'UpperChest', 'Neck', 'Head', ...both(['UpperLeg', 'LowerLeg', 'Foot', 'Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'Toes', 'Eye',
+    ...fingers(['Thumb', 'Index', 'Middle', 'Ring', 'Little'], ['Proximal', 'Intermediate', 'Distal'])])];
+  assert.deepEqual(roles.map(r => boneName(r, 'unity')).sort(), unity.sort());
+  // The mannequin of Unreal Engine 5, as far as it goes; eyes are ours.
+  const manny = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'head', ...['l', 'r'].flatMap(side => ['clavicle', 'upperarm', 'lowerarm', 'hand', 'thigh', 'calf', 'foot', 'ball', 'eye',
+    ...fingers(['thumb', 'index', 'middle', 'ring', 'pinky'], ['_01', '_02', '_03'])].map(n => `${n}_${side}`))];
+  assert.deepEqual(roles.map(r => boneName(r, 'unreal')).sort(), manny.sort());
+});
+
+test('files for different programs have different names', () => {
+  assert.deepEqual(TARGETS.map(t => savedName(t.id, 'Anna B.')), ['Anna_B-unity', 'Anna_B-unreal', 'Anna_B-godot', 'Anna_B-blender', 'Anna_B-web', 'Anna_B', 'Anna_B-vrm0', 'Anna_B', 'Anna_B-other']); // the two short ones end in .vrm and .usdz
+});
+
+test('the layers of a beard stay soft, hair is cut out', () => {
+  const material = (map, transparent) => ({map, transparent}), group = (start, materialIndex) => ({start, count: 3, materialIndex}), [strands, stubble] = ['strands', 'stubble'];
+  // As on the stage: the solid parts, then everything with soft edges. The part at 3 lies on the skin, the one at 6 above it.
+  const materials = [material(strands, false), material(stubble, false), material(strands, true), material(stubble, true), material(stubble, true)];
+  const layers = hairLayers([group(0, 0), group(6, 1), group(0, 2), group(3, 3), group(6, 4)], materials);
+  assert.deepEqual(layers.map(g => [g.start, g.materialIndex]), [[3, 3], [6, 3], [0, 0]]);
+  assert.deepEqual(hairLayers([group(0, 0), group(0, 2)], materials).map(g => g.materialIndex), [0]);
+});
+
 test('names are safe for files and never given twice', () => {
   assert.equal(safeName('Black suit (slim)'), 'Black_suit_slim');
   assert.equal(safeName('  '), 'Character');
+  assert.deepEqual(['Con', 'COM1', 'Connie'].map(n => safeName(n)), ['Con_', 'COM1_', 'Connie']); // Windows
   const name = unique(new Set(['hips']));
   assert.deepEqual(['Oak', 'oak', 'Hips', 'Oak'].map(name), ['Oak', 'oak_2', 'Hips_2', 'Oak_3']);
 });

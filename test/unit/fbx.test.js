@@ -117,6 +117,17 @@ test('an FBX file holds the bones, the mesh, its shape and the movements', async
   assert.ok(last('Standing still', 'Cup', 'Lcl Scaling', 'X')[1] < .001, 'an object that is not used is not to be seen');
 });
 
+test('glass is written as clear, everything else as solid', async () => {
+  const see = async change => {
+    const character = sample();
+    Object.assign(character.materials[0], change);
+    const cloth = objects(read((await writeFbx(character)).file)).named('Material', 'Cloth');
+    return [...property(cloth, 'TransparencyFactor'), ...property(cloth, 'Opacity')]; // Unity reads the second
+  };
+  near(await see({}), [0, 1], 1e-6);
+  near(await see({alpha: 'blend', opacity: .25}), [.75, .25], 1e-6);
+});
+
 test('units, axes and back sides follow the program', async () => {
   const metres = objects(read((await writeFbx(sample(), {unit: 'm'})).file));
   near(property(metres.named('Model', 'Hips'), 'Lcl Translation'), [0, 1, 0], 1e-6);

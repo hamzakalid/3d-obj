@@ -27,7 +27,7 @@ import {finishNormals, follow} from '../engine/bound.js';
 import {Human} from '../engine/human.js';
 import {nearestHair} from '../engine/strand-styles.js';
 import {faceMoves, LASHES} from './faces.js';
-import {withoutCovered} from './layers.js';
+import {hairLayers, withoutCovered} from './layers.js';
 import {boneName, hairName, ROLES, safeName, twistName, unique} from './names.js';
 import {back, frozen, merged, rebind, restPlaces, rooted, sharedRoll, times, tPose} from './pose.js';
 import {FPS, record} from './record.js';
@@ -92,11 +92,12 @@ function readMesh(mesh, live, lift, {name, kind, material, layers}) {
     const sum = weights[i] + weights[i + 1] + weights[i + 2] + weights[i + 3];
     for (let k = i; k < i + 4; k++) { weights[k] /= sum; joints[k] = weights[k] ? to[a.skinIndex.array[k]] : 0; }
   }
-  const groups = layers.map(g => {
-    const start = indices.length;
-    for (let i = g.start; i < g.start + g.count; i++) indices.push(index.array[i]);
-    return {start, count: g.count, material: material(g.materialIndex)};
-  }).filter(g => g.count);
+  const groups = [];
+  for (const {start, count, materialIndex} of layers) if (count) {
+    const own = material(materialIndex), last = groups.at(-1);
+    if (last?.material === own) last.count += count; else groups.push({start: indices.length, count, material: own});
+    for (let i = start; i < start + count; i++) indices.push(index.array[i]);
+  }
   return {name, kind, positions, normals: numbers(a.normal, 3), uvs: numbers(a.uv, 2), colors: a.color ? numbers(a.color, 3) : null,
     indices: Uint32Array.from(indices), groups, joints, weights, morphs: []};
 }
@@ -229,10 +230,9 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
     }
     for (const piece of human.hair) {
       const {mesh, item: {id, pak}} = piece, all = [mesh.material].flat(), {kind} = pak.meta, title = safeName(about(hair, id)?.name ?? id);
-      // The stage draws hair twice, solid and then with soft edges. Files get each part once: solid if it can be, soft where it lies on the skin.
-      const solid = mesh.geometry.groups.filter(g => !all[g.materialIndex].transparent), layers = [...mesh.geometry.groups.filter(g => !solid.includes(g) && !solid.some(s => s.start === g.start)), ...solid];
+      const layers = hairLayers(mesh.geometry.groups, all), solid = layers.some(g => !all[g.materialIndex].transparent);
       const own = readMesh(mesh, live, lift, {name: names.node(title), kind: kind === 'moustache' ? 'beard' : kind, layers,
-        material: once(i => materials.add(all[i], names.material(solid.length && all[i].transparent ? `${title}_Roots` : title), 'hair'))});
+        material: once(i => materials.add(all[i], names.material(solid && all[i].transparent ? `${title}_Roots` : title), 'hair'))});
       if (own.colors) for (const {material} of own.groups) materials.list[material].shade = [0, 1, 2].map(k => own.colors.reduce((s, v, i) => (i % 3 === k ? s + v : s), 0) * 3 / own.colors.length);
       meshes.push({...own, morphs: pak.meta.followFace ? followMorphs(piece, moves) : []});
     }
