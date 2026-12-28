@@ -6,30 +6,30 @@ import {openBundle, parsePak} from '../../lib/pak.js';
 export const PLAIN = 255; // layer of what has no picture
 const WIDE = 'veh_parts'; // twice as wide as high: lies in two layers
 
-/** A strip of square pictures as a texture array. */
-async function strip(url, side) {
-  const bitmap = await createImageBitmap(await (await fetch(url)).blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'}), w = bitmap.width, layers = bitmap.height / w, data = new Uint8Array(side * side * 4 * layers);
+/** Strips of square pictures, one after the other, as a texture array. */
+async function strips(urls, side) {
+  const bitmaps = await Promise.all(urls.map(async url => createImageBitmap(await (await fetch(url)).blob(), {colorSpaceConversion: 'none', premultiplyAlpha: 'none'}))), w = bitmaps[0].width, all = bitmaps.flatMap(b => Array.from({length: b.height / w}, (_, i) => [b, i])), layers = all.length, data = new Uint8Array(side * side * 4 * layers);
   const g = new OffscreenCanvas(side, side).getContext('2d', {willReadFrequently: true});
   g.imageSmoothingQuality = 'high';
-  for (let i = 0; i < layers; i++) { g.clearRect(0, 0, side, side); g.drawImage(bitmap, 0, i * w, w, w, 0, 0, side, side); data.set(g.getImageData(0, 0, side, side).data, i * side * side * 4); }
-  bitmap.close();
+  for (const [i, [bitmap, k]] of all.entries()) { g.clearRect(0, 0, side, side); g.drawImage(bitmap, 0, k * w, w, w, 0, 0, side, side); data.set(g.getImageData(0, 0, side, side).data, i * side * side * 4); }
+  bitmaps.forEach(b => b.close());
   const t = new THREE.DataArrayTexture(data, side, side, layers);
   Object.assign(t, {colorSpace: THREE.SRGBColorSpace, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, needsUpdate: true});
   t.onUpdate = () => { t.image.data = null; }; // the graphics card has it now
   return t;
 }
 
-/** Fetches everything. files: address of public/city/. Gives {models: id -> {..., levels: {near: {solid, clear}, far, wheel, wheel2, steer}}, looks}. */
+/** Fetches everything. files: address of public/city/. Gives {models: id -> {..., levels: {near: {solid, clear}, far, wheel, wheel2, steer}}, looks, layers: names of the pictures}. */
 export async function loadModels(files, {side = 512} = {}) {
   const at = name => new URL(`cars/${name}`, files).href;
-  const [about, bundle, looks] = await Promise.all([fetch(at('cars.json')).then(r => r.json()), fetch(at('models.paks')).then(r => r.arrayBuffer()), strip(at('looks.webp'), side)]), packs = openBundle(bundle), models = new Map();
+  const bytes = name => fetch(at(name)).then(r => r.arrayBuffer()), [about, first, second, looks] = await Promise.all([fetch(at('cars.json')).then(r => r.json()), bytes('models.paks'), bytes('morecars.paks'), strips([at('looks.webp'), at('morelooks.webp')], side)]), packs = {...openBundle(first), ...openBundle(second)}, models = new Map();
   for (const car of about.cars) {
     const pak = await parsePak(packs[car.id].slice().buffer), levels = {};
     for (const {name} of pak.meta.levels) levels[name] = cut(pak, name, about, name === 'near');
     for (const seat of car.seats) seat.roof = roofOver(levels.near.solid, seat.at);
     models.set(car.id, {...car, levels});
   }
-  return {models, looks};
+  return {models, looks, layers: about.layers};
 }
 
 /** How high the roof is over the head of whoever has a seat; Infinity without one. */

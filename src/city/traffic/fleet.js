@@ -1,20 +1,21 @@
 // Draws all vehicles: one instanced mesh per model and level of detail. Near ones have wheels that turn and glass to look through, far ones are one simple shape.
 // Who drives where is not known here: show(cars) reads {model, paint, at, matrix ...} as traffic.js keeps them.
 import * as THREE from 'three/webgpu';
-import {abs, attribute, cameraPosition, dot, float, int, interleavedGradientNoise, ivec2, max, mix, normalWorld, normalize, positionGeometry, positionWorld, pow, screenCoordinate, select, smoothstep, step, texture, textureLoad, uniform, uv, varying, vec3, vertexIndex} from 'three/tsl';
+import {abs, attribute, cameraPosition, float, int, ivec2, max, mix, positionGeometry, positionWorld, pow, smoothstep, textureLoad, uniform, uv, varying, vec3, vertexIndex} from 'three/tsl';
 import {FULL, SIMPLE} from '../world/town.js';
-import {PLAIN} from './models.js';
+import {Coat} from './coat.js';
 
+const ABOUT = 12; // numbers for each car: see dress()
 const NEAR = 25, SLACK = 1.1, EDGE = 22; // metres; the slack keeps a car on the border from flickering; EDGE: over how many it appears at the end of sight
 const SLICES = 14, ROUND = 6, INSIDE = .93, INNER = 10; // the plain shape that throws the shadows of cars further off, and of all in the wide rings; the layer that only the inner ring of shadows sees, see things/herd.js
 const M = new THREE.Matrix4(), T = new THREE.Matrix4(), W = new THREE.Matrix4(), V = new THREE.Vector3(), BALL = new THREE.Sphere(), FRUSTUM = new THREE.Frustum();
 
 export class Fleet {
-  /** most: cars of one model that can be drawn at once; close: how many get the full level; shade: metres up to which cars throw shadows; rings: whether there are world/shadows.js, whose inner ring alone needs every part. */
-  constructor({models, looks}, {most = 128, close = 6, shade = 55, reach = 190, rings = false} = {}) {
+  /** most: cars of one model that can be drawn at once; close: how many get the full level; shade: metres up to which cars throw shadows; rings: whether there are world/shadows.js, whose inner ring alone needs every part; world: of the city, for what cars mirror; rich: lacquer as a layer of its own on the near ones. */
+  constructor({models, looks, layers}, {most = 128, close = 6, shade = 55, reach = 190, rings = false, world = null, rich = true} = {}) {
     Object.assign(this, {models, looks, most, close, shade, reach, group: new THREE.Group(), power: uniform(6), edge: uniform(reach), stats: {near: 0, far: 0}, fresh: 4});
     this.group.name = 'cars';
-    const body = this.paint(true), bare = this.paint(false), clear = this.glass(), instanced = (geometry, material, count, shadow, extra) => {
+    const coat = this.coat = new Coat({looks, layers, power: this.power, edge: this.edge, world, rich}), distant = coat.body(false), body = coat.body(true), bare = coat.parts(), clear = coat.glass(), instanced = (geometry, material, count, shadow, extra) => {
       const g = new THREE.BufferGeometry(); g.setIndex(geometry.index); for (const [k, a] of Object.entries({...geometry.attributes, ...extra})) g.setAttribute(k, a);
       const mesh = new THREE.InstancedMesh(g, material, count);
       Object.assign(mesh, {frustumCulled: false, castShadow: Boolean(shadow), receiveShadow: true, count: 0, visible: false, matrixAutoUpdate: false}); mesh.instanceMatrix.setUsage(THREE.StreamDrawUsage); mesh.instanceMatrix.array.fill(0);
@@ -22,10 +23,10 @@ export class Fleet {
       this.group.add(mesh);
       return mesh;
     };
-    const about = count => Object.fromEntries(['dress', 'lamps'].map(k => [k, new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.StreamDrawUsage)]));
+    const about = count => { const all = new THREE.InstancedInterleavedBuffer(new Float32Array(count * ABOUT), ABOUT).setUsage(THREE.StreamDrawUsage); return Object.fromEntries(['dress', 'lamps', 'more'].map((k, i) => [k, new THREE.InterleavedBufferAttribute(all, 4, i * 4)])); }; // one buffer, because WebGPU takes no more than eight
     this.sets = new Map();
     for (const [id, m] of models) {
-      const far = about(most), near = about(close), set = {model: m, far: instanced(m.levels.far, body, most, false, far), solid: instanced(m.levels.near.solid, body, close, 'near', near), clear: instanced(m.levels.near.clear, clear, close, false, near)};
+      const far = about(most), near = about(close), set = {model: m, far: instanced(m.levels.far, distant, most, false, far), solid: instanced(m.levels.near.solid, body, close, 'near', near), clear: instanced(m.levels.near.clear, clear, close, false, near)};
       set.clear.instanceMatrix = set.solid.instanceMatrix; set.clear.renderOrder = 3;
       set.wheels = ['wheel', 'wheel2'].filter(k => m.levels[k]).map(k => ({of: m.wheels.filter(w => w.mesh === k), mesh: instanced(m.levels[k], bare, close * m.wheels.filter(w => w.mesh === k).length, false)}));
       this.sets.set(id, set);
@@ -48,34 +49,6 @@ export class Fleet {
 
   // ---- materials
 
-  /** Everything solid. dressed: with the paint and the lamps of each car. */
-  paint(dressed) {
-    const m = new THREE.MeshStandardNodeMaterial(), {rgb, skin, plain, stuff} = this.surface();
-    let color = rgb, rough = stuff.x;
-    if (dressed) {
-      const dress = varying(attribute('dress', 'vec4')), lamps = varying(attribute('lamps', 'vec4')), group = stuff.w.mul(255), on = k => step(abs(group.sub(k)), .5), side = varying(step(0, positionGeometry.x));
-      color = mix(rgb, rgb.mul(dress.rgb), stuff.z);
-      rough = mix(stuff.x, float(.2), stuff.z); // polished
-      const turn = max(step(abs(lamps.z.sub(side.mul(2).sub(1))), .1), step(1.5, lamps.z));
-      m.emissiveNode = rgb.mul(on(1).mul(lamps.x).mul(1.6).add(on(2).mul(lamps.y)).add(on(3).mul(turn)).add(on(4).mul(lamps.w)).add(on(5).mul(.35))).mul(this.power);
-      const letters = plain.or(skin.a.greaterThan(.5)), far = positionWorld.distance(cameraPosition);
-      m.maskShadowNode = letters; m.maskNode = letters.and(interleavedGradientNoise(screenCoordinate.xy).lessThan(dress.w)).and(far.add(interleavedGradientNoise(screenCoordinate.xy).mul(EDGE)).lessThan(this.edge)); // comes out of the haze grain by grain, not all at once, and goes like that when it is taken away
-    }
-    Object.assign(m, {colorNode: color, roughnessNode: rough, metalnessNode: stuff.y, name: dressed ? 'car' : 'car parts'});
-    return m;
-  }
-  surface() {
-    const tone = attribute('tone', 'vec4'), stuff = varying(attribute('stuff', 'vec4')), layer = varying(tone.a.mul(255).add(.5)).setInterpolation(THREE.InterpolationSamplingType.FLAT), plain = layer.greaterThan(PLAIN - .5);
-    const skin = texture(this.looks, uv()).depth(int(select(plain, float(0), layer)));
-    return {rgb: mix(skin.rgb, vec3(1), step(PLAIN - .5, layer)).mul(varying(tone.rgb)), skin, plain, stuff};
-  }
-  /** Glass, darker and more like a mirror the flatter one looks at it, and the lettering on doors. */
-  glass() {
-    const m = new THREE.MeshStandardNodeMaterial({transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1}), {rgb, skin, plain, stuff} = this.surface();
-    const slant = pow(float(1).sub(max(dot(normalWorld, normalize(cameraPosition.sub(positionWorld))), 0)), 3);
-    Object.assign(m, {colorNode: rgb.mul(select(plain, float(.35), float(1))), roughnessNode: stuff.x, metalnessNode: float(0), opacityNode: select(plain, mix(.4, .92, slant), skin.a), name: 'car glass'});
-    return m;
-  }
   /** The soft dark under a car. */
   dark() {
     const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetUnits: -16 /* no factor: far off and at a flat angle it would come out before houses */, name: 'dark under cars'}), p = abs(uv().mul(2).sub(1)), soft = (v, from) => float(1).sub(smoothstep(from, 1, v));
@@ -173,15 +146,18 @@ export class Fleet {
   dispose() { this.group.removeFromParent(); this.group.traverse(o => { if (o.isInstancedMesh) { o.geometry.dispose(); o.material.dispose(); o.dispose(); } }); this.looks.dispose(); }
 }
 
-function dress({dress, lamps}, i, {paint, here = 1, lamps: {front, back, turn, reverse}}) {
-  const a = dress.array, b = lamps.array, o = i * 4;
-  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here; b[o] = front; b[o + 1] = back; b[o + 2] = turn; b[o + 3] = reverse;
+/** What is told about each car: its paint and how much of it is there; its lamps {front, back (brake lights: 1, more for brighter), turn, reverse}; kind of paint, dirt, dents, blue lights (0 off, 1 and 2 one after the other). */
+function dress({dress: {data: {array: a}}}, i, {paint, here = 1, coat = PLAINLY, dents = 0, flash = 0, driver, lamps: {front, back, turn, reverse}}) {
+  const o = i * ABOUT;
+  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here; a[o + 4] = front; a[o + 5] = back; a[o + 6] = turn; a[o + 7] = reverse;
+  a[o + 8] = coat.kind; a[o + 9] = coat.dirt; a[o + 10] = dents; a[o + 11] = driver ? flash : 0;
 }
+const PLAINLY = {kind: 0, dirt: .2};
 function fill(mesh, count) {
   mesh.count = count; mesh.visible = count > 0;
   if (!count) return;
   mesh.instanceMatrix.needsUpdate = true; if (mesh.columns) mesh.columns.needsUpdate = true;
-  for (const k of ['dress', 'lamps', 'row', 'glow']) if (mesh.geometry.attributes[k]) mesh.geometry.attributes[k].needsUpdate = true;
+  for (const k of ['dress', 'row', 'glow']) if (mesh.geometry.attributes[k]) mesh.geometry.attributes[k].needsUpdate = true;
 }
 
 /** Something that nobody sees and that throws a shadow. local: where its corners are in what the instance's matrix places. */

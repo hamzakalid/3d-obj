@@ -16,10 +16,13 @@ const RIM = {r: .183, thick: .014, bus: 1.3}; // metres from the axle of a steer
 const TOP = {avenue: 25, street: 16.7, local: 11}, OPEN = 8.5; // metres a second that one can drive there
 const HOURS = [[0, .3], [5, .25], [7.5, .9], [9, 1], [16, .95], [18.5, 1], [22, .6], [24, .3]]; // how many of the town's cars are out
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4(), FRUSTUM = new THREE.Frustum(), BALL = new THREE.Sphere(), damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+const BLUE = new Set(['police', 'ambulance']);
 const DRIVE = {en: 'Drive', ar: 'قيادة'}, RIDE = {en: 'Ride along', ar: 'اركب معه'};
 export const NAMES = {
   compact: {en: 'Small car', ar: 'سيارة صغيرة'}, hatchback: {en: 'Hatchback', ar: 'سيارة هاتشباك'}, saloon: {en: 'Saloon car', ar: 'سيارة صالون'}, minivan: {en: 'Family van', ar: 'سيارة عائلية'}, suv: {en: 'Off-roader', ar: 'سيارة دفع رباعي'},
-  van: {en: 'Delivery van', ar: 'سيارة توصيل'}, taxi: {en: 'Taxi', ar: 'سيارة أجرة'}, bus: {en: 'Bus', ar: 'حافلة'}
+  van: {en: 'Delivery van', ar: 'سيارة توصيل'}, taxi: {en: 'Taxi', ar: 'سيارة أجرة'}, bus: {en: 'Bus', ar: 'حافلة'},
+  sport: {en: 'Sports car', ar: 'سيارة رياضية'}, coupe: {en: 'Coupé', ar: 'سيارة كوبيه'}, pickup: {en: 'Pickup', ar: 'شاحنة بيك أب'}, offroad: {en: 'Open-country car', ar: 'سيارة جبلية'}, wagon: {en: 'Estate car', ar: 'سيارة ستيشن'},
+  police: {en: 'Police car', ar: 'سيارة شرطة'}, ambulance: {en: 'Ambulance', ar: 'سيارة إسعاف'}, garbage: {en: 'Refuse lorry', ar: 'شاحنة نظافة'}
 };
 
 export class Traffic {
@@ -30,7 +33,7 @@ export class Traffic {
     if (play) { Object.assign(play.modes, {drive: Drive, ride: Ride}); this.offers = (at, heading) => this.offer(at, heading); play.providers.add(this.offers); }
     const loaded = this.loaded = await loadModels(files, {side: {low: 256, middle: 512, high: 1024}[level.id]});
     for (const m of loaded.models.values()) if (m.id === 'bicycle') m.slim = true;
-    this.fleet = new Fleet(loaded, {close: {low: 5, middle: 8, high: 12}[level.id], shade: level.id === 'low' ? 26 : 55, reach: level.drive, rings: Boolean(city.world?.shadows)});
+    this.fleet = new Fleet(loaded, {close: {low: 5, middle: 8, high: 12}[level.id], shade: level.id === 'low' ? 26 : 55, reach: level.drive, rings: Boolean(city.world?.shadows), world: city.world, rich: level.id !== 'low'});
     scene.add(this.fleet.group);
     this.dry = dryLand(plan, {inside, onLine});
     this.streets = new Grid(16);
@@ -52,7 +55,7 @@ export class Traffic {
     return {id, model, kind: model, color, paint: m.paint ?? paintOf(color), ...sizesOf(m), at: [0, 0, 0], heading: 0, speed: 0, v: 0, steer: 0, brake: 0, parked: false, driver: null, spin: 0, y: 0, matrix: new THREE.Matrix4(), lamps: {front: 0, back: 0, turn: 0, reverse: 0}, sway: {pitch: 0, roll: 0, up: 0}, off: false, ...more};
   }
   park(p) {
-    const {model, color} = p, id = `p${p.id}`, car = this.vehicle(id, model, color, {parked: true, off: true, home: {p: [p.at[0], 0, p.at[1]], h: p.turn}});
+    const {model, color, coat} = p, id = `p${p.id}`, car = this.vehicle(id, model, color, {coat, parked: true, off: true, home: {p: [p.at[0], 0, p.at[1]], h: p.turn}});
     this.cars.set(id, car);
     this.stand(car, car.home.p, car.home.h);
   }
@@ -155,6 +158,7 @@ export class Traffic {
   lamps(car, night) {
     const {lamps} = car, lit = night > .35 ? 1 : 0;
     lamps.front = lit; lamps.back = Math.max(lit * .32, car.brake ? 1 : 0); lamps.reverse = car.speed < -.2 ? 1 : 0;
+    if (BLUE.has(car.model)) { const beat = this.city.clock.time * 2.2 % 1; car.flash = car.driver === 'town' && Math.floor(car.coat.dirt * 1000) % 3 ? 0 : beat % .5 > .4 || beat % .25 > .18 ? 0 : beat < .5 ? 1 : 2; } // always when a player drives; two flashes on one side, two on the other
     lamps.turn = car.turn && this.city.clock.time % .8 < .42 ? car.turn : 0;
   }
 
