@@ -10,7 +10,8 @@ export class Me extends Body {
     const turn = ++this.busy;
     this.city.tell('dressing', true);
     try {
-      const code = `p-${await packLink(state)}`, done = await this.dress(state.spec);
+      // Others need the looks only; the words somebody wrote stay with them.
+      const code = `p-${await packLink({text: '', seed: state.seed, choices: {}, spec: {...state.spec, animation: undefined}})}`, done = await this.dress(state.spec);
       if (turn !== this.busy || done === false) return false;
       Object.assign(this, {code: code.length <= 2400 ? code : null, spec: state.spec, state});
       this.city.tell('me', this);

@@ -3,11 +3,30 @@
 <head>
 <meta charset="utf-8">
 <title>Anytown</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>html, body { margin: 0; height: 100%; background: #9fb4bd; overflow: hidden; } canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="description" content="A living city for everybody. Choose who you are, walk in, and meet whoever is there: on foot, in a car, by day and by night. Open source.">
+<meta name="claude:search" content="Anytown is an open-source, open-world city game in a web page. Pick a realistic 3D person or describe one in a few words, in English or Arabic, and walk, run, drive, sit down, dance and talk in a city by the sea together with everybody else who has the page open.">
+<meta name="theme-color" content="#1c4c72">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231c4c72'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='4' fill='none' stroke='%23fff' stroke-width='1.5'/%3E%3Cpath d='M7 25V13l5-3v15M13.5 25V7L19 9.5V25M20.5 25V14l4.5 2v9' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+html, body { margin: 0; height: 100%; background: #9fb4bd; overflow: hidden; }
+canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.waiting { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #f8f5ee; color: #1b1c1c; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+.waiting b { padding: 10px 20px; border-radius: 7px; background: #1c4c72; color: #fff; box-shadow: inset 0 0 0 2px #1c4c72, inset 0 0 0 3.5px #fff; font-size: 22px; }
+.waiting p { max-width: 46ch; margin: 0; padding: 0 20px; }
+</style>
+<script>
+addEventListener('error', ({target}) => { if (target.localName === 'script') { document.querySelector('.waiting .trouble').hidden = false; document.querySelector('.waiting .soon').hidden = true; } }, true); // before any of our own code is there
+</script>
 </head>
 <body>
-<canvas id="city" tabindex="0"></canvas>
+<canvas id="city" tabindex="0" role="application" aria-label="The city"></canvas>
+<div class="waiting">
+<b>Anytown <span lang="ar" dir="rtl">أيّ مدينة</span></b>
+<p class="soon" role="status">Loading. <span lang="ar" dir="rtl">جارٍ التحميل.</span></p>
+<div class="trouble" role="alert" hidden><p>Parts of the page did not arrive. Load it again, or open it in its own tab.</p><p lang="ar" dir="rtl">لم تصل أجزاء من الصفحة. أعد تحميلها أو افتحها في نافذة مستقلة.</p></div>
+<noscript><p>This page draws a city in 3D and needs JavaScript. <span lang="ar" dir="rtl">تحتاج هذه الصفحة إلى JavaScript.</span></p></noscript>
+</div>
 <script type="module" src="./src/city/main.js"></script>
 </body>
 </html>

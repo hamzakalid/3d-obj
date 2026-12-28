@@ -15,7 +15,7 @@ const BOTH = new Set(['idle', 'look-around', 'yawn', 'walk', 'stroll', 'sit', 's
 /** What can be done while walking. mask: which part of the body; once: seconds of the clip to play, else until quiet(). */
 export const GESTURES = {
   wave: {clip: 'wave', mask: 'right', once: true}, phone: {clip: 'phone-call', mask: 'right'}, text: {clip: 'phone-text', mask: 'both'}, clap: {clip: 'clap', mask: 'both', once: true},
-  point: {clip: 'point', mask: 'right', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'right', once: true}
+  point: {clip: 'point', mask: 'left', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'left', once: true}
 };
 /** The jump clip in seconds: bent knees, off the ground, on the ground, up again. */
 const JUMP = {bend: 9 / 24, off: 11.5 / 24, land: 32 / 24, up: 41 / 24};
@@ -82,6 +82,13 @@ export class Mover {
       this.ahead = this.reach; // whoever still stands does so in front of the seat
       this.push({id: 'sit-down', time: 0, fade: .25, z: loop.hipZ[0] - down.hipZ[1], then: how, rate: this.sex === 'female' ? 1.7 : 1.25});
     }
+    return true;
+  }
+  /** Another way of sitting for whoever sits already: 'sit', 'sit-talk', 'sit-table'. */
+  settle(how) {
+    const {layers} = this, c = this.clip(how), base = this.clip('sit');
+    if (this.state !== 'sit' || !c || !base || layers.length !== 1 || layers[0].then || layers[0].id === how) return false;
+    this.push({id: how, time: 0, fade: .6, z: base.hipZ[0] - c.hipZ[0]});
     return true;
   }
   /** Stands up; onShift(metres forwards) is called when the person has to be moved off the seat, in the same frame. atOnce: out of a car. */

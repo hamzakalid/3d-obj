@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import {Human} from '../../engine/human.js';
 import {Player} from '../../engine/motion.js';
 import {shareOf} from './bones.js';
+import {UNDER} from './light.js';
 import {Mover} from './mover.js';
 
 const SIDE = new THREE.Vector3(), Q = new THREE.Quaternion(), HEAD = new THREE.Quaternion(), dot4 = (a, b, i) => a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
@@ -67,8 +68,8 @@ class Strider extends Player {
   settle(high, tracks) {
     const {contact, rig} = this, sits = tracks.reduce((s, t) => s + (t.mask ? 0 : t.weight * (/^(sit|drive)/.test(t.id ?? '') ? this.seated(t) : t.id?.startsWith('stand-up') ? 1 - this.seated(t) : 0)), 0);
     if (!sits) return;
-    contact.solve(rig.root.position);
-    const up = Math.max(-.12, Math.min(.12, high - (contact.heights()[0] - contact.sole))) * sits;
+    // The seat lies a little below the joints of the hips (light.js does the same); the lowest point of a driver is the shin.
+    const up = Math.max(-.12, Math.min(.12, high - (rig.root.position.y - UNDER * rig.restHips.y))) * sits;
     rig.root.position.y += up;
     contact.solve(rig.root.position);
     for (const leg of contact.legs) contact.moveEnd(leg, SIDE.set(0, -up, 0));

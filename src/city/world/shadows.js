@@ -9,7 +9,7 @@ export class RingShadows extends THREE.ShadowBaseNode {
   static get type() { return 'RingShadows'; }
 
   /** rings: [{reach: metres from the viewer, pixels, every: frames between two pictures at most (0: only when needed)}]. */
-  constructor(light, viewer, rings = [{reach: 16, pixels: 2048, every: 1}, {reach: 64, pixels: 2048, every: 3}, {reach: 260, pixels: 2048, every: 0}]) {
+  constructor(light, viewer, rings) {
     super(light);
     this.viewer = viewer; // an Object3D or anything with .position
     this.across = uniform(new THREE.Vector3(1, 0, 0)).setGroup(renderGroup);
@@ -17,12 +17,23 @@ export class RingShadows extends THREE.ShadowBaseNode {
     this.toLight = new THREE.Vector3();
     this.frame = 0;
     this.pictures = 0; // how many were drawn, for measuring
-    this.rings = rings.map(({reach, pixels, every}, i) => {
-      const source = new Source(), s = light.shadow.clone(), c = s.camera, texel = 2 * reach / pixels;
-      Object.assign(c, {left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 900}); c.updateProjectionMatrix();
-      s.mapSize.set(pixels, pixels); s.autoUpdate = false; s.needsUpdate = true; s.bias = -.00004 * (1 + i * 2); s.normalBias = .02 + texel * 1.4; s.radius = i ? 1.6 : 2;
+    // Always three, so that another level needs no new shaders; one that the level does not have covers nothing.
+    this.rings = [0, 1, 2].map(i => {
+      const source = new Source(), s = light.shadow.clone();
+      Object.assign(s.camera, {near: 1, far: 900}); s.autoUpdate = false; s.bias = -.00004 * (1 + i * 2); s.radius = i ? 1.6 : 2;
       source.shadow = s;
-      return {reach, every, texel, source, shadow: s, node: shadow(source, s), middle: uniform(new THREE.Vector3()).setGroup(renderGroup), drawn: null, dirty: true};
+      return {source, shadow: s, node: shadow(source, s), wide: uniform(1).setGroup(renderGroup), middle: uniform(new THREE.Vector3()).setGroup(renderGroup)};
+    });
+    this.tune(rings);
+  }
+
+  /** Other rings, for another level. */
+  tune(rings) {
+    this.rings.forEach((r, i) => {
+      const {reach, pixels, every} = rings[i] ?? {reach: .01, pixels: 16, every: 0}, {shadow: s} = r, c = s.camera;
+      Object.assign(r, {reach, every, texel: 2 * reach / pixels, off: !rings[i], drawn: null, dirty: true});
+      r.wide.value = reach; s.mapSize.set(pixels, pixels); s.normalBias = .02 + r.texel * 1.4;
+      Object.assign(c, {left: -reach, right: reach, top: reach, bottom: -reach}); c.updateProjectionMatrix();
     });
   }
 
@@ -34,7 +45,7 @@ export class RingShadows extends THREE.ShadowBaseNode {
     return Fn(() => {
       this.setupShadowPosition(builder);
       const lit = float(1).toVar('ringShadow');
-      const from = r => { const d = positionWorld.sub(r.middle); return max(abs(dot(d, this.across)), abs(dot(d, this.along))).div(r.reach); };
+      const from = r => { const d = positionWorld.sub(r.middle); return max(abs(dot(d, this.across)), abs(dot(d, this.along))).div(r.wide); };
       // Each ring fades into the next over its outer tenth; beyond the last one all is lit.
       const share = float(1).toVar('ringShare');
       for (const r of this.rings) If(share.greaterThan(.002), () => {
@@ -61,6 +72,7 @@ export class RingShadows extends THREE.ShadowBaseNode {
     }
     const at = this.viewer.position;
     for (const r of this.rings) {
+      if (r.off && r.drawn) { r.shadow.needsUpdate = false; continue; }
       const moved = r.drawn ? r.drawn.distanceTo(at) : Infinity, due = r.every && this.frame % r.every === 0;
       r.shadow.needsUpdate = r.dirty || due || moved > r.reach * .12;
       if (!r.shadow.needsUpdate) continue;

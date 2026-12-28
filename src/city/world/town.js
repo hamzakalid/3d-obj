@@ -2,10 +2,13 @@
 // and blend into each other over half a second.
 import * as THREE from 'three/webgpu';
 import {Cells, CELL} from './cells.js';
+import {mapOfLand} from './shores.js';
 import {meshOf} from './surface-material.js';
 import {MIRRORED} from './water.js';
 
 const BLEND = .5; // seconds
+/** Layers: cells in full detail, for the eye and the sharpest shadows; and cells in their simple form, which the wide shadows are made of. (Layer 0 has everything else.) */
+export const FULL = 6, SIMPLE = 7;
 
 export class Town {
   /**
@@ -20,7 +23,13 @@ export class Town {
     this.blending = new Set();
     this.waiting = new Map();
     this.times = {far: [], near: []};
-    if (worker) { worker.postMessage({start: {seed: plan.seed, size: CELL}}); worker.addEventListener('message', ({data}) => { this.waiting.get(`${data.id}${data.near}`)?.(data); this.waiting.delete(`${data.id}${data.near}`); }); }
+    if (worker) { worker.postMessage({start: {seed: plan.seed, size: CELL}}); worker.addEventListener('message', ({data}) => { const key = data.map ? 'map' : `${data.id}${data.near}`; this.waiting.get(key)?.(data); this.waiting.delete(key); }); }
+  }
+
+  /** The map of the land, for the ground and the water: {bytes, size}. */
+  async map() {
+    if (!this.worker) return mapOfLand(this.plan, this.cells.made.kerbs.map(k => k.kerb));
+    return new Promise(done => { this.waiting.set('map', ({map}) => done(map)); this.worker.postMessage({map: true}); });
   }
 
   async build(id, near) {
@@ -36,7 +45,7 @@ export class Town {
     const order = [...this.state].sort((a, b) => this.away(a, at) - this.away(b, at));
     await Promise.all(order.map(async s => {
       const r = await this.build(s.cell.id, false);
-      if (r.solid) { s.far = this.put(r.solid, this.materials.surface, 'far'); s.far.layers.enable(MIRRORED); }
+      if (r.solid) { s.far = this.put(r.solid, this.materials.surface, 'far'); s.far.layers.enable(MIRRORED); s.far.layers.enable(SIMPLE); }
       this.onSolids(s.cell, r.solids); this.onLamps(r.glows);
     }));
     this.onChange();
@@ -77,6 +86,7 @@ export class Town {
     this.asking = s.asked = false;
     if (!s.wants) return;
     s.near = {solid: this.put(r.solid, this.materials.fading, 'near'), cut: r.cut && this.put(r.cut, this.materials.cut, 'cut')};
+    s.near.solid.layers.set(FULL);
     if (s.near.cut) Object.assign(s.near.cut, {castShadow: false, renderOrder: 2});
     s.fade = 0;
     this.blend(s, 1);
@@ -84,7 +94,7 @@ export class Town {
 
   blend(s, way) {
     s.way = way;
-    s.near.solid.material = s.far.material = this.materials.fading; s.far.layers.enable(0);
+    s.near.solid.material = s.far.material = this.materials.fading; s.far.layers.enable(0); s.near.solid.layers.enable(SIMPLE); // each throws the shadow for half of the time
     s.near.solid.userData.fade = s.fade; s.far.userData.fade = -s.fade;
     if (s.near.cut) s.near.cut.visible = way > 0;
     this.blending.add(s);
@@ -93,7 +103,7 @@ export class Town {
   settle(s) {
     this.blending.delete(s);
     s.far.material = s.near.solid.material = this.materials.surface;
-    if (s.way > 0) { s.far.layers.disable(0); this.onChange(s); return; } // stays for mirrors in the water
+    if (s.way > 0) { s.far.layers.disable(0); s.near.solid.layers.disable(SIMPLE); this.onChange(s); return; } // the simple form stays for mirrors in the water and for wide shadows
     s.far.layers.enable(0);
     for (const m of [s.near.solid, s.near.cut]) if (m) { this.root.remove(m); m.geometry.dispose(); }
     s.near = null; s.way = 0;
@@ -104,6 +114,7 @@ export class Town {
   async arrive(at) {
     for (const s of this.state) s.wants = !!s.far && this.away(s, at) < this.near;
     for (const s of this.state) if (s.wants && !s.near) { while (this.asking) await new Promise(r => setTimeout(r, 5)); if (!s.near) await this.ask(s); }
+    for (const s of this.state) if (s.wants && s.near && s.way === -1) this.blend(s, 1); // was just leaving
     for (const s of this.blending) { s.fade = s.way > 0 ? 1 : 0; this.settle(s); }
   }
 

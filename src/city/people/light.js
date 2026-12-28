@@ -2,7 +2,7 @@
 import {AT, BONES, N, PARENTS} from './bones.js';
 import {maskFor} from './mover.js';
 
-const MASKS = {right: maskFor(BONES, 'right'), both: maskFor(BONES, 'both')};
+const MASKS = Object.fromEntries(['left', 'right', 'both'].map(m => [m, maskFor(BONES, m)]));
 export const TEXELS = 72; // width of the picture that holds the bones: 22 times 3, then what belongs to the whole person
 
 /** A clip of the engine for 22 bones: the roll that the engine's helper bones spread along a limb is shared between the limb and its end. */
@@ -46,9 +46,10 @@ export class Repertoire {
 const Q = new Float32Array(N * 4), W = new Float32Array(N * 4), P = new Float32Array(N * 3), R = new Float32Array(3);
 /**
  * Writes the bones of `figure` ({rest, soles, hip}), doing `tracks`, into `out` from number `at` on: 22 times the three upper rows of a matrix that takes a
- * vertex of the figure straight into the world. place: {x, y, z, heading, lean}; look: radians the head turns to its left, seat: metres to lift everything.
+ * vertex of the figure straight into the world. place: {x, y, z, heading, lean}; look: radians the head turns to its left, lift: metres to lift everything,
+ * bench: height of a seat above the feet, or null: whoever sits is lifted or lowered onto it, and the feet stay on the ground.
  */
-export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0}) {
+export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0, bench = null}) {
   const {rest, soles, hip} = figure;
   Q.fill(0); R.fill(0);
   let low = 0, total = 0, shift = 0;
@@ -104,7 +105,16 @@ export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, h
     const y1 = P[j * 3 + 1] + vy + w * 2 * (z * vx - x * vz) + z * 2 * (y * vz - z * vy) - x * 2 * (x * vy - y * vx);
     if (y1 < least) least = y1;
   }
-  const raise = low * h - least + lift, sh = Math.sin(heading), ch = Math.cos(heading), sl = Math.sin(lean), cl = Math.cos(lean);
+  const up = bench === null ? 0 : seated(tracks, clips) * Math.max(-.2, Math.min(.2, bench - (P[1] + low * h - least - UNDER * hip)));
+  if (up) for (const [leg, knee, foot, toe] of LEGS) { // the thigh turns so far that everything below the knee stays where it was
+    const t = leg * 3, k = knee * 3, vx = P[k] - P[t], vy = P[k + 1] - P[t + 1], vz = P[k + 2] - P[t + 2], long = Math.hypot(vx, vy, vz), flat = Math.hypot(vx, vz);
+    if (flat < .05) continue;
+    const turned = Math.asin(Math.max(-1, Math.min(1, (vy - up) / long))) - Math.asin(vy / long), s = Math.sin(turned / 2), c = Math.cos(turned / 2), ax = -vz / flat * s, az = vx / flat * s, o = leg * 4, x = W[o], y = W[o + 1], z = W[o + 2], w = W[o + 3];
+    W[o] = c * x + ax * w - az * y; W[o + 1] = c * y + az * x - ax * z; W[o + 2] = c * z + az * w + ax * y; W[o + 3] = c * w - ax * x - az * z;
+    const stretch = Math.cos(Math.asin(Math.max(-1, Math.min(1, (vy - up) / long)))) * long / flat, dx = vx * (stretch - 1), dz = vz * (stretch - 1), dy = -up;
+    for (const j of [knee, foot, toe]) { P[j * 3] += dx; P[j * 3 + 1] += dy; P[j * 3 + 2] += dz; }
+  }
+  const raise = low * h - least + lift + up, sh = Math.sin(heading), ch = Math.cos(heading), sl = Math.sin(lean), cl = Math.cos(lean);
   for (let j = 0, o = 0, p = 0; j < N; j++, o += 4, p += 3, at += 12) {
     const x = W[o], y = W[o + 1], z = W[o + 2], w = W[o + 3], rx = rest[p], ry = rest[p + 1], rz = rest[p + 2];
     const a00 = 1 - 2 * (y * y + z * z), a01 = 2 * (x * y - w * z), a02 = 2 * (x * z + w * y), a10 = 2 * (x * y + w * z), a11 = 1 - 2 * (x * x + z * z), a12 = 2 * (y * z - w * x), a20 = 2 * (x * z - w * y), a21 = 2 * (y * z + w * x), a22 = 1 - 2 * (x * x + y * y);
@@ -115,5 +125,17 @@ export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, h
     out[at + 4] = c0; out[at + 5] = c1; out[at + 6] = c2; out[at + 7] = by + py;
     out[at + 8] = ch * a20 - sh * b00; out[at + 9] = ch * a21 - sh * b01; out[at + 10] = ch * a22 - sh * b02; out[at + 11] = ch * tz - sh * bx + pz;
   }
+}
+const LEGS = ['left', 'right'].map(s => ['leg', 'knee', 'foot', 'toe_base'].map(b => AT[`${s}_${b}`]));
+export const UNDER = .1; // how far the seat lies below the joints of the hips, as a share of their height
+/** How much of these movements is sitting: 0..1. */
+function seated(tracks, clips) {
+  let sum = 0;
+  for (const {id, time, weight, mask} of tracks) {
+    if (mask || !/^(sit|drive|stand-up)/.test(id) || id === 'sit-floor') continue;
+    const part = Math.min(1, Math.max(0, (time / clips.get(id)?.duration - .3) / .4)) || 0;
+    sum += weight * (id.startsWith('sit-down') ? part : id.startsWith('stand-up') ? 1 - part : 1);
+  }
+  return Math.min(1, sum);
 }
 const SOLE = [AT.left_foot, AT.left_toe_base, AT.left_toe_base, AT.right_foot, AT.right_toe_base, AT.right_toe_base];

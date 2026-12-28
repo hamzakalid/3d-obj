@@ -1,57 +1,127 @@
-// A small server for playing Anytown together: serves the built game and passes on where everybody is. Nothing is stored.
-//   npm run build && node server/city.mjs [port]        then open http://localhost:8080/city.html
+// A small server for playing Anytown together: serves the built game and passes on where everybody is. Nothing is stored or written down.
+//   npm run city:build && node server/city.mjs [port]        then open http://localhost:8080/
+// Behind a proxy that sets x-forwarded-for, start it with BEHIND_PROXY=1, or everybody counts as one address.
+import {createHash, randomBytes} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {stat} from 'node:fs/promises';
+import {readFile, realpath, stat} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {extname, join, normalize} from 'node:path';
+import {extname, join, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createGzip} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import {checkState} from '../src/city/net/wire.js';
 
-const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8'};
-const MOST = 80, RATE = 25, TICK = 90; // players, messages of one player per second, milliseconds between two rounds
+const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8'};
+const PACKED = new Set(['.js', '.css', '.json', '.svg', '.txt']);
+const MOST = 80, EACH = 30; // players in all, and from one address: a class or a family sits behind one
+const RATE = 25, BURST = 60, KNOCKS = 40; // messages of one player a second and at once; new lines of one address at once, one more every second
+const TICK = 90, NEAR = 140, SELDOM = 6; // milliseconds between two rounds; metres; whoever is further away is told of every sixth round
+const STAY = 5000; // milliseconds that somebody whose line broke stays on the street: most come back
+const PULSE = 10000, SLOW = 1e6, STUCK = 8e6; // milliseconds between two signs of life; bytes that wait for somebody whose line cannot follow
 
-export function serve({port = 8080, root = fileURLToPath(new URL('../dist/', import.meta.url)), host} = {}) {
-  const http = createServer(async (request, response) => {
-    try {
-      const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)), file = join(root, path.endsWith('/') ? `${path}index.html` : path);
-      if (!['GET', 'HEAD'].includes(request.method) || !file.startsWith(root) || !(await stat(file)).isFile()) throw 0;
-      response.writeHead(200, {'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'no-cache'});
-      if (request.method === 'HEAD') response.end(); else createReadStream(file).pipe(response);
-    } catch { response.writeHead(404, {'content-type': 'text/plain'}).end('Not found'); }
+export function serve({port = 8080, root = fileURLToPath(new URL('../dist-city/', import.meta.url)), host, most = MOST, each = EACH, proxy = false} = {}) {
+  const http = createServer((request, response) => page(root, request, response).catch(() => { if (response.headersSent) response.destroy(); else response.writeHead(404, {'content-type': 'text/plain'}).end('Not found'); }));
+  Object.assign(http, {maxConnections: 2000, headersTimeout: 10000, requestTimeout: 20000, keepAliveTimeout: 15000, maxHeadersCount: 60});
+
+  const lines = new WebSocketServer({noServer: true, maxPayload: 8192}), players = new Map(), doors = new Map(), salt = randomBytes(16);
+  const addressOf = request => (proxy && String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim()) || request.socket.remoteAddress || '?';
+  http.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => {});
+    const url = URL.parse(request.url, 'http://x'), from = addressOf(request), door = doors.get(from) ?? doors.set(from, {lines: 0, knocks: 0}).get(from);
+    if (url?.pathname !== '/city' || ++door.knocks > KNOCKS || door.lines >= each) { socket.end('HTTP/1.1 429 Too Many Requests\r\nconnection: close\r\n\r\n'); return; }
+    lines.handleUpgrade(request, socket, head, line => welcome(line, url.searchParams.get('key'), door));
   });
-  const lines = new WebSocketServer({server: http, path: '/city', maxPayload: 8192}), players = new Map();
-  let next = 1, news = {}, gone = [];
-  lines.on('connection', line => {
-    if (players.size >= MOST) { line.close(1013, 'The city is full'); return; }
-    const id = (next++).toString(36), me = {line, state: null, spent: 0, alive: true};
+
+  /** One player: {line, state, json: with looks, brief: without, round: when it last changed, fresh: looks are news}. */
+  function welcome(line, key, door) {
+    line.on('error', () => {});
+    // Whoever comes back after a lost line brings the key along and is the same one for everybody. The key itself is never told to anybody.
+    const id = createHash('sha256').update(salt).update(/^[\w-]{16,64}$/.test(key ?? '') ? key : randomBytes(16)).digest('hex').slice(0, 12), old = players.get(id);
+    if (!old && players.size >= most) { line.close(1013, 'The city is full'); return; }
+    const me = {id, line, state: old?.state ?? null, json: old?.json, brief: old?.brief, round: 0, fresh: false, left: BURST, alive: true, behind: true, told: 0, turn: turns++, lost: 0};
+    door.lines++;
     players.set(id, me);
-    line.send(JSON.stringify({all: Object.fromEntries([...players].filter(([other, p]) => other !== id && p.state).map(([other, p]) => [other, p.state]))}));
+    old?.line.terminate();
+    catchUp(me);
     line.on('message', data => {
-      if (++me.spent > RATE * 2) { line.close(1008, 'Too many messages'); return; }
-      let state = null;
-      try { state = checkState(JSON.parse(data)); } catch { /* not from us */ }
-      if (state) { me.state = state; news[id] = state; }
+      if (--me.left < 0) { if (me.left < -BURST * 4) line.close(1008, 'Too many messages'); return; }
+      let raw = null;
+      try { raw = JSON.parse(data); } catch { return; }
+      if (!raw || typeof raw !== 'object') return;
+      const state = checkState('c' in raw ? raw : {...raw, c: me.state?.c}); // looks are sent when they change
+      if (!state) return;
+      const {c, ...rest} = state;
+      Object.assign(me, {fresh: me.fresh || c !== me.state?.c, state, json: JSON.stringify(state), brief: JSON.stringify(rest), round});
     });
     line.on('pong', () => { me.alive = true; });
-    line.on('error', () => {});
-    line.on('close', () => { players.delete(id); delete news[id]; gone.push(id); });
-  });
-  const round = setInterval(() => {
-    if (Object.keys(news).length || gone.length) for (const [id, {line}] of players) {
-      if (line.readyState !== 1 || line.bufferedAmount > 1e6) continue; // whoever cannot follow gets the newest later
-      const {[id]: own, ...others} = news;
-      if (Object.keys(others).length || gone.length) line.send(JSON.stringify({new: others, gone}));
-    }
-    news = {};
+    line.on('close', code => { door.lines--; if (players.get(id) !== me) return; if (code === 1006 && me.state) me.lost = Date.now(); else leave(me); });
+  }
+  function leave({id, state}) { players.delete(id); if (state) gone.push(id); }
+  function catchUp(me) {
+    const all = [...players.values()].filter(p => p !== me && p.state).map(p => `"${p.id}":${p.json}`);
+    say(me, `{"all":{${all.join()}}}`);
+    me.behind = false;
+  }
+  const say = (me, text) => { me.told = Date.now(); me.line.send(text); };
+
+  let round = 1, gone = [], turns = 0;
+  const step = () => {
+    for (const p of players.values()) if (p.lost && Date.now() - p.lost > STAY) leave(p);
+    const now = round++, left = gone, list = [...players.values()].filter(p => p.state), news = list.filter(p => now - p.round < SELDOM);
     gone = [];
-  }, TICK);
-  const care = setInterval(() => { for (const p of players.values()) p.spent = Math.max(0, p.spent - RATE); }, 1000);
-  const pulse = setInterval(() => { for (const p of players.values()) { if (!p.alive) p.line.terminate(); p.alive = false; if (p.line.readyState === 1) p.line.ping(); } }, 20000);
-  return new Promise(done => http.listen(port, host, () => done({
+    for (const me of players.values()) {
+      const {line, state} = me, waits = line.bufferedAmount;
+      if (line.readyState !== 1) continue;
+      if (waits > SLOW) { me.behind = true; if (waits > STUCK) line.terminate(); continue; }
+      if (me.behind) { catchUp(me); continue; }
+      const seldom = (now + me.turn) % SELDOM === 0, some = [];
+      for (const p of news) {
+        if (p === me || !p.fresh && !(p.round === now && (!state || Math.hypot(p.state.p[0] - state.p[0], p.state.p[2] - state.p[2]) < NEAR)) && !seldom) continue;
+        some.push(`"${p.id}":${p.fresh ? p.json : p.brief}`);
+      }
+      if (some.length || left.length) say(me, `{"new":{${some.join()}},"gone":${JSON.stringify(left)}}`); else if (Date.now() - me.told > PULSE) say(me, '{}');
+    }
+    for (const p of news) p.fresh = false;
+  };
+  const beats = [
+    setInterval(step, TICK),
+    setInterval(() => { for (const p of players.values()) p.left = Math.min(BURST, p.left + RATE); for (const [from, d] of doors) { d.knocks = Math.max(0, d.knocks - 1); if (!d.knocks && !d.lines) doors.delete(from); } }, 1000),
+    setInterval(() => { for (const p of players.values()) { if (!p.alive) p.line.terminate(); p.alive = false; if (p.line.readyState === 1) p.line.ping(); } }, 20000)
+  ];
+  return new Promise((done, failed) => { http.once('error', failed); http.listen(port, host, () => done({
     port: http.address().port, players,
-    close: () => { [round, care, pulse].forEach(clearInterval); for (const p of players.values()) p.line.terminate(); lines.close(); return new Promise(end => http.close(end)); }
-  })));
+    close: () => { beats.forEach(clearInterval); for (const p of players.values()) p.line.terminate(); lines.close(); http.closeAllConnections(); return new Promise(end => http.close(end)); }
+  })); });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) serve({port: Number(process.argv[2] ?? 8080)}).then(({port}) => console.log(`Anytown is open: http://localhost:${port}/city.html`));
+/** One file of the game. Throws when there is none: whatever goes wrong looks the same from outside. */
+async function page(root, request, response) {
+  if (!['GET', 'HEAD'].includes(request.method)) throw new Error('Only for reading');
+  const path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+  if (/\0|\\|(^|\/)\./.test(path)) throw new Error('Not a file of the game'); // nothing that begins with a dot, and no way up
+  const home = await realpath(root), file = await realpath(join(home, path.endsWith('/') ? `${path}index.html` : path));
+  if (!file.startsWith(home.endsWith(sep) ? home : home + sep)) throw new Error('Outside');
+  const about = await stat(file), type = extname(file), tag = `"${about.size.toString(36)}-${Math.round(about.mtimeMs).toString(36)}"`;
+  if (!about.isFile()) throw new Error('Not a file');
+  const head = {'content-type': TYPES[type] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', etag: tag, 'cache-control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache'};
+  if (type === '.html') { // the page learns that there is a line to others here
+    const text = (await readFile(file, 'utf8')).replace(/<head>/i, '$&<meta name="anytown-line" content="city">');
+    response.writeHead(200, {...head, etag: `${tag.slice(0, -1)}-l"`}).end(request.method === 'HEAD' ? '' : text);
+    return;
+  }
+  if (request.headers['if-none-match'] === tag) { response.writeHead(304, head).end(); return; }
+  const packed = PACKED.has(type) && /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
+  response.writeHead(200, packed ? {...head, 'content-encoding': 'gzip', vary: 'accept-encoding'} : {...head, 'content-length': about.size});
+  if (request.method === 'HEAD') { response.end(); return; }
+  const from = createReadStream(file), way = packed ? from.pipe(createGzip({level: 5})) : from;
+  from.on('error', () => response.destroy());
+  response.on('close', () => from.destroy());
+  way.pipe(response);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const root = fileURLToPath(new URL('../dist-city/', import.meta.url));
+  if (!(await stat(join(root, 'index.html')).catch(() => null))) { console.error('The game is not built yet: npm run city:build'); process.exit(1); }
+  const {port} = await serve({port: Number(process.argv[2] ?? process.env.PORT ?? 8080), root, proxy: Boolean(process.env.BEHIND_PROXY)});
+  console.log(`Anytown is open: http://localhost:${port}/`);
+}

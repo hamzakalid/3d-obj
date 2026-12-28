@@ -37,27 +37,37 @@ export function checkState(raw) {
   return out;
 }
 
-/** i: which car it was in the plan of the city, l: its model, f: its colour. */
-function checkCar({i, l, f}) {
-  return id(i) && id(l) ? {i, l, f: color(f) ?? '#8a8f94'} : null;
+/** i: which car it was in the plan of the city, l: its model, f: its colour, t: since when they have it or left it. */
+function checkCar({i, l, f, t}) {
+  const since = number(t, 0, 1e11, 3);
+  return id(i) && id(l) ? {i, l, f: color(f) ?? '#8a8f94', ...(since !== null && {t: since})} : null;
 }
 
 const turnBetween = (a, b, t) => { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * t; };
 
+const LATE = [.16, .6]; // seconds
+
 /** Smooths what arrives a few times a second into a steady way: everybody is shown a moment late, where they really were. */
 export class Track {
-  constructor(late = .18) {
-    this.late = late;
+  /** late: seconds; by default as much as the pauses between messages ask for. */
+  constructor(late = null) {
+    this.late = late ?? LATE[0];
+    this.fixed = late !== null;
     this.list = [];
     this.offset = null; // their clock against ours
   }
 
   push(state, now) {
+    const last = this.list.at(-1);
+    if (last && state.t < last.t - 2) { this.list = []; this.offset = null; this.push(state, now); return; } // their clock was set right
     // Clocks of players differ; the quickest message seen so far shows by how much, slowly forgotten.
     const offset = now - state.t;
     this.offset = this.offset === null || offset < this.offset ? offset : this.offset + Math.min(.02, (offset - this.offset) * .05);
-    const last = this.list.at(-1);
     if (last && state.t <= last.t) { if (state.t === last.t) this.list[this.list.length - 1] = state; return; }
+    if (last && !this.fixed) { // a message has to be here before the one ahead of it was reached
+      const pause = Math.min(.5, state.t - last.t) + Math.min(.4, offset - this.offset), want = Math.min(LATE[1], Math.max(LATE[0], pause * 1.25));
+      if (last.s > .05) this.late += Math.max(-.004, Math.min(.03, (want - this.late) * .3));
+    }
     if (last && Math.hypot(state.p[0] - last.p[0], state.p[1] - last.p[1], state.p[2] - last.p[2]) > Math.max(12, (state.t - last.t) * 70)) this.list = []; // was moved: not flown
     this.list.push(state);
     if (this.list.length > 12) this.list.shift();

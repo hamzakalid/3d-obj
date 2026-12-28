@@ -22,9 +22,10 @@ export class Cells {
 
   /** {solid, cut, glows, solids, from, to}: arrays for the two meshes, lamps, things to bump into, lowest and highest point. */
   build(id, near) {
-    const cell = this.list[id], out = {solid: new Shape(near ? 60000 : 8000), cut: new Shape(near ? 4000 : 4), glows: [], solids: []};
+    const cell = this.list[id], out = {solid: new Shape(near ? 60000 : 8000), cut: new Shape(near ? 6000 : 4), glows: [], solids: []};
     buildGround(this.plan, this.made, cell, this.land, out, near);
     for (const plot of cell.plots) {
+      if (plot.landmark) continue; // stands in sights/
       buildHouse(plot, this.pavement, out, near);
       if (near) footShade(plot.poly, plot.sides, this.pavement, out.cut);
     }

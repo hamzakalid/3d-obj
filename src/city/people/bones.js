@@ -15,9 +15,11 @@ export const keeper = name => { const [, side, rest] = /^(left_|right_)?(.+)$/.e
 
 /** How much of a gesture over a walk each bone takes: arms and head all of it, the back part of it, hips and legs none. */
 export const UPPER = {spine_1: .25, spine_2: .5, spine_3: .8, neck: 1, head: 1, shoulder: 1, arm: 1, elbow: 1, hand: 1};
-/** The same with only the right arm, for a phone at the ear. */
+/** The same with only the right or the left arm, for a phone at the ear. */
 export const shareOf = (name, mask) => {
   const [, side, rest] = /^(left_|right_)?(.+)$/.exec(name), part = rest.startsWith('hand_') ? 'hand' : rest === 'eye' ? 'head' : rest.replace(/_twist.*$/, '');
   const much = UPPER[part] ?? 0;
-  return mask === 'right' ? side === 'left_' ? 0 : side ? much : much * (part === 'head' || part === 'neck' ? .7 : .3) : much;
+  return mask !== 'both' ? side && side !== `${mask}_` ? 0 : side ? much : much * (part === 'head' || part === 'neck' ? .7 : .3) : much;
 };
+/** What a vertex belongs to: tints change cloth only. */
+export const PARTS = {skin: 0, hair: 1, top: 2, bottom: 3, shoes: 4, other: 5};

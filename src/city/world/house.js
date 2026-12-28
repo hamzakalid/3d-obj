@@ -2,7 +2,7 @@
 // The same plot always gives the same house. `near` makes it with every sill in place, otherwise the material draws the windows
 // on plain walls (surface-material.js) at exactly the same places.
 import {KIND, SIDES, Shape} from './shape.js';
-import {QUARTER_STYLES, S, SIGNS, STYLES, W, css, windowOf} from './looks.js';
+import {QUARTER_STYLES, S, SIGNS, STYLES, TURNED, W, css, isBrick, windowOf} from './looks.js';
 
 const {FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM, SHELF, ON} = SIDES, FACE = FRONT | LEFT | RIGHT;
 export function random(a) { return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -13,9 +13,9 @@ const shaded = (c, k) => c.map(v => Math.min(1, v * k));
 /** What a house looks like, before anything is built. */
 export function designOf(plot) {
   const rng = random(plot.seed), name = plot.style ?? pick(rng, QUARTER_STYLES[plot.use] ?? QUARTER_STYLES.flats), style = STYLES[name], win = windowOf(style.window);
-  const wall = pick(rng, style.wall[1]), tint = shaded(wall, between(rng, .94, 1.04));
+  const [wall, colour] = pick(rng, style.wall), tint = shaded(colour, between(rng, .94, 1.04));
   const design = {
-    name, style, rng, tint, wall: style.wall[0], trim: style.trim, base: style.base, seed: Math.floor(rng() * 256),
+    name, style, rng, tint, wall, trim: style.trim, base: style.base, seed: Math.floor(rng() * 256),
     ground: plot.ground, groundHigh: plot.use === 'old' ? 3.5 : {shop: 4.3, lobby: 4.6, home: 3.5}[plot.ground] * between(rng, .96, 1.06), floorHigh: win.floor * between(rng, .97, 1.05), floors: Math.max(1, plot.floors),
     parapet: style.roof === 'terrace' ? 1.05 : .75, lamp: pick(rng, ['#ffd9a0', '#ffe4bc', '#fff0d8']), shutter: style.shutters && css(pick(rng, style.shutters)), awning: css(pick(rng, ['#8f2f2a', '#2f4a3c', '#24384a', '#c98a2e', '#d9cfbb', '#4a3a55']))
   };
@@ -53,7 +53,7 @@ export function inset(poly, by) {
  * glows are lamps [x, z, reach, colour, power] for the light on the ground, solids are what one bumps into {outline, from, to}.
  */
 export function buildHouse(plot, ground, out, near) {
-  const d = designOf(plot), {poly, kinds} = outlineOf(plot, d), n = poly.length, s = out.solid;
+  const d = Object.assign(designOf(plot), {street: ground, number: plot.id.split('-').reduce((sum, v, i) => sum + v * (i ? 5 : 11), 0)}), {poly, kinds} = outlineOf(plot, d), n = poly.length, s = out.solid;
   const heights = poly.map((p, i) => ({y: ground(p[0], p[1]), front: kinds[i] === 'front' || kinds[(i + n - 1) % n] === 'front'}));
   const y = Math.max(...heights.filter(h => h.front).map(h => h.y)) + (d.ground === 'home' ? .32 : .02), low = Math.min(...heights.map(h => h.y)) - y - .3;
   s.light(y, 15);
@@ -79,16 +79,16 @@ const wallPaint = (s, d, k = 1) => s.paint(d.wall, k === 1 ? d.tint : shaded(d.t
 
 function blank(s, w, d, low) {
   const top = d.eaves + (d.style.roof === 'mansard' ? 3.3 : d.style.roof === 'hip' ? 0 : d.parapet);
-  s.paint(d.wall === S.brick || d.wall === S.rubble ? d.wall : S.render, shaded(d.tint, .86));
+  s.paint(d.wall === S.corrugated || d.wall === S.metal_painted ? S.plaster_stained : d.wall, shaded(d.tint, .9));
   s.wall(0, low, w.long, Math.min(top, 9)); if (top > 9) s.wall(0, 9, w.long, top);
 }
 
 function back(s, w, d, low) {
-  const row = d.wall === S.rubble ? 'small' : 'sash', win = windowOf(row), bays = Math.max(1, Math.round((w.long - .6) / win.bay)), floors = d.floors, high = d.eaves;
-  s.paint(S.render, shaded(d.tint, .9), KIND.facade, W[row], d.seed);
+  const row = d.name === 'oldtown' ? 'small' : 'sash', win = windowOf(row), bays = Math.max(1, Math.round((w.long - .6) / win.bay)), floors = d.floors, high = d.eaves, plain = isBrick(d.wall) || d.wall === S.limestone_rough ? d.wall : S.plaster_stained;
+  s.paint(plain, shaded(d.tint, .92), KIND.facade, W[row], d.seed);
   const mid = Math.min(high, 9), t = mid / high * floors;
   s.wall(0, 0, w.long, mid, 0, [0, 0, bays, t]); if (high > mid) s.wall(0, mid, w.long, high, 0, [0, t, bays, floors]);
-  s.paint(S.render, shaded(d.tint, .8)).wall(0, low, w.long, 0);
+  s.paint(plain, shaded(d.tint, .82)).wall(0, low, w.long, 0);
   if (d.style.roof !== 'mansard' && d.style.roof !== 'hip') s.wall(0, high, w.long, high + d.parapet);
 }
 
@@ -133,11 +133,11 @@ function storeysNear(f, d, out) {
       const special = specialAt(f, d, j, i), name = special ? style.balcony.window : style.window, win = windowOf(name), kx = wide / win.bay, ky = F / win.floor;
       const u = pier + i * wide + shift * (i < bays - 1 ? 1 : 0), u0 = u + (win.bay - win.w) / 2 * kx, u1 = u0 + win.w * kx, v0 = y + win.sill * ky, v1 = v0 + win.h * ky;
       wallPaint(s, d); s.wall(edge, y, u0, y + F); s.wall(u0, y, u1, v0);
-      if (style.spandrel) { s.paint(S.metal, style.spandrel); s.box(u0, u1, y - .25, v0 - .12, 0, .03, FRONT); wallPaint(s, d); }
+      if (style.spandrel) { s.paint(S.metal_painted, style.spandrel); s.box(u0, u1, y - .25, v0 - .12, 0, .03, FRONT); wallPaint(s, d); }
       hole(s, d, win, W[name], i, j, u0, u1, v0, v1, y + F);
       if (style.surround) { s.paint(...d.trim); const t = style.surround; s.box(u0 - t, u0, v0, v1 + t, 0, .045, FACE); s.box(u1, u1 + t, v0, v1 + t, 0, .045, FACE); s.box(u0, u1, v1, v1 + t, 0, .045, FRONT | BOTTOM); s.box(u0 - t - .06, u1 + t + .06, v1 + t, v1 + t + .09, 0, .13, SHELF); }
       if (!special && win.sill > .3 && !style.glass) { s.paint(...d.trim); s.box(u0 - .07, u1 + .07, v0 - .09, v0, -.02, .1, SHELF); }
-      if (d.shutter && !special) { s.paint(S.wood, d.shutter); const t = (u1 - u0) / 2; if (u0 - t > edge + .02) s.box(u0 - t - .02, u0 - .02, v0, v1, .015, .06, FACE | TOP | BOTTOM); if (u1 + t < L - .05) s.box(u1 + .02, u1 + t + .02, v0, v1, .015, .06, FACE | TOP | BOTTOM); }
+      if (d.shutter && !special) { s.paint(S.shutter, d.shutter); const t = (u1 - u0) / 2; if (u0 - t > edge + .02) s.box(u0 - t - .02, u0 - .02, v0, v1, .015, .06, FACE | TOP | BOTTOM); if (u1 + t < L - .05) s.box(u1 + .02, u1 + t + .02, v0, v1, .015, .06, FACE | TOP | BOTTOM); }
       if (special && !whole) balcony(out, d, u + .1, u + wide - .1, y);
       if (style.oriel && !special && (i * 7 + j * 3 + d.seed) % 4 === 0) oriel(s, d, u0 - .25, u1 + .25, y + .55, v1 + .3);
       edge = u1;
@@ -170,7 +170,7 @@ function balcony({solid: s, cut}, d, u0, u1, y) {
   const {rail, deep} = d.style.balcony, high = RAIL[rail];
   s.paint(...d.trim); s.box(u0, u1, y - .17, y + .01, 0, deep, SHELF);
   if (rail === 1) for (const u of [u0 + .25, u1 - .25]) s.box(u - .06, u + .06, y - .5, y - .17, 0, deep * .7, FACE | BOTTOM);
-  s.paint(S.metal, rail === 1 ? css('#1f2224') : css('#8a9094'));
+  s.paint(S.metal_painted, rail === 1 ? css('#1f2224') : css('#8a9094'));
   s.box(u0, u1, y + high - .035, y + high, deep - .05, deep, ON | BOTTOM); s.box(u0, u0 + .04, y + high - .035, y + high, 0, deep, ON); s.box(u1 - .04, u1, y + high - .035, y + high, 0, deep, ON);
   copyPlace(cut, s); cut.paint(rail, rail === 1 ? css('#1b1e20') : rail === 2 ? css('#5d6468') : css('#b9cdc9'), KIND.surface, 0, d.seed);
   cut.wall(u0, y, u1, y + high, deep - .02); cut.sheet([u0 + .02, y, 0], [u0 + .02, y, deep], [u0 + .02, y + high, deep], [u0 + .02, y + high, 0]); cut.sheet([u1 - .02, y, deep], [u1 - .02, y, 0], [u1 - .02, y + high, 0], [u1 - .02, y + high, deep]);
@@ -179,10 +179,10 @@ const copyPlace = (to, from) => { to.at(from.ox, from.oz, from.dx, from.dz, from
 
 /** A closed wooden bay window, as in old Arab towns. */
 function oriel(s, d, u0, u1, v0, v1) {
-  s.paint(S.wood, css('#7a5433')); s.box(u0, u1, v0, v1, 0, .62, SHELF); s.box(u0 - .06, u1 + .06, v1, v1 + .1, 0, .75, SHELF); s.box(u0 - .04, u1 + .04, v0 + .75, v0 + .82, 0, .67, SHELF); s.box(u0 - .04, u1 + .04, v0 - .06, v0 + .02, 0, .67, SHELF);
-  s.paint(S.wood, css('#3a2718')); const n = 7, wide = (u1 - u0 - .16) / n;
+  s.paint(S.boards_warm, [.86, .82, .8]); s.box(u0, u1, v0, v1, 0, .62, SHELF); s.box(u0 - .06, u1 + .06, v1, v1 + .1, 0, .75, SHELF); s.box(u0 - .04, u1 + .04, v0 + .75, v0 + .82, 0, .67, SHELF); s.box(u0 - .04, u1 + .04, v0 - .06, v0 + .02, 0, .67, SHELF);
+  s.paint(S.slats_wood, [.72, .68, .66]); const n = 7, wide = (u1 - u0 - .16) / n;
   for (let i = 0; i < n; i++) s.box(u0 + .1 + i * wide, u0 + .06 + (i + 1) * wide, v0 + .9, v1 - .12, .6, .635, FRONT | LEFT | RIGHT);
-  s.paint(S.wood, css('#6b4a2e')); for (const u of [u0 + .15, u1 - .25]) s.box(u, u + .1, v0 - .4, v0 - .06, 0, .45, FACE | BOTTOM);
+  s.paint(S.boards_warm, [.8, .76, .74]); for (const u of [u0 + .15, u1 - .25]) s.box(u, u + .1, v0 - .4, v0 - .06, 0, .45, FACE | BOTTOM);
 }
 
 /** Bands, pilasters, cornice and the wall above the top floor. */
@@ -204,35 +204,51 @@ function trimming(f, d, out, near) {
   if (P) { wallPaint(s, d, .9); s.box(0, L, E, E + P, -.24, 0, BACK | TOP); }
 }
 
+/** Steps from the pavement up to a door whose threshold is at the height of the present place; u: middle of the door. One can walk on them. */
+function steps(out, d, near, u, wide) {
+  const {solid: s} = out, spot = (a, b) => [s.ox + s.dx * a - s.dz * b, s.oz + s.dz * a + s.dx * b], rise = s.oy - d.street(...spot(u, .5));
+  if (rise < .05) return;
+  const n = Math.ceil(rise / .18), high = rise / n;
+  s.paint(S.granite, [.95, .93, .9]);
+  for (let j = 0; j < n; j++) {
+    const a = u - wide / 2 - j * .06, b = u + wide / 2 + j * .06, deep = .42 + j * .29;
+    if (near) s.box(a, b, -rise - .25, -j * high, -.3, deep, SHELF & ~BOTTOM);
+    out.solids.push({outline: [spot(a, 0), spot(b, 0), spot(b, deep), spot(a, deep)], from: s.oy - rise - .5, to: s.oy - j * high});
+  }
+}
+
 /** Shops side by side: glass, a door, a sign, now and then an awning. */
 function shops(f, d, out, near, low) {
   const {solid: s} = out, {w} = f, L = w.long, G = d.groundHigh, n = Math.max(1, Math.round(L / 6.2)), wide = L / n, H = Math.min(3.3, G - .8), rng = random(d.seed * 977 + w.i * 31), fascia = G - H - .22;
+  const heightAt = u => d.street(s.ox + s.dx * u, s.oz + s.dz * u);
   s.paint(...d.base); s.wall(0, low, L, 0);
   for (let i = 0; i < n; i++) {
-    const a = i * wide, b = a + wide, sign = Math.floor(rng() * SIGNS.length), [room, , , board] = SIGNS[sign], row = W[`shop${room}`], pillar = wide < 4 ? .2 : .32, u0 = a + pillar, u1 = b - pillar, hasAwning = rng() < (d.style.awning ?? .4), paint = css(board);
+    const a = i * wide, b = a + wide, sign = (d.number + w.i * 3 + i * 7) % SIGNS.length, [room, , , board] = SIGNS[sign], row = W[`shop${room}`], pillar = wide < 4 ? .2 : .32, u0 = a + pillar, u1 = b - pillar, hasAwning = rng() < (d.style.awning ?? .4), paint = css(board);
     s.paint(...d.base); s.box(a, u0, 0, G, -.3, .05, FACE); s.box(u1, b, 0, G, -.3, .05, FACE); s.wall(u0, H + fascia, u1, G);
-    s.paint(S.wood, paint); s.box(u0, u1, H, H + fascia, -.3, .1, FRONT | BOTTOM | TOP);
+    s.paint(S.metal_painted, paint); s.box(u0, u1, H, H + fascia, -.3, .1, FRONT | BOTTOM | TOP);
     const signWide = Math.min(4.4, (u1 - u0) * .92), mid = (u0 + u1) / 2, high = Math.min(signWide / 8, fascia - .06), c = sign % 2, r = Math.floor(sign / 2);
     s.paint(0, [1, 1, 1], KIND.sign, 0, sign); s.wall(mid - high * 4, H + fascia / 2 - high / 2, mid + high * 4, H + fascia / 2 + high / 2, .112, [c / 2, (r + 1) / 16, (c + 1) / 2, r / 16]);
-    const door = rng() < .5 ? u0 + .15 : u1 - 1.2, glass = (x0, y0, x1, y1) => s.wall(x0, y0, x1, y1, -.28, [i + (x0 - u0) / (u1 - u0), y0 / 3.5, i + (x1 - u0) / (u1 - u0), y1 / 3.5]);
-    s.paint(S.wood, paint, KIND.pane, row, d.seed + i);
+    const slope = heightAt(u1) - heightAt(u0), door = (Math.abs(slope) > .06 ? slope < 0 : rng() < .5) ? u0 + .15 : u1 - 1.2, glass = (x0, y0, x1, y1) => s.wall(x0, y0, x1, y1, -.28, [i + (x0 - u0) / (u1 - u0), y0 / 3.5, i + (x1 - u0) / (u1 - u0), y1 / 3.5]);
+    s.paint(S.metal_painted, paint, KIND.pane, row, d.seed + i);
     if (!near) glass(u0, .05, u1, H);
     else {
       glass(u0, .5, u1, H); glass(door, .06, door + 1.05, .5);
-      s.paint(S.wood, shaded(paint, .9)); // stall risers and the frame of the door
+      s.paint(S.metal_painted, shaded(paint, .9)); // stall risers and the frame of the door
       if (door > u0 + .3) s.box(u0, door, 0, .5, -.3, -.14, FRONT | TOP | RIGHT); else s.box(door + 1.05, u1, 0, .5, -.3, -.14, FRONT | TOP | LEFT);
       for (const u of [door - .05, door + 1.05]) s.box(u - .02, u + .05, 0, H, -.3, -.2, FACE); s.box(door, door + 1.05, 2.25, 2.35, -.3, -.2, FRONT | BOTTOM | TOP);
-      s.paint(S.metal, [.8, .78, .72]).box(door + .84, door + .87, .9, 1.4, -.22, -.17, FACE);
-      s.paint(S.paving, [.8, .78, .74]); s.quad(s.put(u0, .015, -.3, 0, 1, 0, u0, .3), s.put(u0, .015, .05, 0, 1, 0, u0, -.05), s.put(u1, .015, .05, 0, 1, 0, u1, -.05), s.put(u1, .015, -.3, 0, 1, 0, u1, .3));
-      if (!hasAwning) { s.paint(S.metal, [.15, .15, .16]); for (const u of [u0 + .6, mid, u1 - .6]) { s.box(u - .015, u + .015, H + fascia + .02, H + fascia + .05, .05, .42, SHELF); s.paint(S.metal, css(d.lamp), KIND.glow, 0, 255); s.box(u - .05, u + .05, H + fascia - .04, H + fascia + .02, .36, .46, SHELF); s.paint(S.metal, [.15, .15, .16]); } }
+      s.paint(S.metal_brushed, [.8, .78, .72]).box(door + .84, door + .87, .9, 1.4, -.22, -.17, FACE);
+      s.paint(S.granite, [.86, .84, .8]); s.quad(s.put(u0, .015, -.3, 0, 1, 0, u0, .3), s.put(u0, .015, .05, 0, 1, 0, u0, -.05), s.put(u1, .015, .05, 0, 1, 0, u1, -.05), s.put(u1, .015, -.3, 0, 1, 0, u1, .3));
+      if (!hasAwning) { s.paint(S.metal_painted, [.15, .15, .16]); for (const u of [u0 + .6, mid, u1 - .6]) { s.box(u - .015, u + .015, H + fascia + .02, H + fascia + .05, .05, .42, SHELF); s.paint(S.metal_painted, css(d.lamp), KIND.glow, 0, 255); s.box(u - .05, u + .05, H + fascia - .04, H + fascia + .02, .36, .46, SHELF); s.paint(S.metal_painted, [.15, .15, .16]); } }
     }
+    steps(out, d, near, door + .52, 1.3);
     if (hasAwning) {
-      const v0 = H + .02, v1 = H - .62, deep = 1.25, light = shaded(d.awning, 1.05);
-      s.paint(S.plaster, light); s.sheet([u0, v1, deep], [u1, v1, deep], [u1, v0, .1], [u0, v0, .1]); s.box(u0, u1, v1 - .2, v1, deep - .015, deep, FRONT | BACK);
-      s.shade *= .7; s.paint(S.plaster, light); s.sheet([u1, v1, deep], [u0, v1, deep], [u0, v0 - .01, .1], [u1, v0 - .01, .1]); s.shade /= .7;
+      const v0 = H + .02, v1 = H - .62, deep = 1.25, light = shaded(d.awning, 1.05), spot = (a, b) => [s.ox + s.dx * a - s.dz * b, s.oz + s.dz * a + s.dx * b];
+      out.solids.push({outline: [spot(u0, 0), spot(u1, 0), spot(u1, deep), spot(u0, deep)], from: s.oy + v1 - .2, to: s.oy + v0});
+      s.paint(S.canvas, light); s.sheet([u0, v1, deep], [u1, v1, deep], [u1, v0, .1], [u0, v0, .1]); s.box(u0, u1, v1 - .2, v1, deep - .015, deep, FRONT | BACK);
+      s.shade *= .7; s.paint(S.canvas, light); s.sheet([u1, v1, deep], [u0, v1, deep], [u0, v0 - .01, .1], [u1, v0 - .01, .1]); s.shade /= .7;
     }
     const x = s.ox + s.dx * mid - s.dz * 1.4, z = s.oz + s.dz * mid + s.dx * 1.4;
-    out.glows.push([x, z, 5.2, [1, .8, .55], .8]);
+    out.glows.push([x, z, 5.2, [1, .84, .64], .4]);
   }
 }
 
@@ -244,8 +260,10 @@ function lobby(f, d, out, near, low, main) {
   s.paint(d.base[0], d.base[1], KIND.pane, W.lobby, d.seed);
   for (let i = 0; i < bays; i++) s.wall(.4 + i * wide + .15, .12, .4 + (i + 1) * wide - .15, G - .75, -.33, [i + .05, .03, i + .95, .83]);
   if (main) {
-    const u = .4 + (Math.floor(bays / 2) + .5) * wide; s.paint(S.metal, [.2, .21, .22]); s.box(u - 2.1, u + 2.1, 3.0, 3.18, 0, 1.9, SHELF);
-    s.paint(S.metal, css('#fff0d8'), KIND.glow, 0, 200); if (near) for (const k of [-1.2, 0, 1.2]) s.box(u + k - .12, u + k + .12, 2.97, 3.0, .8, 1.04, BOTTOM);
+    const u = .4 + (Math.floor(bays / 2) + .5) * wide; s.paint(S.metal_painted, [.2, .21, .22]); s.box(u - 2.1, u + 2.1, 3.0, 3.18, 0, 1.9, SHELF);
+    for (const k of [-1.05, 0, 1.05]) s.box(u + k - .035, u + k + .035, .12, 2.45, -.33, -.27, FACE); s.box(u - 1.05, u + 1.05, 2.4, 2.47, -.33, -.27, FRONT | BOTTOM); s.box(u - 1.05, u + 1.05, .12, .3, -.33, -.27, FRONT | TOP); // a glass door of two leaves
+    s.paint(S.metal_brushed, [.86, .86, .86]); for (const k of [-.12, .09]) s.box(u + k, u + k + .03, .85, 1.75, -.24, -.21, ON);
+    s.paint(S.metal_painted, css('#fff0d8'), KIND.glow, 0, 200); if (near) for (const k of [-1.2, 0, 1.2]) s.box(u + k - .12, u + k + .12, 2.97, 3.0, .8, 1.04, BOTTOM);
     out.glows.push([s.ox + s.dx * u - s.dz * 1.6, s.oz + s.dz * u + s.dx * 1.6, 6, [1, .86, .66], 1]);
   }
 }
@@ -257,7 +275,7 @@ function homeFloor(f, d, out, near, low, main) {
   s.paint(...d.base); s.wall(0, low, L, 0);
   if (!near) {
     s.paint(d.base[0], d.base[1], KIND.facade, W[name], d.seed); s.wall(pier, 0, L - pier, G, 0, [0, 0, bays, G / win.floor]); s.paint(...d.base); s.wall(0, 0, pier, G); s.wall(L - pier, 0, L, G);
-    if (door >= 0) { const u = pier + (door + .5) * wide; s.paint(S.wood, d.shutter ?? css('#3b2f28')); s.box(u - .6, u + .6, 0, 2.5, 0, .03, FRONT); }
+    if (door >= 0) { const u = pier + (door + .5) * wide; steps(out, d, near, u, 1.7); s.paint(S.metal_painted, d.shutter ?? css('#3b2f28')); s.box(u - .6, u + .6, 0, 2.5, 0, .03, FRONT); }
     return;
   }
   let edge = 0;
@@ -274,11 +292,14 @@ function homeFloor(f, d, out, near, low, main) {
     const m = u + wide / 2, u0 = m - .62, u1 = m + .62, H = 2.75;
     s.paint(...d.base); s.wall(edge, 0, u0, G); s.wall(u0, H, u1, G); s.shade *= .7;
     s.box(u0 - .001, u0, 0, H, -.35, 0, RIGHT); s.box(u1, u1 + .001, 0, H, -.35, 0, LEFT); s.box(u0, u1, H, H + .001, -.35, 0, BOTTOM); s.shade /= .7;
-    s.paint(S.wood, d.shutter ?? css('#4a3526')); s.wall(u0, 0, u1, 2.2, -.32); for (const [a, b] of [[.15, .95], [1.1, 2.05]]) for (const k of [u0 + .1, m + .04]) s.box(k, k + .48, a, b, -.32, -.295, FACE | TOP | BOTTOM);
-    s.paint(S.wood, d.base[1], KIND.pane, W.dormer, d.seed); s.wall(u0, 2.24, u1, H, -.32, [.15, .2, .85, .6]);
+    const leaf = d.shutter ?? css('#4a3526'); s.paint(S.metal_painted, leaf); s.wall(u0, 0, u1, 2.2, -.32);
+    for (const [a, b] of [[.2, .85], [1.15, 2.05]]) for (const k of [u0 + .12, m + .05]) { s.paint(S.metal_painted, shaded(leaf, .5)); s.box(k - .02, k + .47, a - .02, b + .02, -.32, -.316, FRONT); s.paint(S.metal_painted, leaf); s.box(k + .015, k + .435, a + .015, b - .015, -.32, -.296, FACE | TOP | BOTTOM); }
+    s.paint(S.metal_brushed, [.86, .74, .5]); s.box(u1 - .13, u1 - .06, .93, 1.1, -.32, -.305, FRONT); s.box(u1 - .2, u1 - .08, 1.03, 1.055, -.275, -.255, FACE | TOP | BOTTOM); s.box(m - .16, m + .16, 1.0, 1.05, -.32, -.312, FACE | TOP | BOTTOM); // handle, letter box
+    s.paint(S.metal_painted, shaded(leaf, .8)); s.box(u0, u1, 2.19, 2.25, -.33, -.25, FRONT | TOP | BOTTOM);
+    s.paint(S.metal_painted, d.base[1], KIND.pane, W.dormer, d.seed); s.wall(u0, 2.24, u1, H, -.32, [.15, .2, .85, .6]);
     s.paint(...d.trim); s.box(u0 - .16, u0, 0, H + .16, 0, .07, FACE); s.box(u1, u1 + .16, 0, H + .16, 0, .07, FACE); s.box(u0 - .2, u1 + .2, H + .16, H + .32, 0, .3, SHELF);
-    s.paint(S.granite, css('#b9b4aa')); s.box(u0 - .25, u1 + .25, -.4, -.02, -.35, .5, SHELF); s.box(u0 - .4, u1 + .4, -.5, -.18, 0, .85, SHELF);
-    s.paint(S.metal, css(d.lamp), KIND.glow, 0, 230); s.box(u1 + .3, u1 + .42, 2.1, 2.4, .02, .16, SHELF);
+    steps(out, d, near, m, 1.7);
+    s.paint(S.metal_painted, css(d.lamp), KIND.glow, 0, 230); s.box(u1 + .3, u1 + .42, 2.1, 2.4, .02, .16, SHELF);
     out.glows.push([s.ox + s.dx * m - s.dz * 1.2, s.oz + s.dz * m + s.dx * 1.2, 3.6, [1, .78, .5], .6]);
     edge = u1;
   }
@@ -293,23 +314,23 @@ function roof(poly, kinds, walls, y, d, out, near) {
     const by = kinds.map(k => (k === 'side' ? .02 : 1.35)), high = 3, up = inset(poly, by), foot = inset(poly, kinds.map(k => (k === 'side' ? .02 : .1)));
     for (const w of walls) {
       const i = w.i, j = (i + 1) % n; if (w.kind === 'side') continue;
-      s.at(0, 0, 1, 0, 0).paint(S.zinc, css('#8b949b')); s.sheet([foot[j][0], E, foot[j][1]], [foot[i][0], E, foot[i][1]], [up[i][0], E + high, up[i][1]], [up[j][0], E + high, up[j][1]]);
+      s.at(0, 0, 1, 0, 0).paint(S.metal_painted, css('#8b949b')); s.sheet([foot[j][0], E, foot[j][1]], [foot[i][0], E, foot[i][1]], [up[i][0], E + high, up[i][1]], [up[j][0], E + high, up[j][1]]);
       s.at(w.b[0], w.b[1], w.dx, w.dz, E);
       const bays = Math.max(1, Math.round((w.long - 1) / 2.8)), wide = (w.long - 1) / bays;
       if (w.kind === 'front') for (let k = 0; k < bays; k++) {
         const m = .5 + (k + .5) * wide; if (w.long < 3.5 && k) break;
-        s.paint(S.zinc, css('#c9c4b8')); s.box(m - .68, m + .68, .25, 2.05, -1.2, -.18, near ? FACE | TOP : FACE); s.paint(S.zinc, css('#7f888f')); s.box(m - .8, m + .8, 2.05, 2.2, -1.3, -.05, SHELF);
-        s.paint(S.zinc, css('#e6e0d2'), KIND.pane, W.dormer, d.seed + k); s.wall(m - .55, .4, m + .55, 1.9, -.17, [k + .08, .06, k + .92, .9]);
+        s.paint(S.metal_painted, css('#c9c4b8')); s.box(m - .68, m + .68, .25, 2.05, -1.2, -.18, near ? FACE | TOP : FACE); s.paint(S.metal_painted, css('#7f888f')); s.box(m - .8, m + .8, 2.05, 2.2, -1.3, -.05, SHELF);
+        s.paint(S.metal_painted, css('#e6e0d2'), KIND.pane, W.dormer, d.seed + k); s.wall(m - .55, .4, m + .55, 1.9, -.17, [k + .08, .06, k + .92, .9]);
       }
     }
-    s.at(0, 0, 1, 0, 0).paint(S.zinc, css('#a5acb0')); s.floor(up, E + high);
+    s.at(0, 0, 1, 0, 0).paint(S.metal_painted, css('#a5acb0')); s.floor(up, E + high);
     for (const w of walls) if (w.kind === 'side') { // chimneys on the walls between houses
-      s.at(w.b[0], w.b[1], w.dx, w.dz, E); s.paint(S.brick, css('#c79a7a')); const m = w.long * between(rng, .35, .65); s.box(m - 1.1, m + 1.1, high, high + 1.3, -.35, .1, ON); s.paint(S.render, css('#c9a183')); s.box(0, w.long, 0, high + .3, -.18, 0, near ? BACK | TOP | FRONT : TOP | BACK);
-      s.paint(S.ceramic, css('#b06a48')); if (near) for (let k = -3; k < 4; k++) s.tube(m + k * .3, -.12, high + 1.3, high + 1.75, .09, .07, 6);
+      s.at(w.b[0], w.b[1], w.dx, w.dz, E); s.paint(S.brick_red); const m = w.long * between(rng, .35, .65); s.box(m - 1.1, m + 1.1, high, high + 1.3, -.35, .1, ON); s.paint(S.plaster_stained, css('#c9b196')); s.box(0, w.long, 0, high + .3, -.18, 0, near ? BACK | TOP | FRONT : TOP | BACK);
+      s.paint(S.plaster_fine, css('#b06a48')); if (near) for (let k = -3; k < 4; k++) s.tube(m + k * .3, -.12, high + 1.3, high + 1.75, .09, .07, 6);
     }
     return E + high + 1.3;
   }
-  s.at(0, 0, 1, 0, 0).paint(style.roof === 'terrace' ? S.paving : S.gravel, style.roof === 'terrace' ? css('#d8c7a4') : css('#b5b1a8')); s.floor(poly, E + .04);
+  s.at(0, 0, 1, 0, 0).paint(style.roof === 'terrace' ? S.slabs_stone : S.roof_gravel); s.floor(poly, E + .04);
   things(poly, E + .04, d, out, near, rng);
   return E + d.parapet;
 }
@@ -318,11 +339,11 @@ function hip(poly, E, d, s, near) {
   const eaves = inset(poly, -.5), len = i => Math.hypot(eaves[(i + 1) % 4][0] - eaves[i][0], eaves[(i + 1) % 4][1] - eaves[i][1]), k = len(0) + len(2) > len(1) + len(3) ? 0 : 1, p = [0, 1, 2, 3].map(i => eaves[(i + k) % 4]), half = (len((k + 1) % 4) + len((k + 3) % 4)) / 4;
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], m0 = mid(p[3], p[0]), m1 = mid(p[1], p[2]), l = Math.hypot(m1[0] - m0[0], m1[1] - m0[1]), t = Math.min(.48, half * .95 / l), r0 = [m0[0] + (m1[0] - m0[0]) * t, m0[1] + (m1[1] - m0[1]) * t], r1 = [m1[0] - (m1[0] - m0[0]) * t, m1[1] - (m1[1] - m0[1]) * t], high = E + half * .5, y = E - .02;
   const v = (q, h) => [q[0], h, q[1]];
-  s.at(0, 0, 1, 0, 0).paint(S.tiles, d.tint[0] > .9 ? css('#c4714a') : css('#b05f3f'));
+  s.at(0, 0, 1, 0, 0).paint(S.roof_tiles_barrel, d.tint[0] > .9 ? [1, .97, .93] : [.9, .86, .84]);
   s.sheet(v(p[1], y), v(p[0], y), v(r0, high), v(r1, high)); s.sheet(v(p[3], y), v(p[2], y), v(r1, high), v(r0, high)); s.sheet(v(p[2], y), v(p[1], y), v(r1, high), v(r1, high)); s.sheet(v(p[0], y), v(p[3], y), v(r0, high), v(r0, high));
-  s.paint(S.wood, css('#e4dac6')); s.floor(eaves, y, {up: false, sky: .4});
-  for (let i = 0; i < 4; i++) { const a = eaves[(i + 1) % 4], b = eaves[i], q = Math.hypot(b[0] - a[0], b[1] - a[1]); s.at(a[0], a[1], (b[0] - a[0]) / q, (b[1] - a[1]) / q, y).paint(S.metal, css('#8d9290')); s.wall(0, -.02, q, .14, .02); }
-  const c = [r0[0] * .7 + r1[0] * .3, r0[1] * .7 + r1[1] * .3]; s.at(c[0], c[1], 1, 0, high).paint(S.render, css('#d9cdb8')); s.box(-.35, .35, -1.2, .75, -.35 - half * .3, .35 - half * .3, ON);
+  s.paint(S.plaster_fine, css('#d9cfbc')); s.floor(eaves, y, {up: false, sky: .4});
+  for (let i = 0; i < 4; i++) { const a = eaves[(i + 1) % 4], b = eaves[i], q = Math.hypot(b[0] - a[0], b[1] - a[1]); s.at(a[0], a[1], (b[0] - a[0]) / q, (b[1] - a[1]) / q, y).paint(S.metal_painted, css('#8d9290')); s.wall(0, -.02, q, .14, .02); }
+  const c = [r0[0] * .7 + r1[0] * .3, r0[1] * .7 + r1[1] * .3]; s.at(c[0], c[1], 1, 0, high).paint(S.plaster_lime, css('#d9cdb8')); s.box(-.35, .35, -1.2, .75, -.35 - half * .3, .35 - half * .3, ON);
   return high;
 }
 
@@ -333,18 +354,18 @@ function things(poly, y, d, out, near, rng) {
   const {solid: s} = out, free = inset(poly, 1.6), l = Math.hypot(poly[1][0] - poly[0][0], poly[1][1] - poly[0][1]), dx = (poly[0][0] - poly[1][0]) / l, dz = (poly[0][1] - poly[1][1]) / l, xs = free.map(p => p[0]), zs = free.map(p => p[1]), used = [];
   const place = size => { for (let t = 0; t < 14; t++) { const x = between(rng, Math.min(...xs), Math.max(...xs)), z = between(rng, Math.min(...zs), Math.max(...zs)); if (insideOf(x, z, free) && used.every(u => Math.hypot(u[0] - x, u[1] - z) > u[2] + size)) { used.push([x, z, size]); s.at(x, z, dx, dz, y); return true; } } return false; };
   s.light(y - 8, 10);
-  if (place(2.2)) { wallPaint(s, d, .95); s.box(-1.3, 1.3, 0, 2.5, -1.8, 1.8, ON); s.paint(S.metal, css('#6d7376')); s.box(-1.4, 1.4, 2.5, 2.62, -1.9, 1.9, ON | BOTTOM); if (near) { s.paint(S.metal, css('#59646a')); s.box(-.45, .45, 0, 2.05, 1.8, 1.83, FACE); } }
+  if (place(2.2)) { wallPaint(s, d, .95); s.box(-1.3, 1.3, 0, 2.5, -1.8, 1.8, ON); s.paint(S.metal_painted, css('#6d7376')); s.box(-1.4, 1.4, 2.5, 2.62, -1.9, 1.9, ON | BOTTOM); if (near) { s.paint(S.metal_painted, css('#59646a')); s.box(-.45, .45, 0, 2.05, 1.8, 1.83, FACE); } }
   const machines = d.style.roof === 'terrace' ? 1 : 2 + Math.floor(rng() * 4);
-  for (let i = 0; i < machines; i++) if (place(1)) { s.paint(S.metal, css('#d3d6d4')); const a = between(rng, .5, 1), b = between(rng, .4, .6), h = between(rng, .8, 1.3); s.box(-a, a, .18, h, -b, b, near ? ON | BOTTOM : ON); if (near) { s.paint(S.metal, css('#3a3e40')); s.tube(-a / 2, 0, h, h + .07, .3, .3, 10); if (a > .7) s.tube(a / 2, 0, h, h + .07, .3, .3, 10); s.box(-a, a, 0, .18, -b + .1, -b + .2, ON); s.box(-a, a, 0, .18, b - .2, b - .1, ON); } }
-  if (near) for (let i = 0; i < 4; i++) if (place(.4)) { s.paint(S.metal, css('#a8adad')); s.tube(0, 0, 0, between(rng, .5, 1.1), .1, .1, 7); }
-  if (d.style.tank && place(1.8)) { s.paint(S.wood, css('#7a5a40')); s.tube(0, 0, 2, 4.4, 1.25, 1.2, 14); s.paint(S.zinc, css('#6b7074')); s.tube(0, 0, 4.4, 5.3, 1.35, .02, 14, false); s.paint(S.metal, css('#3a3633')); for (const [a, b] of [[-.8, -.8], [.8, -.8], [.8, .8], [-.8, .8]]) s.box(a - .06, a + .06, 0, 2, b - .06, b + .06, ON); s.box(-1, 1, 1.9, 2, -1, 1, ON | BOTTOM); }
-  if (near && rng() < .6 && place(.5)) { s.paint(S.metal, css('#8f9496')); s.box(-.02, .02, 0, 3.4, -.02, .02, ON); for (const h of [2.4, 2.8, 3.2]) s.box(-.5, .5, h, h + .02, -.01, .01, ON); }
-  if (d.style.roof === 'terrace' && place(1.8)) { s.paint(S.wood, css('#7d5b3c')); for (const [a, b] of [[-1.4, -1.1], [1.4, -1.1], [1.4, 1.1], [-1.4, 1.1]]) s.box(a - .05, a + .05, 0, 2.2, b - .05, b + .05, ON); for (let k = -4; k <= 4; k++) s.box(k * .36 - .04, k * .36 + .04, 2.2, 2.3, -1.4, 1.4, ON | BOTTOM); }
+  for (let i = 0; i < machines; i++) if (place(1)) { s.paint(S.metal_painted, css('#d3d6d4')); const a = between(rng, .5, 1), b = between(rng, .4, .6), h = between(rng, .8, 1.3); s.box(-a, a, .18, h, -b, b, near ? ON | BOTTOM : ON); if (near) { s.paint(S.metal_painted, css('#3a3e40')); s.tube(-a / 2, 0, h, h + .07, .3, .3, 10); if (a > .7) s.tube(a / 2, 0, h, h + .07, .3, .3, 10); s.box(-a, a, 0, .18, -b + .1, -b + .2, ON); s.box(-a, a, 0, .18, b - .2, b - .1, ON); } }
+  if (near) for (let i = 0; i < 4; i++) if (place(.4)) { s.paint(S.metal_painted, css('#a8adad')); s.tube(0, 0, 0, between(rng, .5, 1.1), .1, .1, 7); }
+  if (d.style.tank && place(1.8)) { s.paint(S.boards_warm + TURNED, [.8, .78, .76]); s.tube(0, 0, 2, 4.4, 1.25, 1.2, 14); s.paint(S.metal_painted, css('#6b7074')); s.tube(0, 0, 4.4, 5.3, 1.35, .02, 14, false); s.paint(S.metal_painted, css('#3a3633')); for (const [a, b] of [[-.8, -.8], [.8, -.8], [.8, .8], [-.8, .8]]) s.box(a - .06, a + .06, 0, 2, b - .06, b + .06, ON); s.box(-1, 1, 1.9, 2, -1, 1, ON | BOTTOM); }
+  if (near && rng() < .6 && place(.5)) { s.paint(S.metal_painted, css('#8f9496')); s.box(-.02, .02, 0, 3.4, -.02, .02, ON); for (const h of [2.4, 2.8, 3.2]) s.box(-.5, .5, h, h + .02, -.01, .01, ON); }
+  if (d.style.roof === 'terrace' && place(1.8)) { s.paint(S.boards_warm, [.9, .88, .86]); for (const [a, b] of [[-1.4, -1.1], [1.4, -1.1], [1.4, 1.1], [-1.4, 1.1]]) s.box(a - .05, a + .05, 0, 2.2, b - .05, b + .05, ON); for (let k = -4; k <= 4; k++) s.box(k * .36 - .04, k * .36 + .04, 2.2, 2.3, -1.4, 1.4, ON | BOTTOM); }
 }
 
 /** A high house on a low base. */
 function tower(plot, poly, y, low, d, out, near) {
-  const {solid: s} = out, n = poly.length, base = {...d, floors: plot.base + 1, name: 'slab', style: STYLES.slab, wall: S.granite, trim: d.trim, tint: shaded(d.base[1], 1.5), parapet: .9, floorHigh: 4};
+  const {solid: s} = out, n = poly.length, base = {...d, floors: plot.base + 1, name: 'slab', style: STYLES.slab, wall: S.granite, trim: d.trim, tint: d.base[1], parapet: .9, floorHigh: 4};
   base.eaves = base.groundHigh + plot.base * base.floorHigh;
   poly.forEach((a, i) => { const b = poly[(i + 1) % n], long = Math.hypot(a[0] - b[0], a[1] - b[1]); s.at(b[0], b[1], (a[0] - b[0]) / long, (a[1] - b[1]) / long, y); facade({i, long, kind: 'front', before: 'front', after: 'front'}, base, out, near, low, i === 0, false); });
   s.at(0, 0, 1, 0, 0).paint(S.paving, css('#c9c5bb')); s.floor(poly, y + base.eaves + .04);
@@ -362,9 +383,9 @@ function tower(plot, poly, y, low, d, out, near) {
   });
   s.at(0, 0, 1, 0, 0).paint(S.gravel, css('#a9a6a0')); s.floor(t, foot + H + .04);
   const core = inset(t, Math.min(6, Math.hypot(t[0][0] - t[1][0], t[0][1] - t[1][1]) * .25)); s.light(foot + H - 10, 10);
-  core.forEach((a, i) => { const b = core[(i + 1) % n], long = Math.hypot(a[0] - b[0], a[1] - b[1]); s.at(b[0], b[1], (a[0] - b[0]) / long, (a[1] - b[1]) / long, foot + H); s.paint(S.metal, css('#7f878a')); s.wall(0, 0, long, 4); });
+  core.forEach((a, i) => { const b = core[(i + 1) % n], long = Math.hypot(a[0] - b[0], a[1] - b[1]); s.at(b[0], b[1], (a[0] - b[0]) / long, (a[1] - b[1]) / long, foot + H); s.paint(S.metal_painted, css('#7f878a')); s.wall(0, 0, long, 4); });
   s.at(0, 0, 1, 0, 0).paint(S.gravel, css('#a9a6a0')); s.floor(core, foot + H + 4);
-  if (plot.floors > 20) { const c = core.reduce((q, p) => [q[0] + p[0] / n, q[1] + p[1] / n], [0, 0]); s.at(c[0], c[1], 1, 0, foot + H + 4).paint(S.metal, css('#c9ced0')); s.tube(0, 0, 0, 14, .35, .08, 8); s.paint(S.metal, css('#ff4a3a'), KIND.glow, 0, 255); s.tube(0, 0, 14, 14.4, .15, .15, 6); }
+  if (plot.floors > 20) { const c = core.reduce((q, p) => [q[0] + p[0] / n, q[1] + p[1] / n], [0, 0]); s.at(c[0], c[1], 1, 0, foot + H + 4).paint(S.metal_painted, css('#c9ced0')); s.tube(0, 0, 0, 14, .35, .08, 8); s.paint(S.metal_painted, css('#ff4a3a'), KIND.glow, 0, 255); s.tube(0, 0, 14, 14.4, .15, .15, 6); }
   out.solids.push({outline: t, from: foot, to: foot + H + 4});
   return d;
 }

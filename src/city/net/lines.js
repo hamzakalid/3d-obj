@@ -1,69 +1,102 @@
-// The ways to reach other players. Each gives {kind, send(state), close()} and calls onPeers([{id, state}]) with everybody else, unchecked.
+// The ways to reach other players. Each gives {kind, where, send(state), wake(), close()}, calls onPeers([{id, state}]) with everybody else, unchecked,
+// and onOpen(true or false) when the way to them opens or is lost. What is lost comes back by itself; onDown() is for what never will.
+const SHORT = 2500; // milliseconds without a line that are not worth a word
 
-/** Everybody who has this page open on claude.ai. Null where that is not on offer. */
-export async function room(claude, {onPeers, onDown}) {
-  const it = await claude?.use?.('room').catch(() => null);
+/** Everybody who has this page open on claude.ai. Null where that is not on offer; that answer can take a minute. */
+export async function room(claude, {onPeers, onOpen = () => {}, onDown = () => {}}) {
+  const it = await Promise.resolve(claude?.use?.('room')).catch(() => null);
   if (!it) return null;
-  const others = () => onPeers(it.peers().filter(p => !p.sameTab && p.kind === 'viewer' && p.presence?.v).map(p => ({id: p.peer, state: p.presence})));
-  const stop = it.onPeers(others, error => onDown(error.code));
-  let had = [];
+  let had = [], lost = 0;
+  const down = error => { clearTimeout(lost); stops.forEach(stop => stop()); onDown(error?.code); }, show = () => onPeers(it.peers().filter(p => !p.sameTab && p.kind === 'viewer' && p.presence?.v).map(p => ({id: p.peer, state: p.presence})));
+  const stops = [it.onPeers(show, down)];
+  if (it.onConnection) stops.push(it.onConnection(open => { clearTimeout(lost); if (open) onOpen(true); else lost = setTimeout(() => onOpen(false), SHORT); }, () => {})); else onOpen(true);
   return {
-    kind: 'room',
+    kind: 'room', where: null,
     send(state) {
       // Presence is merged field by field, so what is gone has to be taken back.
       const gone = Object.fromEntries(had.filter(key => !(key in state)).map(key => [key, null]));
       had = Object.keys(state);
       return it.presence({...state, ...gone}).catch(() => {});
     },
-    close() { stop(); it.presence(Object.fromEntries(had.map(key => [key, null]))).catch(() => {}); }
+    wake() {},
+    close() { clearTimeout(lost); stops.forEach(stop => stop()); it.presence(Object.fromEntries(had.map(key => [key, null]))).catch(() => {}); }
   };
 }
 
-/** A server of one's own, see server/city.mjs. */
-export function socket(url, {onPeers, onDown, Socket = globalThis.WebSocket}) {
-  return new Promise(done => {
-    const peers = new Map();
-    let line, open = false, closed = false, wait = 1000, last = null;
-    const connect = () => {
-      line = new Socket(url);
-      line.onopen = () => { open = true; wait = 1000; if (last) line.send(JSON.stringify(last)); done(it); };
-      line.onmessage = ({data}) => {
-        let news;
-        try { news = JSON.parse(data); } catch { return; }
-        if (news.all) peers.clear();
-        for (const [id, state] of Object.entries(news.all ?? news.new ?? {})) peers.set(id, state);
-        for (const id of news.gone ?? []) peers.delete(id);
-        onPeers([...peers].map(([id, state]) => ({id, state})));
-      };
-      line.onclose = () => {
-        if (closed) return;
-        if (!open && !last) { closed = true; done(null); return; }
-        open = false;
-        peers.clear();
-        onPeers([]);
-        onDown('away');
-        setTimeout(() => closed || connect(), wait);
-        wait = Math.min(20000, wait * 1.7);
-      };
-      line.onerror = () => {};
-    };
-    const it = {
-      kind: 'socket',
-      send(state) { last = state; if (open) line.send(JSON.stringify(state)); },
-      close() { closed = true; line.close(); }
-    };
-    connect();
-    setTimeout(() => { if (!open && !closed) { closed = true; line.close(); done(null); } }, 6000);
-  });
+/** 'example.org:8080', 'http://...' or 'ws://...' as the address of a city's line, or null. */
+export function address(server, page = globalThis.location?.href ?? 'http://localhost/') {
+  try {
+    const url = new URL(/^\w+:\/\//.test(server) ? server : `${page.startsWith('https') ? 'wss' : 'ws'}://${server}`);
+    url.protocol = {'http:': 'ws:', 'https:': 'wss:'}[url.protocol] ?? url.protocol;
+    if (!/^wss?:$/.test(url.protocol)) return null;
+    if (url.pathname === '/') url.pathname = '/city';
+    return url.href;
+  } catch { return null; }
 }
 
-/** Windows of the same browser on the same address. */
-export function windows({onPeers, Channel = globalThis.BroadcastChannel, name = 'anytown', every = 1000}) {
+/** A name nobody else has. (randomUUID is missing on plain http addresses.) */
+const unique = () => [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * A server of one's own, see server/city.mjs. Never gives up: it tries again after growing pauses, and at once when wake() says that the computer is back.
+ * Whoever comes back has the same name for the others, so nobody sees them leave for a moment.
+ */
+export function socket(url, {onPeers, onOpen = () => {}, Socket = globalThis.WebSocket, first = 1000, most = 20000, quiet = 25000, keep = 4000}) {
+  const peers = new Map(), own = new URL(url), show = () => onPeers([...peers].map(([id, state]) => ({id, state})));
+  own.searchParams.set('key', unique());
+  let line = null, open = false, closed = false, pause = first, again = 0, gone = 0, last = null, code, heard = 0;
+  const say = () => { if (!open || !last) return; const {c, ...rest} = last; line.send(JSON.stringify(c === code ? rest : last)); code = c; }; // looks are long and change seldom
+  const lost = it => {
+    if (it !== line || closed) return;
+    line = null;
+    if (open) { open = false; gone = setTimeout(() => { peers.clear(); show(); onOpen(false); }, keep); }
+    clearTimeout(again);
+    again = setTimeout(connect, pause * (.7 + Math.random() * .6)); // not everybody at the same moment
+    pause = Math.min(most, pause * 1.7);
+  };
+  const connect = () => {
+    clearTimeout(again);
+    if (closed || line) return;
+    let it;
+    try { it = line = new Socket(own.href); } catch { again = setTimeout(connect, most); return; }
+    heard = Date.now();
+    it.onopen = () => { if (it !== line) return; open = true; pause = first; code = undefined; clearTimeout(gone); heard = Date.now(); onOpen(true); say(); };
+    it.onmessage = ({data}) => {
+      if (it !== line) return;
+      heard = Date.now();
+      let news;
+      try { news = JSON.parse(data); } catch { return; }
+      if (!news || !(news.all || news.new || news.gone)) return; // only a sign of life
+      if (news.all) for (const id of peers.keys()) if (!Object.hasOwn(news.all, id)) peers.delete(id);
+      for (const [id, state] of Object.entries(news.all ?? news.new ?? {})) peers.set(id, state && !('c' in state) && peers.has(id) ? {...state, c: peers.get(id).c} : state);
+      for (const id of Array.isArray(news.gone) ? news.gone : []) peers.delete(id);
+      show();
+    };
+    it.onclose = ({code: why}) => { if (it === line) api.full = why === 1013; lost(it); };
+    it.onerror = () => {};
+  };
+  const api = {
+    kind: 'socket', where: own.host, full: false,
+    send(state) { last = state; say(); },
+    wake() {
+      if (closed) return;
+      if (line && Date.now() - heard > quiet) { const old = line; lost(old); old.close(); } // after a sleep a dead line still looks alive
+      if (!line) { pause = first; connect(); }
+    },
+    close() { closed = true; [again, gone].forEach(clearTimeout); clearInterval(care); line?.close(); }
+  };
+  const care = setInterval(() => { if (line && Date.now() - heard > quiet) api.wake(); }, 5000);
+  care.unref?.();
+  connect();
+  return api;
+}
+
+/** Windows of the same browser on the same address. Null where pages are kept apart. */
+export function windows({onPeers, onOpen = () => {}, Channel = globalThis.BroadcastChannel, name = 'anytown', every = 1000, forget = 75}) {
   let line;
-  try { line = new Channel(name); } catch { return null; } // where pages are kept apart
-  const me = globalThis.crypto.randomUUID(), peers = new Map();
+  try { line = new Channel(name); } catch { return null; }
+  const me = unique(), peers = new Map(), show = () => onPeers([...peers].map(([id, {state}]) => ({id, state})));
   let last = null;
-  const show = () => onPeers([...peers].map(([id, {state}]) => ({id, state})));
   line.onmessage = ({data}) => {
     if (typeof data?.id !== 'string') return;
     if (data.gone) peers.delete(data.id);
@@ -75,9 +108,9 @@ export function windows({onPeers, Channel = globalThis.BroadcastChannel, name = 
   };
   const beat = setInterval(() => {
     if (last) line.postMessage({id: me, state: last});
-    for (const [id, {seen}] of peers) if (Date.now() - seen > every * 6) { peers.delete(id); show(); }
+    // Browsers let hidden windows speak once a minute only.
+    for (const [id, {seen}] of peers) if (Date.now() - seen > every * forget) { peers.delete(id); show(); }
   }, every);
-  const it = {kind: 'windows', send(state) { last = state; line.postMessage({id: me, state}); }, close() { clearInterval(beat); line.postMessage({id: me, gone: true}); line.close(); }};
-  globalThis.addEventListener?.('pagehide', it.close, {once: true});
-  return it;
+  queueMicrotask(() => onOpen(true));
+  return {kind: 'windows', where: null, send(state) { last = state; line.postMessage({id: me, state}); }, wake() {}, close() { clearInterval(beat); line.postMessage({id: me, gone: true}); line.close(); }};
 }

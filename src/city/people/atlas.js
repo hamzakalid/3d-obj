@@ -56,10 +56,11 @@ function shelves(sizes, page) {
 
 /**
  * character: as from src/export/gather.js, thinned out. Gives {uvs: [Float32Array per mesh, 0..1 on the page, down the picture],
- * pixels: RGBA of the page}. isHead(mesh, vertex): faces get more of it.
+ * pixels: RGBA of the page, patch: [u0, v0, u1, v1]}. isHead(mesh, vertex): faces get more of it. strands: a material of hair of which a whole piece without gaps is wanted, for `patch`.
  */
-export function atlasOf(character, isHead, page = 512) {
-  const pieces = [];
+export function atlasOf(character, isHead, page = 512, {strands = null} = {}) {
+  const pieces = [], PATCH = Math.round(page * .16);
+  if (strands) pieces.push({m: 0, material: strands, patch: true, members: []});
   character.meshes.forEach((mesh, m) => {
     for (const g of mesh.groups) {
       const material = character.materials[g.material], {map, kind} = material;
@@ -72,7 +73,7 @@ export function atlasOf(character, isHead, page = 512) {
       }
     }
   });
-  const sized = g => pieces.map(p => (p.plain ? [4 + 2 * PAD, 4 + 2 * PAD] : ['w', 'h'].map((k, i) => {
+  const sized = g => pieces.map(p => (p.patch ? [PATCH, PATCH] : p.plain ? [4 + 2 * PAD, 4 + 2 * PAD] : ['w', 'h'].map((k, i) => {
     const {width, height} = p.material.map, most = Math.ceil(p[k] * [width, height][i]);
     return Math.max(2, Math.min(most, Math.ceil(p[k] * p.scale * g))) + 2 * PAD;
   })));
@@ -84,7 +85,7 @@ export function atlasOf(character, isHead, page = 512) {
   pieces.forEach((p, i) => { for (const {vertices} of p.box?.members ?? p.members) for (const v of vertices) owners[p.m][v] = i; });
   colour.fillStyle = '#777'; colour.fillRect(0, 0, page, page);
   cover.fillStyle = '#fff'; cover.fillRect(0, 0, page, page);
-  const prepared = new Map();
+  const prepared = new Map(); let patch = null;
   /** The picture with light, folds and the material's own colour in it; and its clear parts as a grey picture. */
   const prepare = material => prepared.get(material) ?? prepared.set(material, (() => {
     const {map, normalMap, ormMap, color, alpha, shade} = material, {width, height} = map, g = canvasOf(width, height);
@@ -121,6 +122,8 @@ export function atlasOf(character, isHead, page = 512) {
   })()).get(material);
   pieces.forEach((p, i) => {
     const [x, y] = places[i], [w, h] = sizes[i], {material} = p;
+    if (p.patch) { const {width, height} = material.map, s = Math.min(width, height) / 2; colour.drawImage(prepare(material).colour, (width - s) / 2, (height - s) / 2, s, s, x, y, w, h); patch = [x + PAD, y + PAD, x + w - PAD, y + h - PAD].map(c => c / page); return; }
+    if (material.opacity < .5) { cover.fillStyle = '#000'; cover.fillRect(x, y, w, h); } // glasses that are not dark: the frame is enough
     if (p.plain) {
       colour.fillStyle = `rgb(${material.color.map(c => Math.round(255 * shown(Math.min(1, c)))).join()})`;
       colour.fillRect(x, y, w, h);
@@ -128,7 +131,7 @@ export function atlasOf(character, isHead, page = 512) {
       return;
     }
     const {box} = p, {colour: from, solid} = prepare(material), W = from.width, H = from.height, sx = (w - 2 * PAD) / (p.w * W), sy = (h - 2 * PAD) / (p.h * H);
-    for (const [g, picture] of [[colour, from], [cover, solid]]) if (picture) {
+    for (const [g, picture] of [[colour, from], [cover, material.opacity < .5 ? null : solid]]) if (picture) {
       g.save();
       g.beginPath(); g.rect(x, y, w, h); g.clip();
       // Steps of a half on the way down keep small copies free of flicker.
@@ -148,5 +151,5 @@ export function atlasOf(character, isHead, page = 512) {
   });
   const {data} = colour.getImageData(0, 0, page, page), a = cover.getImageData(0, 0, page, page).data;
   for (let i = 0; i < data.length; i += 4) data[i + 3] = a[i];
-  return {uvs, owners, pixels: new Uint8Array(data.buffer), pieces: pieces.length, density: Math.round(low)};
+  return {uvs, owners, patch, pixels: new Uint8Array(data.buffer), pieces: pieces.length, density: Math.round(low)};
 }

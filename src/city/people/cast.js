@@ -29,10 +29,19 @@ export const CAST = [
   {t: 'man, 38, construction worker, high visibility vest, helmet, work boots, beard', s: 31},
   {t: 'white man, 45, sweater, chinos, brown shoes, grey hair', s: 33, top: EARTH},
   {t: 'asian man, 60, short grey hair, navy jacket, trousers, black shoes', s: 35, bottom: LEGS},
-  {t: 'young woman, medium skin, denim jacket, white t-shirt, black trousers, sneakers, brown wavy hair', s: 37, bottom: LEGS},
+  {t: 'young woman, medium skin, leather jacket, black t-shirt, black jeans, sneakers, brown wavy hair', s: 37},
   {t: 'man, 32, dark skin, denim shirt, grey jeans, boots, short hair', s: 39},
-  {t: 'nurse woman, 36, brown hair', s: 41}
+  {t: 'nurse woman, 36, brown hair', s: 41},
+  {t: 'middle eastern woman, 24, hijab, sweater, jeans, white sneakers', s: 43, top: EARTH},
+  {t: 'middle eastern man, 58, short grey beard, thobe, sandals', s: 45, walk: 'stroll'},
+  {t: 'black woman, 23, afro, t-shirt, jeans, sneakers', s: 47, top: TOPS},
+  {t: 'white man, 27, red hair, beard, checked shirt, jeans, boots', s: 49},
+  {t: 'white woman, 29, long black hair, t-shirt, shorts, sandals', s: 51, top: TOPS, bottom: LEGS},
+  {t: 'south asian man, 31, black hair, short beard, polo shirt, chinos, sneakers', s: 53, top: EARTH}
 ];
+/** What the clothes of each are like, for passers.js: {sex, walk, words}. */
+const KINDS = {sport: /leggings|running shoes/, suit: /suit|blazer/, shirt: /blouse|chinos|trousers/, robe: /abaya|thobe|kameez/, hijab: /hijab/, dress: /dress/, skirt: /skirt/, shorts: /shorts/, sandals: /sandals/, hoodie: /hoodie/, coat: /sweater|cardigan|jacket/, work: /worker|nurse/};
+export const LOOKS = CAST.map(({t, walk}) => ({sex: /woman/.test(t) ? 'female' : 'male', walk, words: new Set(Object.entries(KINDS).filter(([, about]) => about.test(t)).map(([word]) => word))}));
 const SLOTS = {top: 'top', dress: 'top', full: 'top', bottom: 'bottom', shoes: 'shoes'}, PLAIN = '#f4f1ec';
 
 /** The spec of one member of the cast and which part of the clothes each mesh belongs to. wear: the catalogue of clothes. */

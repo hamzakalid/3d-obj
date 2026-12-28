@@ -1,6 +1,7 @@
 // The page of the game: brings the parts up in the order in which somebody needs them.
 //   ?level=low|middle|high  ?gl=webgl  ?hour=14  ?server=ws://...  ?parts=play,people,world (only these)  ?walk (straight into the town)  ?who=words  ?at=x,z,heading
 import {City} from './city.js';
+import {Settings} from './ui/settings.js';
 
 const ask = new URLSearchParams(location.search), canvas = document.getElementById('city');
 const PARTS = {
@@ -8,32 +9,46 @@ const PARTS = {
   party: () => import('./net/meet.js').then(m => m.Meet), world: () => import('./world/world.js').then(m => m.World), sound: () => import('./sound/sound.js').then(m => m.Sound), ui: () => import('./ui/ui.js').then(m => m.Ui)
 };
 const wanted = ask.get('parts')?.split(',') ?? Object.keys(PARTS), WHO = 'young woman, brown hair, white t-shirt, jeans, sneakers';
-const city = globalThis.city = new City(canvas, {gl: ask.get('gl'), level: ask.get('level'), hour: ask.has('hour') ? Number(ask.get('hour')) : null});
-city.server = ask.get('server');
+const settings = new Settings(), given = {level: ask.get('level'), hour: ask.has('hour') ? Number(ask.get('hour')) : null}, level = given.level ?? (settings.level === 'auto' ? null : settings.level);
+const city = globalThis.city = new City(canvas, {gl: ask.get('gl'), level, hour: given.hour ?? settings.hour});
 const test = ask.has('walk') || ask.has('test'); // slow test computers draw nothing before everything is there
+Object.assign(city, {settings, asked: {...given, who: ask.get('who') ?? (test ? WHO : null)}, server: ask.get('server')});
 if (test) wanted.splice(wanted.indexOf('ui') >>> 0, ask.has('ui') ? 0 : 1); // tests see the town without the interface unless they ask for it
 
-const failed = (name, error) => { console.error(`city: ${name}`, error); city.tell('broken', {name, error}); };
+const trouble = []; // what went wrong before anybody could listen
+const failed = (name, error) => { console.error(`city: ${name}`, error); trouble.push({name, error}); city.tell('broken', {name, error}); };
 /** Parts that cannot come up are left out; the rest of the game goes on. */
 const wake = name => city.wake(name).catch(error => failed(name, error));
 
-const loaded = await Promise.all(Object.entries(PARTS).filter(([name]) => wanted.includes(name)).map(([name, load]) => load().then(Part => [name, Part], error => { failed(name, error); return null; })));
-await city.open();
-for (const [name, Part] of loaded.filter(Boolean)) city.place(name, Part);
-await wake('ui'); // the choice of a person can be made while the town is built
-await wake('play');
-await wake('people');
-if (city.people?.reader && (test || !city.ui)) await city.people.me.wear(city.people.reader.fresh(ask.get('who') ?? WHO, 3, null));
-wake('party');
-await wake('world');
-if (!test) city.start();
-city.tell('loading', 'life');
-await Promise.all([city.people?.fill().catch(error => failed('passers', error)), wake('traffic'), wake('sound')]);
-city.tell('loading', null);
-if (test) city.start();
-if (ask.has('walk')) {
-  city.play.name = 'Tester'; city.play.go('walk'); city.play.input.set(true);
-  if (ask.has('at')) { const [x, z, h = 0] = ask.get('at').split(',').map(Number); await city.play.travel([x, z], h); }
+const coming = Object.fromEntries(Object.entries(PARTS).filter(([name]) => wanted.includes(name)).map(([name, load]) => [name, load().catch(error => { failed(name, error); return null; })]));
+// The interface comes first: it shows how far the rest is, and what is wrong when nothing else can.
+const Interface = await coming.ui;
+if (Interface) { city.place('ui', Interface); const early = trouble.slice(); await wake('ui'); early.forEach(t => city.tell('broken', t)); }
+else if (wanted.includes('ui')) { document.querySelector('.waiting .trouble').hidden = false; document.querySelector('.waiting .soon').hidden = true; } else document.querySelector('.waiting').remove();
+city.tell('loading', 'graphics');
+const drawn = await city.open().then(() => true, error => { console.error('city: graphics', error); city.tell('dead', error); return false; });
+if (drawn) await bring();
+
+async function bring() {
+  const {renderer} = city, stopped = renderer.onDeviceLost;
+  renderer.onDeviceLost = info => { stopped.call(renderer, info); city.stop(); city.tell('lost', info); };
+  for (const [name, part] of Object.entries(coming)) { const Part = name !== 'ui' && await part; if (Part) city.place(name, Part); }
+  city.parts.sort((a, b) => (a.name === 'ui') - (b.name === 'ui')); // moves last, after everything it shows
+  await wake('play');
+  city.tell('loading', 'catalogues');
+  await wake('people');
+  if (city.people?.reader && (test || !city.ui)) await city.people.me.wear(city.people.reader.fresh(city.asked.who ?? WHO, 3, null));
+  wake('party');
+  await wake('world');
+  if (!test) city.start();
+  city.tell('loading', 'life');
+  await Promise.all([city.people?.fill().catch(error => failed('passers', error)), wake('traffic'), wake('sound')]);
+  city.tell('loading', null);
+  if (test) city.start();
+  if (ask.has('walk')) {
+    if (city.ui) await city.ui.enter({name: 'Tester'}); else { city.play.name = 'Tester'; city.play.go('walk'); city.play.input.set(true); }
+    if (ask.has('at')) { const [x, z, h = 0] = ask.get('at').split(',').map(Number); await city.play.travel([x, z], h); }
+  }
+  if (test && !document.title.startsWith('ready')) document.title = 'ready';
+  globalThis.cityReady = true;
 }
-document.title = document.title.startsWith('ready') ? document.title : test ? 'ready' : document.title;
-globalThis.cityReady = true;

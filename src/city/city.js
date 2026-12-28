@@ -84,6 +84,7 @@ export class City extends Events {
       if (awake) try { part.update?.(dt); } catch (error) { if (!this.broken.has(name)) { this.broken.add(name); console.error(`city: ${name}`, error); this.tell('broken', {name, error}); } }
     }
     if (this.world?.ready) this.world.draw(); else this.renderer.render(this.scene, this.camera);
+    this.tell('drawn'); // the pixels can be read until this function is left
   }
 
   dispose() { this.stop(); for (const {part} of [...this.parts].reverse()) part.dispose?.(); this.renderer.dispose(); }

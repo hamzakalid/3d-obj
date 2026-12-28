@@ -7,13 +7,7 @@ import {boxBlur} from 'three/addons/tsl/display/boxBlur.js';
 import {fxaa} from 'three/addons/tsl/display/FXAANode.js';
 import {smaa} from 'three/addons/tsl/display/SMAANode.js';
 
-/** Steps of quality. scale: of the picture's size; edges: 'msaa' (phones: cheap there), 'fxaa', 'smaa'. */
-export const QUALITY = {
-  low: {scale: .75, contact: false, glow: false, edges: 'msaa'},
-  middle: {scale: 1, contact: false, glow: true, edges: 'fxaa'},
-  high: {scale: 1, contact: true, glow: true, edges: 'smaa'}
-};
-
+/** scale: of the picture's size; contact: soft darkness where things meet; edges: 'msaa' (phones: cheap there), 'fxaa', 'smaa'. See LEVELS in core/level.js. */
 export class Picture {
   constructor(renderer, scene, camera, {contact = true, glow = true, edges = 'fxaa', scale = 1} = {}) {
     this.pipeline = new THREE.RenderPipeline(renderer);
@@ -31,13 +25,12 @@ export class Picture {
     if (glow) { this.bloom = bloom(this.scene.getTextureNode(), .05, .5, 1.4); out = out.add(this.bloom); }
     const toned = renderOutput(out, THREE.AgXToneMapping, THREE.SRGBColorSpace);
     // A little more contrast and colour than AgX gives by itself.
-    const graded = Fn(() => { const c = toned.rgb.toVar(), grey = c.dot(vec3(.2126, .7152, .0722)); c.assign(mix(vec3(grey), c, 1.16)); c.assign(mix(c, smoothstep(0, 1, c), .32)); return vec4(c.clamp(0, 1), 1); })();
-    this.pipeline.outputNode = edges === 'fxaa' ? fxaa(convertToTexture(graded)) : edges === 'smaa' ? smaa(convertToTexture(graded)) : graded;
+    const graded = Fn(() => { const c = toned.rgb.toVar(), grey = c.dot(vec3(.2126, .7152, .0722)); c.assign(mix(vec3(grey), c, 1.26)); c.assign(mix(c, smoothstep(0, 1, c), .32)); return vec4(c.clamp(0, 1), 1); })();
+    this.flat = edges === 'msaa' ? null : convertToTexture(graded);
+    this.pipeline.outputNode = edges === 'fxaa' ? fxaa(this.flat) : edges === 'smaa' ? this.smooth = smaa(this.flat) : graded;
   }
   /** night 0..1: lamps glow in the dark, the bright sky of the day does not. */
-  setNight(night) { if (this.bloom) { this.bloom.strength.value = .03 + .24 * night; this.bloom.threshold.value = 2.2 - 1.3 * night; } }
-  /** Compiles what the scene needs before it is seen; without this the first picture of a new material stands still for a moment. */
-  async ready(renderer, scene, camera) { await renderer.compileAsync(scene, camera); }
+  setNight(night) { if (this.bloom) { this.bloom.strength.value = .004 + .24 * night; this.bloom.threshold.value = 9 - 8.1 * night; } }
   render() { this.pipeline.render(); }
-  dispose() { this.pipeline.dispose(); }
+  dispose() { for (const part of [this.pipeline, this.scene, this.bloom, this.ao, this.smooth, this.flat]) part?.dispose(); }
 }

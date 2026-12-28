@@ -16,6 +16,6 @@ export async function loadLayers(url, {side = 512, srgb = true, anisotropy = 8, 
 
 export async function loadPicture(url, {srgb = false} = {}) {
   const t = await new THREE.TextureLoader().loadAsync(url);
-  Object.assign(t, {colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true});
+  Object.assign(t, {flipY: false, colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, needsUpdate: true});
   return t;
 }

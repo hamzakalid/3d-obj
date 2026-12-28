@@ -5,11 +5,13 @@
 // gradient; small numbers per corner travel as normalised bytes; tables are textures, not uniform arrays.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, abs, attribute, cameraPosition, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, mod, normalize, pmremTexture, positionWorld, pow, property, reflect, screenCoordinate,
+  Fn, If, abs, attribute, cameraPosition, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, pmremTexture, positionWorld, pow, property, reflect, screenCoordinate,
   sin, smoothstep, sqrt, step, texture, textureLoad, uniform, varying, vec2, vec3, vec4
 } from 'three/tsl';
 import {KIND} from './shape.js';
-import {ROW_TEXELS, SURFACES, windowTable} from './looks.js';
+import {ROW_TEXELS, S, SURFACES, TURNED, windowTable} from './looks.js';
+import {SHOWS} from './ground.js';
+import {MAP} from './shores.js';
 
 const ROOM_DEEP = 4.6 / 3.2; // depth of the rooms in the pictures, in room widths; tools/rooms.py
 
@@ -21,15 +23,16 @@ export function cityLight() {
     room: uniform(new THREE.Color(.1, .1, .1)), // daylight inside rooms
     lamp: uniform(5), // power of lit rooms, signs and lamps
     street: uniform(new THREE.Color(.3, .28, .26)), // colour of the houses opposite, in reflections
-    wet: uniform(0)
+    wet: uniform(0), // rain on the streets, see World.weather()
+    fine: uniform(1) // 0 on the lowest level: the ground is read once instead of four times and its pictures repeat
   };
 }
 
-/** Rows of windows, then one row for each surface: metres, strength of the relief. */
+/** Rows of windows, then one row for each surface: metres, gain, loose, snap; see SURFACES. */
 function tableTexture() {
   const {data, rows} = windowTable(), all = new Float32Array((rows + SURFACES.length) * ROW_TEXELS * 4);
   all.set(data);
-  SURFACES.forEach(([name, metres], i) => all.set([metres, 1, name === 'metal' || name === 'zinc' ? .55 : 0, 0], (rows + i) * ROW_TEXELS * 4));
+  SURFACES.forEach((s, i) => all.set(s.slice(1), (rows + i) * ROW_TEXELS * 4));
   const t = new THREE.DataTexture(all, ROW_TEXELS, rows + SURFACES.length, THREE.RGBAFormat, THREE.FloatType);
   t.needsUpdate = true;
   return {texture: t, rows};
@@ -40,7 +43,10 @@ const linear = c => pow(c, vec3(2.2));
 /** Half-covered edges instead of steps: how much of a pixel of size `px` lies above `edge`. */
 const over = (x, edge, px) => clamp(x.sub(edge).div(px).add(.5), 0, 1);
 
-/** maps: {albedo, relief, rooms: DataArrayTexture; signs, noise: Texture; sky: PMREM texture}; light: cityLight(). */
+/** The map of the land (shores.js) at a place: r metres into a path, g height of the ground under water, b nearness of a kerb. */
+export const landAt = (maps, at) => { const m = maps.land.sample(at.sub(maps.box.xy).div(maps.box.zw)).level(0), {edge, low, high} = MAP; return {path: m.r.mul(255).sub(128).div(edge), under: m.g.mul(high - low).add(low), kerb: m.b}; };
+
+/** maps: {albedo, relief: texture nodes of arrays; land: texture node; box: uniform, corner and size of the land's map; rooms: DataArrayTexture; signs, noise: Texture; sky: PMREM texture}; light: cityLight(). */
 export function surfaceMaterial(maps, light, {fading = false} = {}) {
   const m = new THREE.MeshStandardNodeMaterial(), table = tableTexture(), row = (r, i) => textureLoad(table.texture, ivec2(int(i), r));
   const corner = attribute('look', 'vec4').mul(255).add(.5), flat = varying(corner, 'vLook').setInterpolation(THREE.InterpolationSamplingType.FLAT);
@@ -48,22 +54,63 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
   const relief = property('vec3', 'cityNormal'), rough = property('float', 'cityRough'), metal = property('float', 'cityMetal'), glow = property('vec3', 'cityGlow'), sky = property('float', 'citySky');
 
   m.colorNode = Fn(() => {
-    const layer = floor(flat.x), kind = floor(flat.y), line = int(flat.z), seed = floor(flat.w);
+    const given = floor(flat.x), turned = given.greaterThan(TURNED - .5), layer = given.sub(turned.select(TURNED, 0)).toVar(), kind = floor(flat.y), line = int(flat.z), seed = floor(flat.w);
     const isWall = abs(kind.sub(KIND.facade)).lessThan(.5), isPane = abs(kind.sub(KIND.pane)).lessThan(.5), isWindow = isWall.or(isPane);
-    const a0 = row(line, 0), about = row(int(table.rows).add(int(layer)), 0);
+    const a0 = row(line, 0), kindOf = k => row(int(table.rows).add(int(k)), 0), about = kindOf(layer).toVar();
     const place = uv.mul(isWindow.select(a0.xy, vec2(1))).toVar(); // metres, also on facades
-    const N = normalize(upright).toVar(), level = abs(N.y).greaterThan(.9), T = level.select(vec3(1, 0, 0), normalize(vec3(N.z, 0, N.x.negate()).add(1e-5))).toVar(), B = level.select(vec3(0, 0, 1), cross(N, T)).toVar();
+    const N = normalize(upright).toVar(), level = abs(N.y).greaterThan(.9), T = level.select(vec3(1, 0, 0), normalize(vec3(N.z, 0, N.x.negate()).add(1e-5))).toVar(), B = level.select(vec3(0, 0, -1), cross(N, T)).toVar();
     const color = property('vec3', 'cityColor');
 
     // The surface itself.
-    const at = place.div(about.x), skin = texture(maps.albedo, at).depth(int(layer)).rgb, bumps = texture(maps.relief, at).depth(int(layer)).rgb;
+    // The pictures have their first row at the top: v runs down a wall, and southwards on the ground.
+    const down = vec2(place.x, level.select(place.y, place.y.negate())).toVar(), at = turned.select(down.yx, down).div(about.x).toVar(), skin = maps.albedo.sample(at).depth(int(layer)).toVar(), bumps = maps.relief.sample(at).depth(int(layer)).rgb.toVar();
     const wide = texture(maps.noise, place.mul(vec2(.043, .031))).rgb, streak = texture(maps.noise, place.mul(vec2(.61, .043)).add(seed.mul(.137))).g;
     const weather = level.select(mix(.92, 1.06, wide.r), mix(.8, 1.14, wide.r)).mul(level.select(mix(.92, 1.05, wide.b), mix(.8, 1.08, streak)));
-    color.assign(skin.mul(linear(tint.rgb)).mul(weather));
-    const tilt = bumps.xy.mul(2).sub(1);
-    relief.assign(normalize(N.add(T.mul(tilt.x)).add(B.mul(level.select(tilt.y.negate(), tilt.y)))));
-    rough.assign(bumps.z); metal.assign(about.z); sky.assign(tint.a); glow.assign(vec3(0));
-    If(level.and(light.wet.greaterThan(0)), () => { const pool = smoothstep(.45, .6, wide.g).mul(light.wet); color.mulAssign(mix(1, .55, light.wet)); rough.assign(mix(rough, .07, pool.mul(.85).add(light.wet.mul(.15)))); relief.assign(normalize(mix(relief, N, pool))); });
+    sky.assign(tint.a); glow.assign(vec3(0)); metal.assign(layer.equal(S.metal_brushed).select(.8, 0));
+    const pool = float(0).toVar(), holds = float(0).toVar(), dx = dFdx(at), dy = dFdy(at), kerb = float(0).toVar();
+    If(abs(kind.sub(KIND.ground)).lessThan(.5), () => {
+      const here = positionWorld.xz, shows = seed, second = float(line).toVar(), land = landAt(maps, here), base = about.x;
+      /** Hides that a picture repeats: patches of it are shifted, by whole stones where it has stones. */
+      const hidden = (k, about, c, r) => If(light.fine.greaterThan(0).and(about.z.add(about.w).greaterThan(0)), () => {
+        const n = wide.r.mul(7).add(wide.b.mul(2)).toVar(), i = floor(n), s = fract(sin(vec2(3.1, 7.7).mul(i).add(vec2(.7, 2.9))).mul(43.7)).mul(about.x), step = max(about.w, .001), shift = about.w.greaterThan(0).select(floor(s.div(step)).mul(step), s).div(about.x);
+        const uv = at.mul(base).div(about.x).add(shift), g = [dx.mul(base).div(about.x), dy.mul(base).div(about.x)], c2 = maps.albedo.sample(uv).grad(...g).depth(int(k)), r2 = maps.relief.sample(uv).grad(...g).depth(int(k)).rgb;
+        const t = smoothstep(.62, .3, abs(fract(n).mul(2).sub(1))).toVar(); c.assign(mix(c, c2, t)); r.assign(mix(r, r2, t));
+      });
+      hidden(layer, about, skin, bumps);
+      kerb.assign(land.kerb); holds.assign(1);
+      // No lawn is of one green.
+      If(layer.equal(S.grass_lawn).or(layer.equal(S.grass_dry)), () => { holds.assign(.15); skin.rgb.mulAssign(mix(vec3(.84, .9, .8), vec3(1.14, 1.08, .94), smoothstep(.15, .85, wide.g.mul(.5).add(wide.b.mul(.5))))); });
+      If(shows.greaterThan(.5), () => {
+        const about2 = kindOf(second).toVar(), k = base.div(about2.x), uv = at.mul(k), c2 = maps.albedo.sample(uv).grad(dx.mul(k), dy.mul(k)).depth(int(second)).toVar(), r2 = maps.relief.sample(uv).grad(dx.mul(k), dy.mul(k)).depth(int(second)).rgb.toVar();
+        hidden(second, about2, c2, r2);
+        const is = n => abs(shows.sub(n)).lessThan(.5), rag = wide.g.sub(.5), grain = texture(maps.noise, here.mul(.19)).r.sub(.5);
+        const much = float(0).toVar();
+        If(is(SHOWS.patches), () => { much.assign(smoothstep(.5, .72, wide.g.add(grain.mul(.25)))); })
+          .ElseIf(is(SHOWS.path), () => { // and at the lake, where nothing grows any more
+            const rim = float(maps.lake).add(.2).sub(positionWorld.y).add(rag.mul(.35)).add(grain.mul(.2));
+            much.assign(max(smoothstep(-.22, .16, land.path.add(grain.mul(.45))), smoothstep(-.02, .1, rim))); pool.assign(smoothstep(.16, .24, rim).mul(.4));
+          })
+          .ElseIf(is(SHOWS.hard), () => { much.assign(clamp(land.path.div(.03).add(.5), 0, 1)); })
+          .ElseIf(is(SHOWS.tide), () => { const y = positionWorld.y.sub(maps.sea).add(rag.mul(.16)); much.assign(smoothstep(.52, .2, y)); pool.assign(smoothstep(.16, .02, y).mul(.8)); })
+          .Else(() => { much.assign(smoothstep(.25, .8, wide.b.add(rag.mul(.5))).mul(.55)); });
+        const mixed = clamp(much.add(c2.a.sub(skin.a).mul(much.mul(much.oneMinus()).mul(1.8))), 0, 1);
+        skin.assign(mix(skin, c2, mixed)); bumps.assign(mix(bumps, r2, mixed));
+      });
+      // Dust and dirt gather along the kerb; tyres have polished the rest.
+      If(abs(shows.sub(SHOWS.road)).lessThan(.5), () => { skin.rgb.mulAssign(mix(1, .74, smoothstep(.8, 1, kerb.add(wide.g.sub(.5).mul(.1))))); });
+    });
+    color.assign(skin.rgb.mul(about.y).mul(linear(tint.rgb)).mul(weather));
+    const tilt = bumps.xy.mul(255 / 127.5).sub(128 / 127.5).toVar();
+    tilt.assign(turned.select(vec2(tilt.y.negate(), tilt.x.negate()), tilt));
+    relief.assign(normalize(N.mul(sqrt(max(float(1).sub(dot(tilt, tilt)), .06))).add(T.mul(tilt.x)).add(B.mul(tilt.y))));
+    rough.assign(max(bumps.z, .06));
+    // Rain: everything level is darker and smoother, and the streets stand under water where they lie low and along the kerbs.
+    If(light.wet.greaterThan(.001).and(N.y.greaterThan(.5)), () => {
+      const low = wide.g.mul(.75).add(wide.b.mul(.2)).add(smoothstep(.72, 1, kerb).mul(.35)).add(skin.a.mul(-.12));
+      pool.assign(max(pool, smoothstep(0, .09, low.sub(float(1).sub(light.wet.mul(.5)))).mul(light.wet).mul(holds)));
+      color.mulAssign(mix(1, .6, light.wet)); rough.mulAssign(mix(1, .55, light.wet));
+    });
+    color.mulAssign(mix(1, .8, pool)); rough.assign(mix(rough, .05, pool)); relief.assign(normalize(mix(relief, N, pool)));
 
     If(isWindow, () => {
       const a1 = row(line, 1), a2 = row(line, 2), a3 = row(line, 3), a4 = row(line, 4), a5 = row(line, 5), bay = a0.xy;
@@ -85,14 +132,14 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
       const wideRoom = a4.z, roomCell = vec2(floor(cell.x.div(wideRoom)), cell.y), h = hash(roomCell.add(seed.mul(7.31))).toVar(), h2 = hash(cell.add(seed.mul(3.17)).add(41)).toVar();
       const box = vec2(bay.x.mul(wideRoom), bay.y), from = vec2(cell.x.sub(roomCell.x.mul(wideRoom)).mul(bay.x).add(g.x), g.y);
       // Seen along the street one would look at nothing but bare side walls: rooms turn a little towards the viewer, shops more.
-      const e = vec3(d.xy.mul(mix(.72, .42, a5.z)), d.z).toVar();
+      const e = vec3(d.xy.mul(mix(.72, .62, a5.z)), d.z).toVar();
       const reach = min(min(e.x.greaterThan(0).select(box.x.sub(from.x), from.x).div(max(abs(e.x), 1e-4)), e.y.greaterThan(0).select(box.y.sub(from.y), from.y).div(max(abs(e.y), 1e-4))), a0.w.div(e.z)).toVar();
       const deep = reach.mul(e.z).div(a0.w).toVar(), spot = from.add(e.xy.mul(reach)).div(box).sub(.5).div(deep.mul(ROOM_DEEP).add(1)).add(.5).toVar();
       const flip = h.z.greaterThan(.5).and(a5.z.lessThan(.5)), layerOf = a4.x.add(floor(h.x.mul(a4.y).min(a4.y.sub(1))));
       const grain = log2(max(max(px.x.div(box.x), px.y.div(box.y)).mul(512).mul(.4), 1));
       const inside = texture(maps.rooms, vec2(flip.select(float(1).sub(spot.x), spot.x), float(1).sub(spot.y))).depth(int(layerOf)).level(grain).rgb;
       const lit = step(h.y, a4.w.mul(max(light.evening, a5.z))), warm = mix(vec3(1, .74, .46), vec3(1, .93, .82), h.z);
-      const room = inside.mul(light.room.mul(exp(deep.mul(-1.6))).add(warm.mul(lit).mul(light.lamp).mul(mix(.25, .95, sqrt(max(deep, 0)))))).toVar(); // the lamps hang inside, not at the window
+      const room = inside.mul(light.room.mul(exp(deep.mul(-1.6))).add(warm.mul(lit).mul(light.lamp).mul(mix(.22, .8, sqrt(max(deep, 0)))))).toVar(); // the lamps hang inside, not at the window
       // Curtains, blinds: just behind the glass.
       const half = a5.x.mul(h2.x).mul(step(.25, h2.y)), folds = sin(w.x.mul(75).add(sin(w.y.mul(2)).mul(1.3))).mul(clamp(float(.03).div(px.x), 0, 1)).mul(.16).add(.84);
       const cloth = clamp(max(half.sub(w.x.div(size.x)), w.x.div(size.x).sub(float(1).sub(half))).mul(size.x).div(px.x).add(.5), 0, 1);
@@ -100,9 +147,10 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
 
       // What the glass mirrors: the sky, or below their roofs the houses opposite.
       const bend = hash(cell.mul(3.7).add(floor(w.div(size).mul(a2.xy)))).xy.sub(.5).mul(.02).add(wide.rg.sub(.5).mul(.012)), G = normalize(N.add(T.mul(bend.x)).add(B.mul(bend.y))), R = reflect(I, G);
-      const away = max(dot(R, N), .02), high = positionWorld.y.add(R.y.div(away).mul(20)), alongWall = dot(positionWorld, T).add(dot(R, T).div(away).mul(20)), unit = floor(alongWall.div(13)), roofs = hash(vec2(unit, seed)).x.mul(9).add(11);
-      const free = smoothstep(-.6, .6, high.sub(roofs)), f0 = mix(.05, .5, a5.y), fresnel = f0.add(float(1).sub(f0).mul(pow(float(1).sub(d.z), 5)));
-      const opposite = light.street.mul(hash(vec2(unit, 5)).x.mul(.5).add(.7)).mul(step(.4, fract(alongWall.div(3))).mul(step(.45, fract(high.div(3.3)))).mul(-.45).add(1));
+      const away = max(dot(R, N), .14), high = positionWorld.y.add(R.y.div(away).mul(20)), alongWall = dot(positionWorld, T).add(dot(R, T).div(away).mul(20)), unit = floor(alongWall.div(13)), roofs = hash(vec2(unit, seed)).x.mul(9).add(11);
+      const free = smoothstep(-1.2, 1.2, high.sub(roofs)), f0 = mix(.05, .5, a5.y), fresnel = f0.add(float(1).sub(f0).mul(pow(float(1).sub(d.z), 5)));
+      const between = (v, wide) => { const t = abs(fract(v).sub(.5)); return smoothstep(wide.add(.05), wide.sub(.05), t); }; // rows of windows, too blurred to count
+      const opposite = light.street.mul(hash(vec2(unit, 5)).x.mul(.5).add(.75)).mul(mix(.7, 1, clamp(high.div(6), 0, 1))).mul(between(alongWall.div(3), float(.2)).mul(between(high.div(3.3), float(.26))).mul(-.34).add(1));
       const mirrored = mix(opposite, pmremTexture(maps.sky, R, float(.04)).rgb, free).mul(mix(vec3(1), vec3(.86, .95, 1), a5.y));
 
       const frame = a3.rgb.mul(mix(.75, 1, clamp(w.y.div(size.y).add(.4), 0, 1)));
@@ -142,7 +190,7 @@ export function cutMaterial(maps) {
   const flat = varying(attribute('look', 'vec4').mul(255).add(.5), 'vLook').setInterpolation(THREE.InterpolationSamplingType.FLAT), uv = varying(attribute('uv', 'vec2'), 'vUv'), tint = varying(attribute('tint', 'vec4'), 'vTint');
   const rough = property('float', 'cutRough'), metal = property('float', 'cutMetal');
   m.colorNode = Fn(() => {
-    const layer = floor(flat.x), px = max(fwidth(uv), vec2(1e-4)).toVar(), alpha = float(1).toVar(), color = linear(tint.rgb).toVar();
+    const layer = floor(flat.x), px = max(fwidth(uv), vec2(1e-4)).toVar(), alpha = float(1).toVar(), color = linear(tint.rgb).toVar(), thing = texture(maps.things, uv);
     const bar = (x, step, wide, p) => clamp(wide.mul(.5).sub(abs(fract(x.div(step).add(.5)).sub(.5)).mul(step)).div(p).add(.5), 0, 1).mul(min(wide.div(p), 1).max(wide.div(step)));
     rough.assign(.5); metal.assign(0);
     const wear = texture(maps.noise, uv.mul(.37)).b, fine = texture(maps.noise, uv.mul(3.1)).r;
@@ -151,7 +199,9 @@ export function cutMaterial(maps) {
       alpha.assign(max(max(bar(uv.x, float(.12), float(.018), px.x), ring), bar(uv.y, float(.9), float(.03), px.y)));
     }).ElseIf(layer.lessThan(2.5), () => { alpha.assign(max(bar(uv.y, float(.13), float(.022), px.y), bar(uv.x, float(1.3), float(.05), px.x))); }).ElseIf(layer.lessThan(3.5), () => {
       alpha.assign(mix(.3, .9, bar(uv.x, float(1.45), float(.03), px.x))); rough.assign(.08);
-    }).ElseIf(layer.lessThan(4.5), () => { alpha.assign(smoothstep(.2, .42, wear.add(fine.mul(.25))).mul(.88)); rough.assign(.75); }).Else(() => { alpha.assign(pow(uv.y, 2).mul(.42)); rough.assign(1); });
+    }).ElseIf(layer.lessThan(4.5), () => { alpha.assign(smoothstep(.2, .42, wear.add(fine.mul(.25))).mul(.88)); rough.assign(.75); })
+      .ElseIf(layer.lessThan(5.5), () => { alpha.assign(pow(uv.y, 2).mul(.42)); rough.assign(1); })
+      .Else(() => { color.assign(thing.rgb); alpha.assign(thing.a.mul(tint.a)); rough.assign(.7); });
     return vec4(color, alpha);
   })();
   m.roughnessNode = rough;

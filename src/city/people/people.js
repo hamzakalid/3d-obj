@@ -1,20 +1,26 @@
 // Everybody in the town: the player, the other players, and passers-by.
-import {findCode} from '../../app/character.js';
+import * as THREE from 'three/webgpu';
 import {PersonReader} from '../../app/reader.js';
-import {CAST} from './cast.js';
+import {MOST} from '../net/party.js';
+import {CAST, LOOKS} from './cast.js';
 import {Crowd, roomFor} from './crowd.js';
 import {Repertoire} from './light.js';
-import {Others} from './likenesses.js';
+import {Likenesses} from './likenesses.js';
 import {Me} from './me.js';
 import {Mover} from './mover.js';
 import {readPack} from './pack.js';
 import {Passers} from './passers.js';
+import {Strangers} from './strangers.js';
 
-const LEARN = ['female', 'male'].flatMap(s => ['idle', 'walk', 'stroll', 'talk', 'listen', 'phone-call', 'phone-text', 'wave', 'sit', 'sit-down', 'stand-up'].map(c => `${c}-${s}`)).concat('walk-happy', 'jog', 'run', 'sprint', 'walk-backwards', 'jump', 'dance', 'drive');
-const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+/** Movements everybody needs; the others are fetched when somebody first does them. */
+const LEARN = ['female', 'male'].flatMap(s => ['idle', 'walk', 'stroll', 'talk', 'listen', 'phone-call', 'phone-text', 'wave', 'sit', 'sit-down', 'stand-up'].map(c => `${c}-${s}`)).concat('walk-happy', 'jog', 'run', 'sprint', 'walk-backwards', 'jump', 'dance', 'drive', 'sit-talk');
+const OUT = [[0, .2], [5, .1], [8, .75], [12, 1], [15, .9], [18, 1], [21, .7], [23, .3], [24, .2]]; // o'clock, and how many are out then
+const HIDES = 1.15; // metres around the one who is being chosen, and before them, that stay empty
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, m) => Math.min(m, Math.max(-m, v));
+const BALL = new THREE.Sphere(new THREE.Vector3(), 1.5), FRUSTUM = new THREE.Frustum(), M = new THREE.Matrix4();
 
 export class People {
-  constructor(city) { Object.assign(this, {city, seen: new Map(), quiet: 0}); this.repertoire = new Repertoire(city.library); this.me = new Me(city, this.repertoire); }
+  constructor(city) { Object.assign(this, {city, seen: new Map()}); this.repertoire = new Repertoire(city.library); this.me = new Me(city, this.repertoire); }
 
   /** What choosing somebody needs: the catalogues, and who words mean. */
   async init() {
@@ -24,74 +30,106 @@ export class People {
     scene.add(this.me.holder);
   }
 
-  /** The passers-by, loaded while somebody chooses. */
+  /** Passers-by and other players, loaded while somebody chooses. */
   async fill() {
-    const {city, repertoire} = this, {level, scene, files, plan} = city;
+    const {city, repertoire} = this, {level, scene, files, plan, solids, seats} = city;
     const [{figures, meta}] = await Promise.all([fetch(new URL('people/cast.pak', files)).then(r => r.arrayBuffer()).then(readPack), repertoire.all(LEARN)]), more = level.others;
     this.credits = meta.credits;
-    this.crowd = new Crowd({most: level.crowd + more + 8, pages: figures.length + more, room: roomFor(figures, more), shadows: level.id === 'low' ? 1 : 2});
+    this.crowd = new Crowd({most: 150 + MOST + 10, pages: figures.length + more, room: roomFor(figures, more), shadows: level.id === 'low' ? 1 : 2});
     figures.forEach(f => this.crowd.add(f));
     this.figures = figures;
     scene.add(this.crowd.group);
-    this.likenesses = new Others(this.crowd, repertoire.need, {base: city.data, stand: [0, 12], skin: Math.min(1024, level.skins)});
-    this.passers = new Passers(plan, {around: level.around});
-    city.on('arrived', at => { this.passers.arrive(at); });
+    this.likenesses = new Likenesses(this.crowd, repertoire.need, {base: city.data, skin: Math.min(1024, level.skins)});
+    this.passers = new Passers(plan, {around: level.around, solids, seats, cast: LOOKS, sees: (x, z) => this.sees(x, z), come: p => this.come(p), go: p => this.crowd.leave(p.shown), reach: p => p.shown.mover.reach});
+    this.strangers = new Strangers(this);
+    const all = (at, keep) => this.passers.arrive(at, () => this.wanted, keep);
+    city.on('arrived', at => all(at));
+    city.on('state', ({before}) => before === 'choose' && all(city.play.at, true));
+    city.on('level', ({around}) => { this.passers.around = around; this.passers.middle = null; });
+    city.on('gesture', ({id}) => this.notice(this.me, id));
+    city.on('they', ({person, gesture}) => this.notice(person, gesture));
+    all(city.play?.at ?? {x: plan.spawn[0], z: plan.spawn[1]});
   }
 
-  /** How many are out at this hour. */
-  get wanted() { const {hour} = this.city.clock, h = [[0, .16], [5, .1], [8, .7], [12, 1], [15, .85], [18, 1], [21, .8], [24, .16]], i = Math.max(1, h.findIndex(([t]) => hour <= t)), [a, x] = h[i - 1], [b, y] = h[i]; return Math.round(this.city.level.crowd * (x + (y - x) * (hour - a) / (b - a))); }
+  /** How many passers-by there should be: fewer at night, in quiet streets, and while somebody is chosen. */
+  get wanted() {
+    const {city: {clock: {hour}, level, play}, passers} = this, i = Math.max(1, OUT.findIndex(([t]) => hour <= t)), [a, x] = OUT[i - 1], [b, y] = OUT[i];
+    const all = Math.round(level.crowd * (x + (y - x) * (hour - a) / (b - a)) * passers.full);
+    return play?.state === 'choose' ? Math.min(14, all) : all;
+  }
 
-  spawn(p) {
-    const {figures, crowd, repertoire} = this, taken = new Map();
-    for (const o of this.passers.people) if (o.shown) { const d = (o.x - p.x) ** 2 + (o.z - p.z) ** 2; taken.set(o.shown.number, Math.min(taken.get(o.shown.number) ?? Infinity, d)); }
-    // Nobody looks like whoever walks next to them.
-    let number = 0, best = -1; for (let k = 0; k < 5; k++) { const n = Math.floor(this.passers.rng() * figures.length), d = taken.get(n) ?? Infinity; if (d > best) { best = d; number = n; } }
-    const f = figures[number], any = list => list && list[Math.floor(this.passers.rng() * list.length)];
-    p.shown = crowd.spawn(number, new Mover(repertoire.need, {sex: f.sex, hip: f.hip, walk: f.walk}), {tints: {top: any(f.tints.top), bottom: any(f.tints.bottom)}});
-    if (f.walk === 'stroll') p.pace = .72 + this.passers.rng() * .14;
-    if (p.shown) Object.assign(p.shown, {passer: p.id, heading: Math.atan2(p.dx, p.dz), there: 0});
+  /** Whether the player can see somebody at a place now. */
+  sees(x, z) {
+    const {camera, solids, plan} = this.city, y = plan.ground(x, z) + 1;
+    BALL.center.set(x, y, z);
+    if (this.looked !== this.beat) { this.looked = this.beat; FRUSTUM.setFromProjectionMatrix(M.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem); }
+    return FRUSTUM.intersectsSphere(BALL) && (solids.ray(camera.position, {x, y: y + .6, z}) === 1 || solids.ray(camera.position, {x, y, z}) === 1);
+  }
+
+  /** A passer-by gets a figure. */
+  come(p) {
+    const {figures, crowd, repertoire, passers: {rng}} = this, f = figures[p.number], any = list => list && list[Math.floor(rng() * list.length)];
+    p.shown = crowd.spawn(p.number, new Mover(repertoire.need, {sex: f.sex, hip: f.hip, walk: f.walk}), {tints: {top: any(f.tints.top), bottom: any(f.tints.bottom)}});
+    Object.assign(p.shown, {passer: p.id, here: 0});
+    p.shown.mover.onShift = far => { this.passers.risen(p, far); p.shown.x = p.x; p.shown.z = p.z; }; // in the middle of a frame: the figure goes along at once
   }
 
   update(dt) {
-    const {city, me, crowd, passers, repertoire, seen} = this, {play, party, clock, plan, solids, traffic} = city, at = play?.at ?? {x: plan.spawn[0], z: plan.spawn[1]};
+    const {city, me, crowd, passers, repertoire, strangers} = this, {play, clock, plan, traffic} = city, {time, hour} = clock, at = play?.at ?? {x: plan.spawn[0], y: 0, z: plan.spawn[1]}, choosing = play?.state === 'choose';
+    this.beat = (this.beat ?? 0) + 1;
     me.update(dt);
     if (!crowd) return;
     if (!crowd.renderer && this.drawn) crowd.renderer = city.renderer; // pictures of new people go up alone from now on
     this.drawn = true;
-    const count = play?.state === 'choose' ? Math.min(14, this.wanted) : this.wanted;
-    passers.resize(count, at, p => this.spawn(p), p => p.shown && crowd.leave(p.shown));
-    const bodies = play?.state === 'choose' || play?.state === 'walk' ? [at] : [];
-    passers.update(dt, clock.time, at, bodies, traffic?.moving ?? []);
-    for (const p of passers.people) {
-      const {shown} = p; if (!shown) continue;
-      const way = Math.atan2(p.dx, p.dz), before = shown.heading;
-      shown.heading = p.fresh ? way : turnTo(before, way, 1 - Math.exp(-7 * dt)); if (p.fresh) { shown.there = 0; p.fresh = false; }
-      shown.x = p.x; shown.z = p.z; const y = plan.ground(p.x, p.z); shown.y = Math.abs(y - shown.y) > .6 ? y : shown.y + (y - shown.y) * (1 - Math.exp(-14 * dt));
-      shown.there = Math.min(1, shown.there + dt * 1.6);
-      shown.mover.go(p.speed, dt ? Math.atan2(Math.sin(shown.heading - before), Math.cos(shown.heading - before)) / dt : 0);
-    }
-    this.others(dt, party, clock.time);
+    strangers.update(dt);
+    passers.update(dt, time, at, {count: this.wanted, bodies: this.bodies(play, at), cars: traffic?.moving ?? [], night: Math.max(0, 1 - Math.abs((hour + 12) % 24 - 13) / 4.5)});
+    for (const p of passers.people) this.pose(p, dt, time);
+    if (choosing) this.clear(at); else if (this.cleared) { this.cleared = false; for (const p of crowd.people) if (p.passer) p.hidden = false; }
     crowd.update(dt, city.camera, repertoire.clips);
   }
 
-  /** Other players, as their last messages have them. */
-  others(dt, party, now) {
-    const {seen, reader} = this, list = party?.others ?? new Map();
-    for (const [id, one] of list) {
-      let own = seen.get(id);
-      if (!own) { const spec = reader.fresh('person in jeans', 7).spec; seen.set(id, own = {id, code: null, like: this.likenesses.arrive(spec, {near: () => own?.far ?? 50}), t: 0}); }
-      if (one.code !== own.code) { own.code = one.code; const code = one.code && findCode(one.code); if (code) reader.unpack(code).then(({spec}) => { if (seen.get(id) === own) own.like.wear({...spec, animation: null, strands: null}); }, () => {}); }
-      const s = one.track.at(now), p = own.like.person; if (!s || !p) continue;
-      const {state} = s, before = p.heading;
-      p.x = s.p[0]; p.y = s.p[1]; p.z = s.p[2]; p.heading = s.h; own.far = Math.hypot(p.x - this.city.camera.position.x, p.z - this.city.camera.position.z);
-      p.hidden = Boolean(state.a && state.a.k !== 'seat' && !this.city.traffic);
-      const {mover} = p, air = state.m === 'air';
-      if (air && mover.state !== 'air') mover.jump(5); else if (!air && mover.state === 'air') mover.land();
-      if (state.a?.k === 'seat' && mover.state === 'move') mover.sit(); else if (!state.a && mover.state === 'sit') mover.stand({atOnce: true});
-      mover.go(air ? 0 : s.s, dt ? Math.atan2(Math.sin(s.h - before), Math.cos(s.h - before)) / dt : 0);
-      if (state.g && state.g.t > own.t) { own.t = state.g.t; this.city.tell('they', {person: p, gesture: state.g.i}); }
-    }
-    for (const [id, own] of seen) if (!list.has(id)) { own.like.leave(); seen.delete(id); }
+  /** Whom passers-by go round: the players on foot. */
+  bodies(play, at) {
+    const out = [], {ground} = this.city.plan, add = ({x, y, z}, heading, speed) => { if (Math.abs(y - ground(x, z)) < 2) out.push({x, z, speed, vx: Math.sin(heading) * speed, vz: Math.cos(heading) * speed}); }; // not on roofs
+    if (['choose', 'walk', 'sit', 'photo'].includes(play?.state)) add(at, play.heading, play.state === 'walk' ? Math.abs(play.walker.pace) : 0);
+    for (const {like: {person: p}, rides} of this.seen.values()) if (p && !rides) add(p, p.heading, p.mover.speed);
+    return out;
+  }
+
+  /** What passers.js has decided, as movements of a figure. */
+  pose(p, dt, time) {
+    const {shown, seat} = p, {mover} = shown;
+    shown.x = p.x; shown.z = p.z; shown.y = p.fresh || Math.abs(p.y - shown.y) > .6 ? p.y : shown.y + (p.y - shown.y) * (1 - Math.exp(-14 * dt)); // soft over kerbs
+    shown.heading = p.fresh ? p.heading : shown.heading + wrap(p.heading - shown.heading) * (1 - Math.exp(-14 * dt));
+    p.fresh = false;
+    shown.here = Math.min(1, Math.max(0, shown.here + (p.gone ? -dt : dt) * 1.6)); p.faded = p.gone && shown.here === 0;
+    shown.bench = seat && (p.doing === 'sit' || p.doing === 'rise') ? seat.at[1] - p.y : null;
+    if (p.doing === 'sit') {
+      if (mover.state !== 'sit' && !mover.sit(p.act ?? 'sit', {atOnce: p.atOnce})) shown.here = 0;
+      if (p.act) mover.settle(p.act);
+    } else if (p.doing === 'rise') { if (mover.state === 'sit' && !mover.stand()) { mover.stand({atOnce: true}); mover.onShift(); } }
+    mover.go(p.speed, p.turning);
+    // Arms and the whole body, as they talk, wait, wave.
+    if (p.doing !== 'sit') { const act = p.speed < .15 && !p.stop ? p.act : null; if (act !== p.acts) { if (act) { if (mover.act(act)) p.acts = act; } else { mover.stop(); p.acts = null; } } if (mover.state === 'move') p.acts = null; }
+    if (p.over !== p.overs && (!p.over || mover.gesture(p.over))) { if (!p.over) mover.quiet(); p.overs = p.over; }
+    if (p.stop) { p.answer = null; return; } // play/company.js has them look and wave
+    if (p.answer && mover.gesture(p.answer)) { p.answer = null; p.overs = null; }
+    const to = p.look && time >= (p.look.from ?? 0) ? p.look.at : p.towards, off = to ? wrap(Math.atan2(to.x - p.x, to.z - p.z) - shown.heading) : 0;
+    shown.look += ((Math.abs(off) < 2.2 ? clamp(off, 1.05) : 0) - shown.look) * (1 - Math.exp(-4.5 * dt));
+    const tilt = p.overs === 'text' && !p.look ? .3 : 0; shown.tilt += (tilt - shown.tilt) * (1 - Math.exp(-4 * dt));
+  }
+
+  /** Whoever stands between the camera and the one who is being chosen, or in their place, is not shown. */
+  clear(at) {
+    const {camera: {position: eye}} = this.city, dx = at.x - eye.x, dz = at.z - eye.z, l = Math.hypot(dx, dz) || 1; this.cleared = true;
+    for (const p of this.crowd.people) { const t = Math.min(1, Math.max(0, ((p.x - eye.x) * dx + (p.z - eye.z) * dz) / (l * l))); p.hidden = p.hidden && !p.passer || Math.hypot(p.x - eye.x - dx * t, p.z - eye.z - dz * t) < HIDES; }
+  }
+
+  /** A player shows something: who stands near sees it. */
+  notice(who, gesture) {
+    if (!['wave', 'dance', 'groove', 'charleston', 'disco', 'moonwalk'].includes(gesture)) return;
+    const {solids} = this.city, from = {x: who.x, y: who.y + 1.5, z: who.z};
+    this.passers.notice(who, gesture, this.city.clock.time, p => solids.ray(from, {x: p.x, y: p.y + 1.5, z: p.z}) === 1);
   }
 
   /** The nearest person to a place: {kind: 'other' | 'passer', id, at: [x, y, z], person}, or null. */
@@ -102,6 +140,9 @@ export class People {
     for (const [id, own] of this.seen) see('other', id, own.like.person);
     return best;
   }
+
+  /** Names and words over the heads of other players, see strangers.js. */
+  labels() { return this.strangers?.labels() ?? []; }
 
   dispose() { this.likenesses?.dispose(); this.crowd?.dispose(); this.me.dispose(); }
 }

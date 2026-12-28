@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {WebSocket} from 'ws';
+import {mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
+import {request as ask} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {serve} from '../../server/city.mjs';
 import {Clock, hourAt} from '../../src/city/core/clock.js';
-import {room, socket, windows} from '../../src/city/net/lines.js';
-import {Party} from '../../src/city/net/party.js';
+import {address, room, socket, windows} from '../../src/city/net/lines.js';
+import {entrance} from '../../src/city/net/meet.js';
+import {MOST, Party} from '../../src/city/net/party.js';
 import {checkState, plainText, SAY, Track, VERSION} from '../../src/city/net/wire.js';
 
 const good = {v: VERSION, n: 'Layla', c: 'abc-0', p: [1, 0, 2], h: 1, m: 'walk-relaxed', s: 1.4, t: 100};
@@ -36,6 +41,14 @@ test('names and words are one plain line', () => {
   assert.ok(plainText(`a${'\u0301'.repeat(60)}`, 20).length < 6);
 });
 
+test('a track waits longer when messages come seldom, and follows a clock that was set right', () => {
+  const track = new Track();
+  for (let i = 0; i < 40; i++) track.push({...good, p: [i * .3, 0, 0], t: 100 + i * .25}, 500 + i * .25);
+  assert.ok(track.late > .28 && track.late < .4, `${track.late}`);
+  track.push({...good, p: [1, 0, 0], t: 50}, 511);
+  assert.equal(track.at(511.5).p[0], 1);
+});
+
 test('a track shows a steady way between what arrived', () => {
   const track = new Track(.2);
   for (let i = 0; i <= 10; i++) track.push({...good, p: [i * .15, 0, 0], h: i % 2 ? 3.1 : -3.1, t: 100 + i * .1}, 500 + i * .1 + (i % 3) * .02);
@@ -55,39 +68,136 @@ test('everybody has the same hour, and nights are short', () => {
   assert.equal(light, 164);
 });
 
+const local = {port: 0, host: '127.0.0.1'}, cityOf = server => `ws://127.0.0.1:${server.port}/city`;
+const plug = (url, more = {}) => { const seen = {list: [], open: null}; return {seen, line: socket(url, {onPeers: list => { seen.list = list; }, onOpen: open => { seen.open = open; }, Socket: WebSocket, first: 40, ...more})}; };
+
 test('players meet on a server, see each other move and leave', async () => {
-  const server = await serve({port: 0, host: '127.0.0.1'}), url = `ws://127.0.0.1:${server.port}/city`, seen = [[], []];
-  const lines = await Promise.all(seen.map((_, i) => socket(url, {onPeers: list => { seen[i] = list; }, onDown() {}, Socket: WebSocket})));
-  assert.deepEqual(lines.map(l => l.kind), ['socket', 'socket']);
-  lines[0].send(good);
-  await until(() => seen[1].length === 1);
-  assert.deepEqual(seen[1][0].state, good);
-  assert.equal(seen[0].length, 0, 'nobody hears themselves');
-  lines[0].send({...good, p: [5, 0, 5], t: 101});
-  await until(() => seen[1][0].state.p[0] === 5);
-  lines[1].send('nonsense');
-  lines[1].send({...good, n: 'Omar'});
-  await until(() => seen[0].length === 1);
-  const late = [];
-  const third = await socket(url, {onPeers: list => { late.push(list); }, onDown() {}, Socket: WebSocket});
-  await until(() => late.at(-1)?.length === 2);
-  lines[0].close();
-  await until(() => late.at(-1).length === 1);
-  lines[1].close();
-  third.close();
-  assert.equal((await fetch(`http://127.0.0.1:${server.port}/../package.json`)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${server.port}/%2e%2e%2fpackage.json`)).status, 404);
+  const server = await serve(local), [a, b] = [0, 1].map(() => plug(cityOf(server)));
+  a.line.send(good); // before the line is open: it goes out as soon as it is
+  await until(() => b.seen.list.length === 1);
+  assert.deepEqual(b.seen.list[0].state, good);
+  assert.equal(a.seen.list.length, 0, 'nobody hears themselves');
+  a.line.send({...good, p: [5, 0, 5], t: 101});
+  await until(() => b.seen.list[0].state.p[0] === 5);
+  assert.equal(b.seen.list[0].state.c, good.c, 'looks that did not change are kept');
+  a.line.send({...good, c: 'xyz', t: 102});
+  await until(() => b.seen.list[0].state.c === 'xyz');
+  b.line.send('nonsense');
+  b.line.send({...good, n: 'Omar'});
+  await until(() => a.seen.list.length === 1);
+  const c = plug(cityOf(server));
+  await until(() => c.seen.list.length === 2);
+  assert.equal(c.seen.list.find(p => p.state.n === 'Layla').state.c, 'xyz', 'newcomers hear of looks at once');
+  a.line.close();
+  await until(() => c.seen.list.length === 1, 1500);
+  [b, c].forEach(o => o.line.close());
   await server.close();
 });
 
-test('no server: the game goes on alone', async () => {
-  assert.equal(await socket('ws://127.0.0.1:9/city', {onPeers() {}, onDown() {}, Socket: WebSocket}), null);
-  const party = new Party({clock: new Clock(), claude: undefined});
-  const real = globalThis.BroadcastChannel;
-  globalThis.BroadcastChannel = undefined;
-  try { assert.equal(await party.open(), 'alone'); } finally { globalThis.BroadcastChannel = real; }
+test('whoever is far away is told of less often, and never of nothing', async () => {
+  const server = await serve(local), [a, near, off] = [0, 1, 2].map(() => plug(cityOf(server)));
+  near.line.send({...good, n: 'Near'}); off.line.send({...good, n: 'Far', p: [600, 0, 0]});
+  let told = [0, 0];
+  for (let i = 0; i < 20; i++) { a.line.send({...good, p: [i, 0, 0], t: 200 + i}); await wait(60); [near, off].forEach(({seen}, k) => { const own = seen.list.find(p => p.state.n === 'Layla'); if (own && seen.last !== own.state.t) { seen.last = own.state.t; told[k]++; } }); }
+  assert.ok(told[0] >= 8 && told[1] >= 1 && told[1] <= 4, `${told}`);
+  await until(() => off.seen.list.find(p => p.state.n === 'Layla')?.state.p[0] === 19);
+  [a, near, off].forEach(o => o.line.close());
+  await server.close();
+});
+
+test('a lost line comes back by itself, and nobody is seen leaving', async () => {
+  let server = await serve(local);
+  const {port} = server, gone = [], a = plug(cityOf(server), {keep: 600}), b = plug(cityOf(server), {keep: 600, onPeers: list => { gone.push(list.length); }});
+  a.line.send(good); b.line.send({...good, n: 'Omar'});
+  await until(() => gone.at(-1) === 1);
+  gone.length = 0;
+  [...server.players.values()].find(p => p.state.n === 'Layla').line.terminate();
+  await wait(400);
+  a.line.send({...good, t: 105, p: [9, 0, 9]});
+  await wait(300);
+  assert.ok(!gone.includes(0), 'the same one for the others');
+  assert.equal(server.players.size, 2);
+  await server.close();
+  await until(() => a.seen.open === false && a.seen.list.length === 0);
+  server = await serve({...local, port});
+  await until(() => a.seen.open && a.seen.list.length === 1);
+  [a, b].forEach(o => o.line.close());
+  await server.close();
+});
+
+test('after a sleep a silent line is given up at once', async () => {
+  const made = [], Quiet = class { constructor() { made.push(this); setTimeout(() => this.onopen(), 1); } send() {} close() { this.onclose?.({code: 1006}); } };
+  const line = socket('ws://x/city', {onPeers() {}, Socket: Quiet, quiet: 60, first: 5000});
+  await wait(20); line.wake();
+  assert.equal(made.length, 1, 'a line that spoke a moment ago is left alone');
+  await wait(80); line.wake();
+  assert.equal(made.length, 2);
+  line.close();
+});
+
+test('the server stands floods, strangers and crowds', async () => {
+  const server = await serve({...local, most: 4, each: 6}), url = cityOf(server), raw = u => new Promise(done => { const w = new WebSocket(u); w.on('open', () => done(w)); w.on('error', () => done(null)); });
+  const calm = plug(url); calm.line.send(good);
+  const wild = await raw(url); let end = null;
+  wild.on('close', code => { end = code; });
+  for (const junk of ['', 'null', '[]', '{"p":[1e999,0,0]}', '{"__proto__":{"v":1}}', '"x"', `{"v":1,"p":[0,0,0],"h":0,"t":1,"n":"${'x'.repeat(5000)}"}`]) wild.send(junk);
+  await wait(200);
+  assert.ok(calm.seen.list.every(p => p.state.n.length <= 20));
+  for (let i = 0; i < 900; i++) wild.send(JSON.stringify({...good, t: i}));
+  await until(() => end === 1008);
+  const big = await raw(url); big.on('error', () => {}); let shut = null; big.on('close', code => { shut = code; });
+  big.send('x'.repeat(9000));
+  await until(() => shut !== null);
+  const many = await Promise.all(Array.from({length: 7}, () => raw(url)));
+  await wait(100);
+  assert.ok(server.players.size <= 4);
+  assert.ok(many.filter(w => w?.readyState === 1).length <= 3);
+  assert.equal(await raw(`ws://127.0.0.1:${server.port}/other`), null);
+  const full = plug(url, {first: 5000});
+  await until(() => full.line.full || full.seen.open === null);
+  assert.equal(calm.seen.open, true, 'the others go on');
+  [calm, full].forEach(o => o.line.close());
+  await server.close();
+});
+
+test('files of the game are served, and nothing beside them', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'anytown-')), root = join(home, 'dist-city');
+  await mkdir(join(root, 'assets'), {recursive: true});
+  await Promise.all([writeFile(join(root, 'index.html'), '<!doctype html><html><head><title>x</title></head></html>'), writeFile(join(root, 'assets', 'a.js'), 'let a = 1;'.repeat(200)), writeFile(join(home, 'secret.txt'), 'no'), writeFile(join(root, '.env'), 'no')]);
+  await symlink(join(home, 'secret.txt'), join(root, 'link.txt'));
+  const server = await serve({...local, root}), at = path => `http://127.0.0.1:${server.port}${path}`;
+  const status = (path, method = 'GET') => new Promise((done, bad) => ask({port: server.port, host: '127.0.0.1', path, method}, r => { r.resume(); done(r.statusCode); }).on('error', bad).end());
+  assert.match(await (await fetch(at('/'))).text(), /<head><meta name="anytown-line" content="city"><title>/);
+  const script = await fetch(at('/assets/a.js'));
+  assert.equal((await script.text()).length, 2000);
+  assert.match(script.headers.get('cache-control'), /immutable/);
+  assert.equal((await fetch(at('/assets/a.js'), {headers: {'if-none-match': script.headers.get('etag')}})).status, 304);
+  for (const path of ['/../secret.txt', '/%2e%2e%2fsecret.txt', '/..%5csecret.txt', '/link.txt', '/.env', '/assets', '/%00', '/%', '//etc/passwd', '/nothing.js']) assert.equal(await status(path), 404, path);
+  assert.equal(await status('/', 'POST'), 404);
+  assert.equal(await status('/', 'HEAD'), 200);
+  await server.close();
+  await rm(home, {recursive: true});
+});
+
+test('addresses of servers as people write them', () => {
+  assert.equal(address('example.org:8080', 'http://localhost/'), 'ws://example.org:8080/city');
+  assert.equal(address('example.org', 'https://a.b/'), 'wss://example.org/city');
+  assert.equal(address('https://example.org/', 'http://a.b/'), 'wss://example.org/city');
+  for (const bad of ['javascript:alert(1)', 'ftp://x', '', 'ws://']) assert.equal(address(bad), null, bad);
+});
+
+test('a server that is not there: the game goes on, and it is tried again', async () => {
+  const party = new Party({clock: new Clock(), claude: undefined, server: 'ws://127.0.0.1:9/city'});
+  globalThis.WebSocket ??= WebSocket;
+  assert.equal(await party.open(), 'socket');
+  assert.equal(party.live, false);
   party.send(good);
   party.close();
+  const alone = new Party({clock: new Clock(), claude: undefined}), real = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = undefined;
+  try { assert.equal(await alone.open(), 'alone'); } finally { globalThis.BroadcastChannel = real; }
+  alone.send(good);
+  alone.close();
 });
 
 test('windows of one browser see each other', async () => {
@@ -140,6 +250,77 @@ test('in a room of claude.ai two parties meet, talk, change their looks and part
   b.close();
 });
 
+test('a room that is taken away leaves the other windows; one that is only slow is waited for', async () => {
+  let fail, answer;
+  const it = {peers: () => [], onPeers: (_, error) => { fail = error; return () => {}; }, presence: async () => {}, onConnection: fn => { queueMicrotask(() => fn(true)); return () => {}; }};
+  const party = new Party({clock: new Clock(), claude: {use: () => new Promise(done => { answer = done; })}}), lines = [];
+  party.on('line', kind => lines.push(kind));
+  const open = party.open();
+  assert.ok(party.looking);
+  party.send(good); // nobody waits
+  answer(it);
+  assert.equal(await open, 'room');
+  await until(() => party.live);
+  fail({code: 'revoked'});
+  assert.equal(party.kind, 'windows');
+  party.close();
+  assert.equal(lines.at(-1), 'alone');
+});
+
+const partyOf = (more = {}) => { let time = 1000; const party = new Party({clock: {get time() { return time; }}, claude: undefined, ...more}); return {party, later: s => { time += s; }}; };
+
+test('a crowd of sixty: the nearest are shown, everybody once', () => {
+  const {party} = partyOf(), all = Array.from({length: 60}, (_, i) => ({id: `p${i}`, state: {...good, p: [i * 5, 0, 0]}})), left = [];
+  party.on('leave', one => left.push(one.id));
+  party.hear([...all, all[3], {id: 'p3', state: {...good, n: 'Twin'}}]);
+  assert.equal(party.others.size, MOST);
+  assert.ok(party.others.has('p0') && !party.others.has('p50'));
+  assert.equal(party.others.get('p3').name, 'Layla', 'an id counts once');
+  party.hear(all.map((o, i) => ({...o, state: {...o.state, t: 101, p: [i === 59 ? 1 : i * 5, 0, 0]}})));
+  assert.ok(party.others.has('p59') && left.length === 1);
+});
+
+test('floods of words, changes of clothes and wild messages do no harm', () => {
+  const {party, later} = partyOf(), said = [], looks = [];
+  party.on('say', d => said.push(d.text)); party.on('look', o => looks.push(o.code));
+  party.hear([{id: 'a', state: good}]);
+  for (let i = 1; i <= 100; i++) { later(.05); party.hear([{id: 'a', state: {...good, t: 100 + i * .05, c: `code-${i}`, y: {x: `spam ${i}`, t: 100 + i}}}]); }
+  assert.ok(said.length >= 4 && said.length <= 9, `${said.length} of 100 were told`);
+  assert.ok(looks.length <= 2, `${looks.length} looks`);
+  let n = 1; const random = () => { n = n * 16807 % 2147483647; return n / 2147483647; }, odd = [null, undefined, 1e308, -1, NaN, 'x', [], {}, [[]], {p: 1}, true, '‮', {toString: null}, Symbol.iterator, 1e11];
+  const some = () => odd[Math.floor(random() * odd.length)];
+  for (let i = 0; i < 4000; i++) {
+    const state = {...good, t: 200 + i};
+    for (const k of ['v', 'n', 'c', 'p', 'h', 'm', 's', 't', 'g', 'a', 'y', 'w']) if (random() < .3) state[k] = random() < .5 ? some() : {i: some(), t: some(), k: ['seat', 'car', 'ride'][i % 3], x: some(), o: some(), l: some(), p: [some(), some(), some()], h: some()};
+    party.hear([{id: `w${i % 7}`, state}, {id: some(), state: some()}]);
+    later(.02);
+    for (const one of party.others.values()) { const s = one.track.at(party.clock.time); if (s) assert.ok([...s.p, s.h, s.s].every(Number.isFinite), JSON.stringify(state)); }
+  }
+});
+
+test('hiding and muting somebody', () => {
+  const {party, later} = partyOf(), news = [], hear = (t, x) => party.hear([{id: 'a', state: {...good, t, ...(x && {y: {x, t}})}}]);
+  for (const name of ['join', 'say', 'leave']) party.on(name, () => news.push(name));
+  hear(100); party.mute('a'); later(3); hear(103, 'rude');
+  party.mute('a', false); later(3); hear(106, 'hello');
+  party.hide('a'); later(3); hear(109, 'gone');
+  assert.equal(party.others.size, 0);
+  party.hide('a', false);
+  assert.equal(party.others.size, 1);
+  assert.deepEqual(news, ['join', 'say', 'leave', 'join']);
+});
+
+test('somebody new gets free ground beside the others', () => {
+  const free = (x, z) => Math.hypot(x - 3, z) > 1, at = {spawn: [0, 0], players: [{x: 1, z: 1}], bodies: [{x: 1, z: 1}, {x: 0, z: 0}], free};
+  for (let i = 0; i < 50; i++) {
+    const e = entrance(at);
+    assert.ok(free(e.x, e.z) && at.bodies.every(b => Math.hypot(b.x - e.x, b.z - e.z) >= 1.3) && Math.hypot(e.x - 1, e.z - 1) < 4);
+    assert.ok(Math.cos(e.heading - Math.atan2(1 - e.x, 1 - e.z)) > .99, 'looks at them');
+  }
+  assert.equal(entrance({...at, players: [], bodies: []}).heading, null);
+  assert.equal(entrance({...at, free: () => false}), null);
+});
+
 test('what does not change is hardly sent', async () => {
   const sent = [], party = new Party({clock: new Clock()});
   party.line = {send: s => sent.push(s), close() {}};
@@ -149,7 +330,7 @@ test('what does not change is hardly sent', async () => {
 
 test('room() takes back what is gone', async () => {
   const patches = [], claude = {use: async () => ({peers: () => [], onPeers: () => () => {}, presence: async p => { patches.push(p); }})};
-  const line = await room(claude, {onPeers() {}, onDown() {}});
+  const line = await room(claude, {onPeers() {}});
   await line.send({a: 1, b: 2});
   await line.send({a: 1});
   assert.deepEqual(patches[1], {a: 1, b: null});

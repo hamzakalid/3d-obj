@@ -8,13 +8,14 @@ export const KEYS = {
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => [`Digit${i + 1}`, `gesture${i + 1}`]))
 };
 const PAD = {0: 'jump', 1: 'back out', 2: 'act', 3: 'gestures', 4: 'view', 5: 'horn', 8: 'map', 9: 'menu', 10: 'run'};
-const TURN = .0023, SWIPE = .0062, dead = v => (Math.abs(v) < .14 ? 0 : (v - Math.sign(v) * .14) / .86);
+const TAP = 230; // milliseconds: Shift held no longer than that changes the pace for good
+const TURN = .0023, SWIPE = .0062, PINCH = .03, dead = v => (Math.abs(v) < .14 ? 0 : (v - Math.sign(v) * .14) / .86);
 
 export class Input extends Events {
   /** Tells 'press' with the name of what was pressed. */
   constructor(canvas) {
     super();
-    Object.assign(this, {canvas, held: new Set(), touch: new Map(), turn: [0, 0], zoom: 0, active: false, kind: 'keys', stick: null, buttons: [], sensitivity: 1, invert: false, away: new AbortController()});
+    Object.assign(this, {canvas, held: new Set(), touch: new Map(), turn: [0, 0], zoom: 0, active: false, kind: 'keys', stick: null, buttons: [], sensitivity: 1, invert: false, since: 0, away: new AbortController()});
     const {signal} = this.away, on = (target, name, fn, options = {}) => target.addEventListener(name, fn, {signal, ...options});
     const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
     on(window, 'keydown', e => {
@@ -24,9 +25,11 @@ export class Input extends Events {
       if (name === 'chat' && e.code === 'Enter' && e.target.closest?.('button, a, summary')) return;
       e.preventDefault();
       this.kind = 'keys';
-      if (!e.repeat) { this.held.add(name); this.tell('press', name); }
+      if (e.repeat) return;
+      this.held.add(name); this.tell('press', name);
+      if (name === 'run') this.since = performance.now();
     });
-    on(window, 'keyup', e => { const name = KEYS[e.code]; if (name) this.held.delete(name); });
+    on(window, 'keyup', e => { const name = KEYS[e.code]; if (!name) return; this.held.delete(name); if (name === 'run' && this.active && performance.now() - this.since < TAP) this.tell('press', 'pace'); });
     on(window, 'blur', () => this.release());
     on(document, 'visibilitychange', () => document.hidden && this.release());
     // The mouse turns the view: held fast by the page where that is allowed, by dragging where it is not.
@@ -43,7 +46,9 @@ export class Input extends Events {
     on(canvas, 'pointermove', e => {
       if (e.pointerType === 'mouse') { if (this.active && (document.pointerLockElement === canvas || this.drag === e.pointerId)) { this.turn[0] += e.movementX * TURN; this.turn[1] += e.movementY * TURN; } return; }
       const t = this.touch.get(e.pointerId); if (!t) return;
-      if (!t.stick) { this.turn[0] += (e.clientX - t.x) * SWIPE; this.turn[1] += (e.clientY - t.y) * SWIPE; }
+      const other = !t.stick && [...this.touch.values()].find(o => o !== t && !o.stick);
+      if (other) { const apart = (x, y) => Math.hypot(x - other.x, y - other.y); this.zoom += (apart(t.x, t.y) - apart(e.clientX, e.clientY)) * PINCH; } // two fingers: nearer or farther
+      else if (!t.stick) { this.turn[0] += (e.clientX - t.x) * SWIPE; this.turn[1] += (e.clientY - t.y) * SWIPE; }
       t.way += Math.hypot(e.clientX - t.x, e.clientY - t.y); t.x = e.clientX; t.y = e.clientY;
       if (t.stick) this.follow();
     });
@@ -60,7 +65,12 @@ export class Input extends Events {
     on(document, 'pointerlockchange', () => { const now = document.pointerLockElement === canvas; if (this.locked && !now) this.tell('unlocked'); this.locked = now; });
   }
 
-  lock() { if (this.free || this.locked || !this.canvas.requestPointerLock) return; try { Promise.resolve(this.canvas.requestPointerLock()).catch(() => { this.free = true; }); } catch { this.free = true; } }
+  /** Browsers refuse the mouse for a second after Escape: only who is refused twice in a row has to drag instead. */
+  lock() {
+    if (this.free || this.locked || !this.canvas.requestPointerLock) return;
+    const no = () => { this.refused = (this.refused ?? 0) + 1; this.free = this.refused > 1; };
+    try { Promise.resolve(this.canvas.requestPointerLock()).then(() => { this.refused = 0; }, no); } catch { no(); }
+  }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
   /** Whether keys and mouse belong to the game now, or to a panel over it. */

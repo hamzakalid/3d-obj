@@ -1,0 +1,72 @@
+[
+ {
+  "id": "street_lime",
+  "title": "street lime, park oak, umbrella pine, bush, hedge",
+  "author": "own generator; leaf picture: ez-tree, Daniel Greenheck",
+  "licence": "MIT",
+  "address": "https://github.com/dgreenheck/ez-tree"
+ },
+ {
+  "id": "olive",
+  "title": "olive, cypress",
+  "author": "made here (own generator, drawn leaves); bark via ez-tree",
+  "licence": "CC0-1.0 and MIT",
+  "address": "https://github.com/dgreenheck/ez-tree"
+ },
+ {
+  "id": "date_palm",
+  "title": "date palm, lavender, flowers, grass tuft, dry grass",
+  "author": "made here (own generator)",
+  "licence": "CC0-1.0",
+  "address": ""
+ },
+ {
+  "id": "bougainvillea",
+  "title": "bougainvillea",
+  "author": "made here (own generator, drawn flowers); green sprigs: ez-tree, Daniel Greenheck",
+  "licence": "CC0-1.0 and MIT",
+  "address": "https://github.com/dgreenheck/ez-tree"
+ },
+ {
+  "id": "lamp_street",
+  "title": "lamp street, lamp lantern, traffic light, bench, cafe table, cafe chair, parasol, bin, bike rack, bus stop, kiosk, stall, stall teal, beach umbrella, lounger, boat, menu board, bicycle",
+  "author": "made here",
+  "licence": "CC0-1.0",
+  "address": ""
+ },
+ {
+  "id": "planter",
+  "title": "planter",
+  "author": "made here; leaf picture: ez-tree, Daniel Greenheck",
+  "licence": "CC0-1.0 and MIT",
+  "address": "https://github.com/dgreenheck/ez-tree"
+ },
+ {
+  "id": "bark",
+  "title": "bark_willow_02 and other bark photographs, by way of ez-tree 1.1.0",
+  "author": "Poly Haven; ez-tree: Daniel Greenheck",
+  "licence": "CC0-1.0 (ez-tree: MIT)",
+  "address": "https://github.com/dgreenheck/ez-tree"
+ },
+ {
+  "id": "rock",
+  "title": "Rock Boulder Dry",
+  "author": "Dimitrios Savva, Rico Cilliers",
+  "licence": "CC0-1.0",
+  "address": "https://polyhaven.com/a/rock_boulder_dry"
+ },
+ {
+  "id": "lettering",
+  "title": "Barlow Semi Condensed",
+  "author": "The Barlow Project Authors",
+  "licence": "OFL-1.1",
+  "address": "https://github.com/jpt/barlow"
+ },
+ {
+  "id": "lettering-arabic",
+  "title": "Noto Kufi Arabic",
+  "author": "The Noto Project Authors",
+  "licence": "OFL-1.1",
+  "address": "https://github.com/notofonts/arabic"
+ }
+]

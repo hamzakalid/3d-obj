@@ -1,17 +1,20 @@
 // Draws hundreds of light people with one draw per level of detail: three.js BatchedMesh holds the meshes of all figures, a picture holds the bones of
 // everybody on show, and the vertex shader bends them. Works the same with WebGPU and WebGL 2.
 import * as THREE from 'three/webgpu';
-import {attribute, batchIndirectIndex, float, Fn, int, interleavedGradientNoise, ivec2, mix, normalLocal, positionGeometry, screenCoordinate, texture, textureLoad, uv, varying, vec3, vec4} from 'three/tsl';
-import {N} from './bones.js';
+import {attribute, batchIndirectIndex, float, Fn, int, interleavedGradientNoise, ivec2, mix, normalLocal, positionGeometry, screenCoordinate, select, specularColor, specularColorBlended, specularF90, texture, textureLoad, uv, varying, vec3, vec4} from 'three/tsl';
+import {N, PARTS} from './bones.js';
 import {poseInto, TEXELS} from './light.js';
 
 /** Up to how many metres each level is shown; `slack` keeps somebody on the border from flickering. */
 export const REACH = [9, 28, 130], SLACK = 1.12;
 const LOW = [-1.2, -.1, -1.2], WIDE = 2.4; // see BOX in bake.js
-const BONES_PER_VERTEX = [4, 4, 2], CLEAR = [.42, .3, .14]; // smaller pictures of hair are more and more half clear: far away less is cut out, or people go bald
+const BONES_PER_VERTEX = [4, 4, 2], CLEAR = [.42, .3, .14], HAIR = .05; // smaller pictures of hair are more and more half clear: far away less is cut out, or people go bald
 /** Vertices and corners that a figure baked while playing may have at each level. */
-const USUAL = [[6200, 18000], [1500, 3600], [480, 960]];
+const USUAL = [[9000, 18300], [2400, 3900], [800, 1080]];
 const SPHERE = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 1.35), M = new THREE.Matrix4(), V = new THREE.Vector3(), C = new THREE.Color(), WHITE = [1, 1, 1];
+
+/** Hair mirrors far less of the sky than the usual material does: black hair would be grey from above. who.w says how much. */
+class Matt extends THREE.MeshStandardNodeMaterial { setupSpecular() { const {shine} = this; specularColor.assign(shine.mul(.04)); specularColorBlended.assign(shine.mul(.04)); specularF90.assign(shine); } }
 
 export class Crowd {
   /**
@@ -37,7 +40,7 @@ export class Crowd {
   }
 
   material(bones, alphaTest) {
-    const m = new THREE.MeshStandardNodeMaterial({alphaTest, side: THREE.DoubleSide, metalness: 0});
+    const m = new Matt({alphaTest, side: THREE.DoubleSide, metalness: 0});
     m.name = `crowd ${bones}`;
     const data = this.bones, at = (x, id) => textureLoad(data, ivec2(x, int(id)));
     // What does not change over a person is read once per vertex and handed on.
@@ -52,16 +55,18 @@ export class Crowd {
       const p = vec4(positionGeometry.xyz.mul(WIDE).add(vec3(...LOW)), 1).toConst(), n = attribute('normal', 'vec4').xyz.toConst();
       normalLocal.assign(vec3(rows[0].xyz.dot(n), rows[1].xyz.dot(n), rows[2].xyz.dot(n)));
       const part = int(look.x.mul(255).add(.5)).toConst();
-      who.assign(at(int(N * 3), id));
+      who.assign(vec4(at(int(N * 3), id).xyz, select(part.equal(PARTS.hair), HAIR, 1)));
       tint.assign(at(int(N * 3 + 1).add(part.sub(2).clamp(0, 2)), id).xyz);
       tint.assign(mix(vec3(1), tint, float(part.greaterThanEqual(2).and(part.lessThanEqual(4)))).mul(look.z));
       return vec3(rows[0].dot(p), rows[1].dot(p), rows[2].dot(p));
     })();
     const skin = texture(this.skins, uv()).depth(int(who.x.add(.5)));
-    m.colorNode = vec4(skin.rgb.mul(tint), 1);
+    // who.z: still nobody in particular, only a figure of one soft colour.
+    m.colorNode = vec4(mix(skin.rgb.mul(tint), vec3(.42, .44, .47), who.z), 1);
     // Coming and going softly: who.y is how much of the person is there.
     m.opacityNode = skin.a.mul(float(who.y.greaterThan(interleavedGradientNoise(screenCoordinate.xy))));
     m.roughnessNode = varying(look.y);
+    m.shine = who.w;
     return m;
   }
 
@@ -74,7 +79,7 @@ export class Crowd {
     const page = this.freePages.pop(), {length} = figure.pixels, fits = l => figure.levels[l].position.length / 4 <= USUAL[l][0] && figure.levels[l].index.length <= USUAL[l][1];
     let geometry = null;
     if (!fixed) {
-      if (![0, 1, 2].every(fits)) { this.freePages.push(page); throw new Error('This figure is too large'); }
+      if (![0, 1, 2].every(fits)) { this.freePages.push(page); throw new Error(`This figure is too large: ${figure.levels.map(l => `${l.position.length / 4} ${l.index.length}`).join(', ')}`); }
       geometry = this.spare.pop();
       if (geometry) geometry.forEach((id, l) => this.levels[l].mesh.setGeometryAt(id, geometryOf(figure.levels[l])));
     }
@@ -98,10 +103,13 @@ export class Crowd {
     this.freePages.push(f.page); this.spare.push(f.geometry); this.figures[number] = null;
   }
 
-  /** Somebody new who looks like figure `number`. mover: see mover.js; tints: {top, bottom, shoes}: '#hex' that the cloth is multiplied with. */
+  /**
+   * Somebody new who looks like figure `number`. mover: see mover.js; tints: {top, bottom, shoes}: '#hex' that the cloth is multiplied with.
+   * Of the person: here 0..1: comes and goes softly; there 0..1: is kept see-through by the camera; plain 0..1: a figure of one colour; bench: see poseInto.
+   */
   spawn(number, mover, {tints = {}, size = 1} = {}) {
     if (!this.free.length) return null;
-    const row = this.free.pop(), figure = this.figures[number], person = {row, number, figure, mover, size, x: 0, y: 0, z: 0, heading: 0, look: 0, tilt: 0, lift: 0, there: 1, level: -1, wait: 0, saved: 0, far: 0, hidden: false};
+    const row = this.free.pop(), figure = this.figures[number], person = {row, number, figure, mover, size, x: 0, y: 0, z: 0, heading: 0, look: 0, tilt: 0, lift: 0, bench: null, here: 1, there: 1, plain: 0, level: -1, wait: 0, saved: 0, far: 0, hidden: false};
     const at = row * TEXELS * 4 + N * 12;
     this.data.set([figure.page, 1, 0, 0], at);
     ['top', 'bottom', 'shoes'].forEach((k, i) => this.data.set(tints[k] ? C.set(tints[k]).toArray() : WHITE, at + 4 + i * 4));
@@ -144,7 +152,7 @@ export class Crowd {
       const at = p.row * TEXELS * 4;
       p.lean = p.mover.lean;
       poseInto(data, at, p.figure, p.mover.tracks, clips, p);
-      data[at + N * 12 + 1] = p.there;
+      data[at + N * 12 + 1] = p.here * p.there; data[at + N * 12 + 2] = p.plain;
       // The box that decides whether the shadow or the person is drawn at all stands where the person stands.
       this.levels[level].mesh.setMatrixAt(p.row, M.makeTranslation(p.x, p.y, p.z));
       stats.posed++;

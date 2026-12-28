@@ -7,11 +7,9 @@ import {ROLES, safeName} from '../../export/names.js';
 import {hangs} from '../../engine/skirt.js';
 import {MeshoptSimplifier} from 'meshoptimizer/simplifier';
 import {atlasOf} from './atlas.js';
-import {AT, BONES, keeper} from './bones.js';
+import {AT, BONES, keeper, PARTS} from './bones.js';
 
 export const LEVELS = [6000, 1200, 320]; // triangles
-/** What a vertex belongs to: tints change cloth only. */
-export const PARTS = {skin: 0, hair: 1, top: 2, bottom: 3, shoes: 4, other: 5};
 const JOINT = Object.fromEntries(Object.entries(ROLES).map(([joint, role]) => [role, joint]));
 const KINDS = ['skin', 'hair', 'cloth', 'eye', 'mouth', 'object'];
 const ROUGH = {skin: .58, hair: .62, cloth: .9, eye: .25, mouth: .5, object: .6};
@@ -56,29 +54,33 @@ function together(character, partOf, owners) {
 
 /**
  * Curls are hundreds of loose strips. With most of them left out, people get bald, so a shell of the same colour is laid below them, and in place of them further away.
- * hair: meshes as they were before anything was left out; middle: of the head; [rows, around]: how fine; out: which share of the points lies inside the shell.
+ * hair: meshes as they were before anything was left out; middle: of the head; [rows, around]: how fine; out: which share of the points lies inside the shell;
+ * inset: how much smaller it is than that; dark: its tone; rough: how uneven, as a share of its width.
  */
-function shell(hair, middle, [rows, around], out, inset, {uv, dark}) {
+function shell(hair, middle, [rows, around], {out, inset = 1, dark = 1, rough = 0}, [u0, v0, u1, v1]) {
   const cells = Array.from({length: rows * around}, () => []), points = hair.flatMap((m, i) => Array.from({length: m.positions.length / 3}, (_, v) => { const x = m.positions[v * 3] - middle[0], z = m.positions[v * 3 + 2] - middle[2]; return {i, v, y: m.positions[v * 3 + 1], far: Math.hypot(x, z), turn: (Math.atan2(x, z) / Math.PI + 1) / 2 * around}; }));
   const high = points.reduce((a, p) => Math.max(a, p.y), -9), low = points.reduce((a, p) => Math.min(a, p.y), 9), step = (high - low + 1e-6) / rows;
   for (const p of points) cells[Math.floor((high - p.y) / step) * around + Math.floor(p.turn) % around].push(p);
   const mesh = {positions: [], normals: [], uvs: [], joints: [], weights: [], part: [], rough: [], tone: [], indices: []}, least = points.length / cells.length / 8;
-  const add = (x, y, z, {i, v}, tone) => {
+  const depth = list => list.reduce((s, {i, v}) => { const c = hair[i].colors; return s + (c ? (c[v * 3] + c[v * 3 + 1] + c[v * 3 + 2]) / 3 : 1); }, 0) / list.length; // hair is darker than its picture, by a colour of each point
+  const add = (x, y, z, {i, v}, tone, u, w) => {
     const n = [x - middle[0], (y - middle[1]) * .8, z - middle[2]], l = Math.hypot(...n) || 1;
-    mesh.positions.push(x, y, z); mesh.normals.push(...n.map(c => c / l)); mesh.uvs.push(...uv); mesh.joints.push(...hair[i].joints.subarray(v * 4, v * 4 + 4)); mesh.weights.push(...hair[i].weights.subarray(v * 4, v * 4 + 4));
-    mesh.part.push(PARTS.hair); mesh.rough.push(255 * ROUGH.hair); mesh.tone.push(Math.round(255 * dark * tone));
+    mesh.positions.push(x, y, z); mesh.normals.push(...n.map(c => c / l)); mesh.uvs.push(u0 + (u1 - u0) * u, v0 + (v1 - v0) * w); mesh.joints.push(...hair[i].joints.subarray(v * 4, v * 4 + 4)); mesh.weights.push(...hair[i].weights.subarray(v * 4, v * 4 + 4));
+    mesh.part.push(PARTS.hair); mesh.rough.push(230); mesh.tone.push(Math.round(255 * Math.min(1, dark * tone)));
     return mesh.positions.length / 3 - 1;
   };
   const at = cells.map((c, i) => {
-    if (c.length < least) return -1;
+    const row = Math.floor(i / around), side = Math.abs((i % around + .5) / around * 2 - 1); // 0 in front, 1 behind
+    if (c.length < least || side < .3 && high - (row + .5) * step < middle[1] - .07) return -1; // the throat stays free
     c.sort((a, b) => a.far - b.far);
-    const row = Math.floor(i / around), last = !(cells[i + around]?.length >= least), p = c[Math.floor((c.length - 1) * out)], turn = ((i % around + .5) / around * 2 - 1) * Math.PI, far = p.far * inset;
+    const last = !(cells[i + around]?.length >= least), p = c[Math.floor((c.length - 1) * out)], turn = ((i % around + .5) / around * 2 - 1) * Math.PI, far = p.far * inset * (1 + rough * (((i * 13 + row * 5) % 7) / 3 - 1));
     const y = last ? c.reduce((a, q) => Math.min(a, q.y), 9) + .01 : high - (row + .5) * step;
-    return add(middle[0] + Math.sin(turn) * far, y, middle[2] + Math.cos(turn) * far, p, .78 + .22 * ((i * 7 + row * 3) % 5) / 4);
-  }), top = add(middle[0], high - (1 - inset) * .2 - .004, middle[2], points.find(p => p.y === high), 1), face = (a, b, c) => { if (a >= 0 && b >= 0 && c >= 0) mesh.indices.push(a, b, c); };
+    return add(middle[0] + Math.sin(turn) * far, y, middle[2] + Math.cos(turn) * far, p, depth(c) * (.78 + .22 * ((i * 7 + row * 3) % 5) / 4), side, Math.min(1, (row + 1) / rows));
+  }), top = add(middle[0], high - (1 - inset) * .2 - .004, middle[2], points.find(p => p.y === high), depth(points), .5, 0), face = (a, b, c) => { if (a >= 0 && b >= 0 && c >= 0) mesh.indices.push(a, b, c); };
+  const upper = k => [k, k + around, k + 2 * around].map(i => at[i]).find(v => v >= 0) ?? -1; // hair is seldom highest in the middle: no hole on top
   for (let k = 0; k < around; k++) {
     const next = (k + 1) % around;
-    face(top, at[k], at[next]);
+    face(top, upper(k), upper(next));
     for (let r = 0; r + 1 < rows; r++) { const [a, b, c, d] = [at[r * around + k], at[r * around + next], at[(r + 1) * around + k], at[(r + 1) * around + next]]; if (a >= 0 && d >= 0) { face(a, c, d); face(a, d, b); } else { face(a, c, b); face(b, c, d); } }
   }
   return mesh;
@@ -97,14 +99,6 @@ function loose(list) {
   for (const v of list) if (!up.has(v)) { up.set(v, v); pieces++; }
   for (let i = 0; i < list.length; i += 3) for (const o of [list[i + 1], list[i + 2]]) { const a = find(list[i]), b = find(o); if (a !== b) { up.set(a, b); pieces--; } }
   return pieces;
-}
-/** The usual colour of the hair: a place on the page that has it. */
-function hairColour(mesh, pixels, page) {
-  const places = [], sum = [0, 0, 0];
-  for (let v = 0; v < mesh.scalp.length; v++) if (mesh.scalp[v]) { const [x, y] = [0, 1].map(k => Math.min(page - 1, Math.floor(mesh.uvs[v * 2 + k] * page))), o = (y * page + x) * 4; if (pixels[o + 3] > 170) { const c = [0, 1, 2].map(k => pixels[o + k]); places.push({c, uv: [(x + .5) / page, (y + .5) / page]}); c.forEach((n, k) => (sum[k] += n)); } }
-  if (!places.length) return null;
-  const mean = sum.map(n => n / places.length), off = p => p.c.reduce((s, n, k) => s + (n - mean[k]) ** 2, 0);
-  return places.reduce((a, b) => (off(b) < off(a) ? b : a)).uv;
 }
 /** Which share of a far level the head may have; clothes and limbs divide the rest by size. */
 const SHARE = {head: .2, hair: .28, beard: .08, eye: .05};
@@ -242,7 +236,7 @@ async function skirtNames(library, spec, wear) {
  * options: page: pixels of the picture; levels: triangles; partOf(mesh, kind): see PARTS; signal: AbortSignal.
  * Gives {name, sex, height, hip, rest: 22 places, soles: [heel, ball, tip of both feet, from their bones], levels: [arrays], pixels, page}.
  */
-export async function bakeFigure(library, spec, {page = 512, levels = LEVELS, partOf = () => 'other', name = 'person', signal = null, onTime = () => {}} = {}) {
+export async function bakeFigure(library, spec, {page = 512, levels = LEVELS, partOf = (mesh, kind) => (kind === 'hair' ? 'hair' : 'other'), name = 'person', signal = null, onTime = () => {}} = {}) {
   let t = performance.now(); const lap = what => { onTime(what, performance.now() - t); t = performance.now(); };
   const [clip, wear] = await Promise.all([library.clip(`idle-${(spec.gender ?? 0) < .5 ? 'female' : 'male'}`), library.index('wear')]);
   let character = await gather(library, {...spec, props: false}, {clips: [], pose: 'rest', twist: 'fold', detail: 'full', name, signal});
@@ -265,17 +259,20 @@ export async function bakeFigure(library, spec, {page = 512, levels = LEVELS, pa
   const hairy = character.meshes.filter(m => m.kind === 'hair'), curls = hairy.length && hairy.reduce((n, m) => n + loose(m.indices), 0) > 60 ? hairy.map(m => ({...m, joints: m.joints.map((j, i) => (m.weights[i] ? order[j] : 0))})) : null;
   let now = await simplified(character, levels[0] - (curls ? 250 : 0));
   lap('thin 1');
-  const {uvs, owners, pixels, pieces, density} = atlasOf(now, isHead, page);
+  const {uvs, owners, patch, pixels, pieces, density} = atlasOf(now, isHead, page, {strands: curls && now.materials[hairy[0].groups[0].material].map ? now.materials[hairy[0].groups[0].material] : null});
   now = {...now, meshes: now.meshes.map((m, i) => ({...m, uvs: uvs[i]}))};
   lap('picture');
   const finest = together({...now, meshes: now.meshes.map(m => calmSkirts({...m, joints: m.joints.map((j, i) => (m.weights[i] ? order[j] : 0))}, skirts.has(m.name)))}, partOf, owners);
   for (let v = 0; v < finest.head.length; v++) { let sum = 0; for (let k = v * 4; k < v * 4 + 4; k++) if (finest.joints[k] === AT.head) sum += finest.weights[k]; finest.head[v] = sum > .6 ? 1 : 0; }
-  const uv = curls && hairColour(finest, pixels, page), around = (grid, out, inset, dark) => shell(curls, middle, grid, out, inset, {uv, dark}), middle = [0, 0, 0];
-  if (uv) { let n = 0; for (let v = 0; v < finest.head.length; v++) if (finest.head[v] && KINDS[finest.kind[v]] === 'skin') { n++; for (let k = 0; k < 3; k++) middle[k] += finest.positions[v * 3 + k]; } for (let k = 0; k < 3; k++) middle[k] /= n; }
-  steps.push(packed(uv ? joined(finest, around([9, 16], .3, .95, .62)) : finest));
+  const low = [9, 9, 9], high = [-9, -9, -9];
+  if (patch) for (let v = 0; v < finest.head.length; v++) if (finest.head[v] && KINDS[finest.kind[v]] === 'skin') for (let k = 0; k < 3; k++) { low[k] = Math.min(low[k], finest.positions[v * 3 + k]); high[k] = Math.max(high[k], finest.positions[v * 3 + k]); }
+  const middle = low.map((v, k) => (v + high[k]) / 2), around = (grid, look) => shell(curls, middle, grid, look, patch);
+  // Of an afro next to nothing is left: it is all shell, as uneven as such hair is.
+  const left = now.meshes.reduce((n, m) => n + (m.kind === 'hair' ? m.indices.length / 3 : 0), 0), ball = patch && left < 2.5 * curls.reduce((n, m) => n + loose(m.indices), 0);
+  steps.push(packed(patch ? joined(finest, ball ? around([9, 18], {out: .9, dark: .95, rough: .05}) : around([9, 16], {out: .6, inset: .85})) : finest));
   for (const [i, budget] of levels.slice(1).entries()) {
     signal?.throwIfAborted();
-    const far = uv && around([[9, 16], [5, 9]][i], .85, 1, 1);
+    const far = patch && around([[9, 16], [5, 9]][i], {out: .85});
     steps.push(packed(far ? joined(farther(finest, budget - far.indices.length / 3, true), far) : farther(finest, budget)));
     lap(`thin ${steps.length}`);
   }

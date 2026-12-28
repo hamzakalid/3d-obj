@@ -8,7 +8,7 @@
 //   look     4 x uint8    surface (layer of the texture arrays), kind, row in the table of windows, seed
 
 /** What the material does with a corner. */
-export const KIND = {surface: 0, facade: 1, pane: 2, sign: 3, road: 4, glow: 5};
+export const KIND = {surface: 0, facade: 1, pane: 2, sign: 3, ground: 4, glow: 5};
 
 const FRONT = 1, BACK = 2, LEFT = 4, RIGHT = 8, TOP = 16, BOTTOM = 32;
 export const SIDES = {FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM, ALL: 63, SHELF: FRONT | LEFT | RIGHT | TOP | BOTTOM, ON: FRONT | BACK | LEFT | RIGHT | TOP};
