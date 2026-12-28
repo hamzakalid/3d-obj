@@ -10,6 +10,7 @@ const LEFT = {'walk-female': .345, 'walk-male': .759, 'stroll-female': .382, 'st
   'walk-backwards': .458, jog: .48, run: .036, sprint: .05};
 /** from, to: between which shares of its true speed a gait is shown alone; in between two are mixed. The run alone leaps like a deer, 1.7 steps a second: people run by jogging with a longer step. */
 const GAITS = [{id: 'walk', from: .85, to: 1.5}, {id: 'jog', from: .9, to: 1.1}, {id: 'run', from: 1.5, to: 1.5}, {id: 'sprint', from: 1.1, to: 9}];
+const ASIDE = 1.4, BEHIND = 1.8; // radians the hips turn at most towards where the feet go while the chest looks elsewhere; from which angle on one walks backwards
 /** Movements that each sex has of its own. */
 const BOTH = new Set(['idle', 'look-around', 'yawn', 'walk', 'stroll', 'sit', 'sit-table', 'sit-down', 'stand-up', 'talk', 'listen', 'wave', 'phone-call', 'phone-text', 'read', 'drink', 'knock', 'work-table']);
 /** What can be done while walking. mask: which part of the body; once: seconds of the clip to play, else until quiet(). */
@@ -27,7 +28,7 @@ export class Mover {
    * hip: metres from the floor to the hips. walk: which walk is this person's own.
    */
   constructor(need, {sex = 'female', hip = .85, walk = 'walk', idle = 'idle'} = {}) {
-    Object.assign(this, {need, sex, hip, walk, still: idle, clock: Math.random(), speed: 0, turn: 0, tracks: [], layers: [], over: [], ahead: 0, lean: 0, time: Math.random() * 9, state: 'move', weights: new Map(), onShift: () => {}});
+    Object.assign(this, {need, sex, hip, walk, still: idle, clock: Math.random(), speed: 0, turn: 0, side: 0, twist: 0, pitch: 0, pull: 0, bent: 0, low: false, backs: false, tracks: [], layers: [], over: [], ahead: 0, lean: 0, time: Math.random() * 9, state: 'move', weights: new Map(), onShift: () => {}});
   }
 
   name(id) { return BOTH.has(id) ? `${id}-${this.sex}` : id; }
@@ -38,8 +39,8 @@ export class Mover {
 
   // ---- what the game tells
 
-  /** speed: metres a second forwards (below zero: backwards); turn: radians a second to the left. */
-  go(speed, turn = 0) { this.wish = {speed, turn}; }
+  /** speed: metres a second forwards (below zero: backwards); turn: radians a second to the left; side: metres a second to the left without turning (aiming, fighting). `low`: with bent knees. */
+  go(speed, turn = 0, side = 0) { this.wish = {speed, turn, side}; }
 
   /** Off the ground, with this much upwards speed; call air() every frame and land() at the end. */
   jump(up = 3.6) {
@@ -132,6 +133,7 @@ export class Mover {
   /** Which gaits at which share, and how long a step cycle is, for a speed in metres a second. */
   gaitsAt(speed) {
     const v = Math.abs(speed), own = this.walk;
+    if (this.bent > .5 && this.clip('crouch-walk')) return {list: [['crouch-walk', clamp(v / .5, 0, 1)]]};
     if (speed < -.02) return {list: [['walk-backwards', clamp(v / (this.paceOf('walk-backwards') * -1 * .7), 0, 1)]]};
     const list = GAITS.map(g => ({...g, id: g.id === 'walk' ? own : g.id})).map(g => ({...g, pace: this.paceOf(g.id)}));
     if (v <= list[0].pace * .85) return {list: [[own, clamp(v / (list[0].pace * .85), 0, 1) ** .7]]};
@@ -143,11 +145,19 @@ export class Mover {
   }
 
   update(dt) {
-    const {wish = {speed: 0, turn: 0}} = this;
-    this.speed = Math.abs(wish.speed) < .02 && Math.abs(this.speed) < .05 ? 0 : damp(this.speed, wish.speed, 18, dt);
+    const {wish = {speed: 0, turn: 0, side: 0}} = this; let {speed: ahead} = wish, twist = 0;
+    if (wish.side && Math.hypot(ahead, wish.side) > .08) { // the hips turn to where the feet go, forwards or backwards, and the chest stays where it looks
+      const way = Math.atan2(wish.side, ahead), off = Math.abs(way); this.backs = off > BEHIND + (this.backs ? -.25 : .1);
+      ahead = Math.hypot(ahead, wish.side) * (this.backs ? -1 : 1); twist = clamp(this.backs ? way - Math.sign(way) * Math.PI : way, -ASIDE, ASIDE);
+    }
+    this.twist = damp(this.twist, twist, 11, dt); if (Math.abs(this.twist) < .002 && !twist) this.twist = 0;
+    // Whoever speeds up leans forwards, whoever stops leans back.
+    this.pull = damp(this.pull, dt ? clamp((ahead - this.speed) / Math.max(dt, .05), -16, 16) : 0, 14, dt); this.pitch = this.state === 'move' ? damp(this.pitch, clamp(this.pull * .011, -.1, .13), 9, dt) : damp(this.pitch, 0, 9, dt);
+    this.bent = damp(this.bent, this.low ? 1 : 0, 9, dt);
+    this.speed = Math.abs(ahead) < .02 && Math.abs(this.speed) < .05 ? 0 : damp(this.speed, ahead, 24, dt);
     this.turn = damp(this.turn, wish.turn, 12, dt);
     this.time += dt;
-    if (this.state === 'act' && Math.abs(wish.speed) > .2) this.stop();
+    if (this.state === 'act' && Math.hypot(wish.speed, wish.side ?? 0) > .2) this.stop();
     const walks = this.gaitsAt(this.speed).list, onSpot = clamp(Math.abs(this.turn) / 2.2, 0, 1) * TURNING * (1 - clamp(Math.abs(this.speed) / .6, 0, 1));
     if (onSpot > .02) walks[0][1] = Math.max(walks[0][1], onSpot); // small steps while turning
     // How far one cycle goes: every gait by its share. The clock then runs as fast as the ground passes by.
@@ -194,7 +204,7 @@ export class Mover {
         out.push({id: own, time: frac(this.clock + (LEFT[own] ?? 0)) * c.duration, weight: left * w, z: this.ahead});
         walking += w;
       }
-      if (walking < .9999) out.push({id: this.name(this.still), time: this.time, weight: left * (1 - walking), z: this.ahead});
+      if (walking < .9999) out.push({id: this.name(this.bent > .5 && this.clip('crouch') ? 'crouch' : this.still), time: this.time, weight: left * (1 - walking), z: this.ahead});
     }
     out.reverse();
     for (const o of this.over) {
