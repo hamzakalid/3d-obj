@@ -33,7 +33,7 @@ export class Show {
   /** A blow lands. */
   hit(at, way, much = 1) { this.puff(at, {n: 1, size: .34 + .16 * much, life: .13, light: 1, fast: 0, up: 0}); this.puff(at, {n: 4, way, size: .16 + .06 * much, fast: .7, life: .42, up: .35}); }
   /** Somebody lands on the ground. */
-  thud(at) { this.puff({...at, y: at.y + .1}, {n: 9, size: .42, fast: 1.5, life: .8, up: .3}); }
+  thud(at) { for (let i = 0; i < 8; i++) { const a = i * .785; this.puff({x: at.x + Math.sin(a) * .45, y: at.y + .06, z: at.z + Math.cos(a) * .45}, {n: 1, way: {x: Math.sin(a), z: Math.cos(a)}, size: .26, fast: .4, life: .6, up: .22}); } }
   /** A shot from a to b; mark: which way the wall there looks, or null. */
   shot(a, b, mark) {
     this.make(); const {tracer, marks} = this; A.set(a.x, a.y, a.z); B.set(b.x, b.y, b.z); const l = A.distanceTo(B); tracer.position.lerpVectors(A, B, .5); tracer.scale.z = Math.max(.1, l); tracer.lookAt(B); tracer.visible = true; this.line = LINE;

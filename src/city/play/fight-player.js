@@ -238,7 +238,7 @@ export class Fight {
     if (this.light && !body?.mover?.over.includes(this.light)) this.light = null;
     for (const t of this.thuds) if ((t.left -= dt) <= 0) { const at = t.p.shown?.rag?.lies ?? t.p; this.noise('fall', at); this.show.thud({x: at.x, y: t.p.y, z: at.z}); } if (this.thuds.length) this.thuds = this.thuds.filter(t => t.left > 0);
     this.gun.update(dt, body, this.armed, this.sight && this.arm?.weight > .3 ? this.sight : null); this.show.update(dt);
-    if (this.shake > .01) { const {camera} = city, s = this.shake * .028, t = performance.now() / 1000; this.shake *= Math.exp(-7.5 * dt); camera.position.x += Math.sin(t * 71) * s; camera.position.y += Math.sin(t * 83 + 1) * s; camera.position.z += Math.sin(t * 67 + 2) * s; camera.rotation.z += Math.sin(t * 59) * s * .25; camera.updateMatrixWorld(); }
+    if (this.shake > .01) { const {camera} = city, s = this.shake * (play.view.calm ? .006 : .028), t = performance.now() / 1000; this.shake *= Math.exp(-7.5 * dt); camera.position.x += Math.sin(t * 71) * s; camera.position.y += Math.sin(t * 83 + 1) * s; camera.position.z += Math.sin(t * 67 + 2) * s; camera.rotation.z += Math.sin(t * 59) * s * .25; camera.updateMatrixWorld(); }
     this.hud?.update(dt);
   }
   /** On foot the triggers of a gamepad strike and block. */

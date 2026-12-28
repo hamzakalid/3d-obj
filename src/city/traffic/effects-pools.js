@@ -60,7 +60,7 @@ export class Bits extends Squares {
     const m = new THREE.MeshLambertNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, name: 'bits of cars'}), spot = attribute('spot', 'vec4'), look = varying(attribute('look', 'vec4')), way = attribute('way', 'vec4');
     const along = way.xyz, side = normalize(cross(along, cameraPosition.sub(spot.xyz)).add(vec3(0, 1e-4, 0)));
     m.positionNode = spot.xyz.add(along.mul(positionGeometry.y)).add(side.mul(positionGeometry.x).mul(spot.w)); m.normalNode = normalize(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
-    m.colorNode = vec4(look.rgb, 1); m.emissiveNode = look.rgb.mul(look.a); m.opacityNode = varying(way.w);
+    m.colorNode = vec4(look.rgb, 1); m.emissiveNode = look.rgb.mul(look.a); m.opacityNode = varying(way.w.mul(smoothstep(.7, 1.8, cameraPosition.distance(spot.xyz)))); // none right before the eye
     super('bits of cars', most, 3, m); this.list = [];
   }
   add(p) { const {list, most} = this; if (list.length >= most) list.splice(0, 1); p.age = 0; list.push(p); }

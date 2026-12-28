@@ -171,7 +171,7 @@ def build(id,taxi=False):
         if not van: box(m,'dash',(.17,hip[1]-.06-FLOOR,.72),(0,(FLOOR+hip[1]-.06)/2,hip[2]+.16),.03);tube(m,'dash',[(0,hip[1]-.08,hip[2]+.36),(0,hip[1]+.06,hip[2]+.34)],[.010,.010],6);lathe(m,'dash',[(.0,-.03),(.022,-.015),(.026,.01),(.0,.03)],8,at=(0,hip[1]+.07,hip[2]+.34))
         xs=abs(cx);w=min(.50,hw-.10) if not van else .5
         seats=[]
-        for x,role in((cx,'driver'),(-cx,'passenger')): seat(m,x,hip[1],hip[2],w,cs);seats.append(dict(at=[round(x,3),round(float(hip[1]),3),round(float(hip[2]),3)],role=role))
+        for x,role in((cx,'driver'),(-cx,'passenger')): seat(m,x,hip[1],hip[2],w,cs,**(dict(lean=27,back=.42) if id=='sport' else {}));seats.append(dict(at=[round(x,3),round(float(hip[1]),3),round(float(hip[2]),3)],role=role))
         for z,wd,k in rows:
             z=max(z*1.0,zb+.42);bench(m,hip[1]+.02,z,min(wd,2*hw-.06),cs,n=k)
             for i in range(k): seats.append(dict(at=[round((i-(k-1)/2)*min(wd,2*hw)/k*.96,3),round(float(hip[1])+.02,3),round(z,3)],role='passenger'))
