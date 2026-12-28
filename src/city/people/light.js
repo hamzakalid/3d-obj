@@ -51,9 +51,9 @@ const Q = new Float32Array(N * 4), W = new Float32Array(N * 4), P = new Float32A
  * vertex of the figure straight into the world. place: {x, y, z, heading, lean}; look: radians the head turns to its left, lift: metres to lift everything,
  * bench: height of a seat above the feet, or null: whoever sits is lifted or lowered onto it, and the feet stay on the ground;
  * touch 0..1: how much arms keep out of the body and hands lie on the lap (see touch.js), for figures that have a `shape`; arms: ARMS numbers of this
- * person, and dt: seconds since the last pose, so that nothing jumps.
+ * person, and dt: seconds since the last pose, so that nothing jumps; rag: how somebody falls, see play/fight-rag.js.
  */
-export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0, bench = null, touch = 0, arms = null, dt = 0}) {
+export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0, bench = null, touch = 0, arms = null, dt = 0, rag = null}) {
   const {rest, soles, hip} = figure;
   Q.fill(0); R.fill(0);
   let low = 0, total = 0, shift = 0;
@@ -120,6 +120,7 @@ export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, h
   }
   const raise = low * h - least + lift + up;
   if (touch && figure.shape) keepClear(W, P, figure.shape, touch, bench === null ? 0 : seated(tracks, clips, true), bench === null ? null : bench - raise, freeArm(tracks, AT.left_hand), freeArm(tracks, AT.right_hand), arms, dt);
+  if (rag) { rag.take(W, P, rest, raise, {x: px, y: py, z: pz, heading}, dt); lean = 0; } // falls by weight and not by a movement: play/fight-rag.js
   const sh = Math.sin(heading), ch = Math.cos(heading), sl = Math.sin(lean), cl = Math.cos(lean);
   for (let j = 0, o = 0, p = 0; j < N; j++, o += 4, p += 3, at += 12) {
     const x = W[o], y = W[o + 1], z = W[o + 2], w = W[o + 3], rx = rest[p], ry = rest[p + 1], rz = rest[p + 2];

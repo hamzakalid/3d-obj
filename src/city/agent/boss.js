@@ -21,7 +21,7 @@ import {doingText, giftText} from './words.js';
 
 export const THOUGHTS = 40; // that one press on "wake" is good for: every thought costs whoever pays for the model
 const PAUSE = 4, LONGEST = 170, PATIENCE = 90000; // seconds between two thoughts at least; that one deed may take; milliseconds to wait for an answer
-const LEARN = ['hurt', 'sleep', 'refuse', 'punch', 'punch-cross', 'kick-front', 'point', 'fight-stance', 'angry', 'arms-crossed', 'look-around-male', 'explain', 'throw', 'drive'];
+const LEARN = ['hurt', 'sleep', 'burpees', 'fight-stance', 'kick-side', 'kick-roundhouse', 'kick-spin', 'shield', 'refuse', 'punch', 'punch-cross', 'kick-front', 'point', 'fight-stance', 'angry', 'arms-crossed', 'look-around-male', 'explain', 'throw', 'drive'];
 
 export class Boss extends Events {
   constructor(city) { super(); Object.assign(this, {city, id: ID, alive: false, plan: [], calls: [], heard: [], results: [], current: null, thinking: null, awake: 0, brain: null, trouble: null, mood: '', goal: '', time: 0, lastThought: -99, rest: 0, random: Math.random, wife: null, codes: {}}); }
@@ -76,7 +76,17 @@ export class Boss extends Events {
   }
   noise(kind, at) { noise(this.city.sound, kind, at); }
   shoot() { this.gun.fire(); this.noise('shot', this.body.at); }
-  hurtPlayer({id}) { const {play} = this.city; if (id === 'player' && play?.state === 'walk') { play.body?.mover?.act('hurt', {once: true}); this.city.tell('boss', {what: 'hit'}); } return {}; }
+  hurtPlayer({id}) { const {play} = this.city; if (id === 'player' && play?.state === 'walk') { play.fight?.struck(17, this.body.at); this.city.tell('boss', {what: 'hit'}); } return {}; }
+  /** A blow or a shot of the player meets him: he staggers and comes back at them, and when it was too much he goes down for a while. That he does not forget. push: metres a second. */
+  struck(much, from, push = 2) {
+    const {body, ledger, city: {play, people}} = this, person = people.seen.get(ID)?.like.person; if (!this.alive || this.fallen || body.mode === 'drive') return;
+    const dx = body.at.x - from.x, dz = body.at.z - from.z, l = Math.hypot(dx, dz) || 1, who = play?.name || 'the player', at = this.placeOf(body.at.x, body.at.z); this.hp = (this.time - (this.sore ?? -99) > 25 ? 6 : this.hp ?? 6) - much; this.sore = this.time; if (person) person.tilt = -.7;
+    this.cut(); this.plan.length = 0; if (body.mode === 'sit') { this.plan.push({do: 'punch', who: 'player'}); return; }
+    if (this.hp > 0) { this.current = {step: {do: 'reel'}, run: this.deeds.reel(dx / l * push, dz / l * push), since: this.time}; this.plan.push({do: 'punch', who: 'player'}, {do: 'punch', who: 'player'}); if (!this.grudge || this.time - this.grudge > 60) { this.grudge = this.time; this.news(`${who} hit me at ${at.en ?? at}`, `ضربني ${who === 'the player' ? 'اللاعب' : who} عند ${at.ar ?? at}`, false); } return; }
+    this.fallen = true; ledger.remember(lang() === 'ar' ? `أسقطني ${who === 'the player' ? 'اللاعب' : who} أرضًا عند ${at.ar ?? at}` : `${who} knocked me down at ${at.en ?? at}`); this.news(`${who} knocked me down`, `أسقطني ${who === 'the player' ? 'اللاعب' : who} أرضًا`, false);
+    if (person) { person.rag = people.falls({x: person.x, y: person.y, z: person.z}, {x: dx / l * push, z: dz / l * push}); this.rag = {person, rag: person.rag}; }
+    this.current = {step: {do: 'lies'}, run: this.deeds.lies(), since: this.time};
+  }
   line(kind) { return line(kind, lang(), this.random); }
 
   // ---- the phone

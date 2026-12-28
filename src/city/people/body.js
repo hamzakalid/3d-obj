@@ -7,6 +7,7 @@ import {Lap} from '../../engine/lap.js';
 import {Player} from '../../engine/motion.js';
 import {shareOf} from './bones.js';
 import {Feet, soleOf} from './feet.js';
+import {poseRig} from '../play/fight-rag.js';
 import {steady} from './gaits.js';
 import {UNDER} from './light.js';
 import {Mover} from './mover.js';
@@ -14,7 +15,7 @@ import {Mover} from './mover.js';
 const SIDE = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), Q = new THREE.Quaternion(), HEAD = new THREE.Quaternion(), dot4 = (a, b, i) => a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
 const EDGE = .2, SLIM = .86, PRESS = .012; // metres from the middle of a seat to its front edge; how thick a thigh is there, compared with above the seat; how far the edge presses in
 const SPINE = [['spine_1', .26], ['spine_2', .28], ['spine_3', .24], ['neck', .12], ['head', .1]]; // how back and neck share a turn of the hips
-const FURNITURE = new Set(['chair', 'table', 'wheel', 'stool', 'door', 'button']); // the city has its own
+const FURNITURE = new Set(['chair', 'table', 'wheel', 'stool', 'door', 'button', 'shield', 'sword']); // the city has its own; and nobody blocks a blow with more than their arms
 
 /** Plays the tracks of a Mover on the engine's 64 joints. Everything after the pose (breath, contact with the ground, twist) is the engine's own. */
 export class Strider extends Player {
@@ -66,6 +67,7 @@ export class Strider extends Player {
     if (body.mover?.twist) this.turnHips(body.mover.twist);
     rig.root.position.set(rig.restHips.x + root[0] * h, rig.restHips.y + root[1] * h, rig.restHips.z + root[2] * h + shift / total);
     if (aside) rig.root.position.add(aside);
+    if (body.rag) { poseRig(body.rag, rig, body, dt); rig.updateTwist(); this.contact?.solve(rig.root.position); return; } // knocked out: falls by weight
     rig.updateTwist();
     if (runs && this.contact) this.bounce(pose, runs, high, total);
     this.contact?.fit(pose.low / total, feet.map(v => v / total), hands.map(v => v / total), dt, pose.seat / total);

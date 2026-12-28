@@ -1,7 +1,7 @@
 // What is to be heard of the boss and is in none of the game's sound files: shots, blows, coins. Made on the spot at the mixing desk of sound/.
 import {heard} from '../sound/desk.js';
 
-const REACH = {shot: 220, punch: 30, coins: 22};
+const REACH = {shot: 220, punch: 30, coins: 22, swing: 12, block: 26, fall: 30, click: 10, load: 12};
 let crack = null;
 export function noise(sound, kind, at) {
   const {desk, ear} = sound ?? {}; if (desk?.context.state !== 'running') return;
@@ -14,6 +14,7 @@ export function noise(sound, kind, at) {
     const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = crack; f.type = 'lowpass'; f.frequency.setValueAtTime(high, t); f.frequency.exponentialRampToValueAtTime(300, t + long); g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(.001, t + long); s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + long);
   };
   let last;
-  if (kind === 'shot') { hiss(.32, .9, 9000); last = tone(150, 38, .22, .8); } else if (kind === 'punch') { hiss(.07, .35, 1800); last = tone(120, 45, .13, .7); } else { tone(2350, 2300, .16, .16); tone(3120, 3080, .2, .13, 'sine', .07); last = tone(2780, 2740, .3, .12, 'sine', .15); }
+  if (kind === 'shot') { hiss(.32, .9, 9000); last = tone(150, 38, .22, .8); } else if (kind === 'punch') { hiss(.07, .35, 1800); last = tone(120, 45, .13, .7); } else if (kind === 'swing') { hiss(.16, .1, 2600); last = tone(210, 120, .14, .02); } else if (kind === 'block') { hiss(.05, .28, 2600); last = tone(210, 120, .08, .35, 'triangle'); } else if (kind === 'fall') { hiss(.2, .42, 700); last = tone(85, 34, .22, .85); } else if (kind === 'click') { hiss(.02, .25, 7000); last = tone(1700, 1200, .03, .1, 'square'); }
+  else if (kind === 'load') { hiss(.05, .3, 6000); tone(900, 500, .05, .12, 'square', .02); tone(1300, 700, .05, .14, 'square', .62); last = tone(700, 420, .07, .16, 'square', 1.05); } else { tone(2350, 2300, .16, .16); tone(3120, 3080, .2, .13, 'sine', .07); last = tone(2780, 2740, .3, .12, 'sine', .15); }
   last.onended = () => { setTimeout(() => { out.disconnect(); side.disconnect(); }, 600); };
 }

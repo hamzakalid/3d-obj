@@ -16,7 +16,7 @@ const BOTH = new Set(['idle', 'look-around', 'yawn', 'walk', 'stroll', 'sit', 's
 /** What can be done while walking. mask: which part of the body; once: seconds of the clip to play, else until quiet(). */
 export const GESTURES = {
   wave: {clip: 'wave', mask: 'right', once: true}, phone: {clip: 'phone-call', mask: 'right'}, text: {clip: 'phone-text', mask: 'both'}, clap: {clip: 'clap', mask: 'both', once: true},
-  point: {clip: 'point', mask: 'left', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, 'rest-left': {clip: 'sit', mask: 'left'}, 'rest-right': {clip: 'sit', mask: 'right'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'left', once: true}
+  point: {clip: 'point', mask: 'left', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, 'rest-left': {clip: 'sit', mask: 'left'}, 'rest-right': {clip: 'sit', mask: 'right'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'left', once: true}, reel: {clip: 'hurt', mask: 'both'}
 };
 /** The jump clip in seconds: bent knees, off the ground, on the ground, up again. */
 const JUMP = {bend: 9 / 24, off: 11.5 / 24, land: 32 / 24, up: 41 / 24};

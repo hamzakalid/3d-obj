@@ -4,10 +4,11 @@ import {Events} from '../core/events.js';
 /** Keys by their place on the keyboard, so that they lie under the same fingers with every layout. */
 export const KEYS = {
   KeyW: 'ahead', ArrowUp: 'ahead', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
-  ShiftLeft: 'run', ShiftRight: 'run', Space: 'jump', KeyE: 'act', KeyF: 'act', KeyH: 'horn', KeyQ: 'gestures', Enter: 'chat', KeyT: 'chat', KeyM: 'map', KeyP: 'photo', KeyC: 'view', KeyX: 'side', KeyZ: 'sneak', KeyG: 'places', KeyB: 'boss', Escape: 'menu',
+  ShiftLeft: 'run', ShiftRight: 'run', Space: 'jump', KeyE: 'act', KeyF: 'act', KeyH: 'horn', KeyQ: 'gestures', Enter: 'chat', KeyT: 'chat', KeyM: 'map', KeyP: 'photo', KeyC: 'view', KeyN: 'side', KeyZ: 'sneak', KeyG: 'places', KeyB: 'boss', Escape: 'menu',
+  KeyJ: 'hit', KeyK: 'guard', KeyL: 'kick', KeyV: 'roll', KeyX: 'pistol', KeyR: 'reload', // play/fight-player.js
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => [`Digit${i + 1}`, `gesture${i + 1}`]))
 };
-const PAD = {0: 'jump', 1: 'back out', 2: 'act', 3: 'gestures', 4: 'view', 5: 'horn', 8: 'map', 9: 'menu', 10: 'run', 11: 'side', 13: 'sneak'};
+const PAD = {0: 'jump', 1: 'back out', 2: 'act', 3: 'gestures', 4: 'view', 5: 'horn', 8: 'map', 9: 'menu', 10: 'run', 12: 'side', 13: 'sneak'};
 const TAP = 230; // milliseconds: Shift held no longer than that changes the pace for good
 const TURN = .0023, SWIPE = .0062, PINCH = .03; // radians for each pixel of the mouse, of a finger; zoom for each pixel between two fingers
 const DEAD = .14, FULL = .96, THUMB = .15; // shares of the way of a stick that count for nothing and for everything; the same for the stick on the screen

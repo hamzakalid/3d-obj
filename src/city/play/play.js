@@ -5,6 +5,7 @@ import {Walk} from './modes/walk.js';
 import {Wheel, boards} from './modes/wheel.js';
 import {Balls} from './balls.js';
 import {Company} from './company.js';
+import {Fight} from './fight-player.js';
 import {GESTURES, gestureOf} from './gestures.js';
 import {Input} from './input.js';
 import {recall, remember} from './memory.js';
@@ -25,6 +26,7 @@ export class Play {
     this.company = new Company(this);
     this.balls = new Balls(this);
     this.tasks = new Tasks(this);
+    this.fight = new Fight(this);
   }
 
   init() {
@@ -70,7 +72,7 @@ export class Play {
 
   press(name) {
     if (name === 'close') { this.city.tell('key', name); return; } // a window is open, and there are only the buttons of a gamepad
-    if (this.mode?.press?.(name)) return;
+    if (this.fight.press(name) || this.mode?.press?.(name)) return;
     if (name === 'act') { if (this.offer) this.take(this.offer); return; }
     if (name === 'photo') { this.photo.open(); return; }
     if (name === 'view') { this.view.cycle(); return; }
@@ -138,6 +140,7 @@ export class Play {
     this.mode?.update(dt, keys);
     view.clear();
     this.balls.update(dt); this.tasks.update(dt); this.company.update(dt);
+    this.fight.update(dt);
     this.wait -= dt;
     if (this.wait <= 0) { this.wait = .12; this.setOffer(this.mode?.reaches ? this.best() : null); this.discover(); }
     const {doing, body} = this;
@@ -204,5 +207,5 @@ export class Play {
     return {n: this.name, c: this.body?.code ?? null, p: [x, y, z], h: this.heading, m: 'walk', s: 0, ...(doing && {g: {i: doing.i, t: doing.t}}), ...(this.said && {y: this.said}), ...(this.left && {w: this.left}), ...this.balls.tell(), ...own};
   }
 
-  dispose() { this.mode?.leave?.(null); this.tasks.dispose(); this.balls.dispose(); this.input.dispose(); }
+  dispose() { this.mode?.leave?.(null); this.fight.dispose(); this.tasks.dispose(); this.balls.dispose(); this.input.dispose(); }
 }

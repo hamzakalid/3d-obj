@@ -10,11 +10,19 @@ export function jointOf({data}, person, bone, out) {
   return out.set(data[o] * x + data[o + 1] * y + data[o + 2] * z + data[o + 3], data[o + 4] * x + data[o + 5] * y + data[o + 6] * z + data[o + 7], data[o + 8] * x + data[o + 9] * y + data[o + 10] * z + data[o + 11]);
 }
 
+/** A pistol, its barrel along +z, held where 0 is: {group, flash}. Also in the hand of the player: play/fight-show.js. */
+export function pistolMesh() {
+  const metal = new THREE.MeshStandardMaterial({color: 0x2b2f34, roughness: .38, metalness: .8}), dull = new THREE.MeshStandardMaterial({color: 0x17181a, roughness: .8, metalness: .1}), group = new THREE.Group();
+  const part = (w, h, d, y, z, tilt = 0, of = metal, x = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), of); m.position.set(x, y, z); m.rotation.x = tilt; m.castShadow = true; group.add(m); return m; };
+  part(.026, .03, .19, .042, .1); part(.022, .018, .16, .02, .105, 0, dull); part(.026, .105, .042, -.025, .02, -.22, dull); part(.006, .005, .05, -.012, .07, 0, dull); part(.006, .026, .005, .002, .094, 0, dull); part(.005, .008, .01, .061, .185, 0, dull); part(.014, .008, .01, .061, .015, 0, dull); part(.027, .018, .05, .046, .03, 0, dull);
+  const mouth = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, .012, 10), dull); mouth.rotation.x = Math.PI / 2; mouth.position.set(0, .042, .198); group.add(mouth);
+  const flash = new THREE.Mesh(new THREE.IcosahedronGeometry(.07, 0), new THREE.MeshBasicMaterial({color: 0xffd27a})); flash.position.set(0, .042, .26); flash.scale.z = 1.7; flash.visible = false; group.add(flash);
+  return {group, flash};
+}
+
 export class Gun {
   constructor(scene) {
-    const metal = new THREE.MeshStandardMaterial({color: 0x24272b, roughness: .42, metalness: .75}), part = (w, h, d, y, z, tilt = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), metal); m.position.set(0, y, z); m.rotation.x = tilt; m.castShadow = true; return m; };
-    this.group = new THREE.Group(); this.group.add(part(.028, .036, .19, .035, .1), part(.026, .11, .042, -.02, .02, -.22), part(.008, .02, .045, .008, .065));
-    this.flash = new THREE.Mesh(new THREE.IcosahedronGeometry(.075, 0), new THREE.MeshBasicMaterial({color: 0xffd27a})); this.flash.position.set(0, .035, .26); this.group.add(this.flash);
+    Object.assign(this, pistolMesh());
     this.group.visible = this.flash.visible = false; this.left = 0; this.scene = scene; scene.add(this.group);
   }
   fire() { this.left = FLASH; }

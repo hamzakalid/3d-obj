@@ -34,6 +34,7 @@ export class Walk {
   }
 
   update(dt, keys) {
+    if (this.play.fight?.takes(dt, keys)) return; // strikes, blocks, aims, rolls or lies there: play/fight-player.js
     const {play} = this, {walker, view, body} = play, {mover} = body ?? {}, busy = mover?.state === 'rising' || mover?.state === 'sit', far = busy ? 0 : Math.min(1, Math.hypot(keys.x, keys.y)), way = far > .05 ? view.around + Math.atan2(-keys.x, keys.y) : null;
     walker.among = play.around;
     // With one's own eyes one walks sideways and backwards; standing, the feet come after once the neck is at its end.
