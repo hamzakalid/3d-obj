@@ -37,7 +37,7 @@ export const taskText = ({kind, n}) => ({kill: both(`Kill ${n}`, `اقتل ${n}`
 export function doingText(step, boss) {
   const {plan, traffic} = boss.city, one = id => (id ? boss.deeds.who(id)?.name : null) ?? both('somebody', 'أحدًا'), whom = one(step.who), place = plan.places.find(p => p.id === step.to), car = traffic?.cars?.get(step.car);
   switch (step.do) {
-    case 'think': return both('Thinking', 'يفكر'); case 'phone': return both('On the phone', 'على الهاتف'); case 'stand': return both('Getting up', 'ينهض');
+    case 'think': return both('Thinking', 'يفكر'); case 'phone': return both('On the phone', 'على الهاتف'); case 'stand': return both('Getting up', 'ينهض'); case 'reel': return both('Took a blow', 'تلقى ضربة'); case 'lies': return both('Knocked down', 'سقط أرضًا');
     case 'go': return place ? both(`Going to the ${place.name}`, `ذاهب إلى ${place.arabic}`) : step.to && step.to !== 'busy' ? both('Going somewhere', 'ذاهب إلى مكان ما') : both('Walking his streets', 'يمشي في شوارعه');
     case 'follow': return both(`Following ${whom.en}`, `يتبع ${whom.ar}`); case 'say': return both('Talking', 'يتكلم'); case 'threaten': return both(`Threatening ${whom.en}`, `يهدد ${whom.ar}`); case 'punch': return both(`Punching ${whom.en}`, `يلكم ${whom.ar}`);
     case 'kill': return both(`Out to kill ${whom.en}`, `ينوي قتل ${whom.ar}`); case 'rob': return both(`Robbing ${whom.en}`, `يسلب ${whom.ar}`); case 'rob_shop': return both('Robbing a stall', 'يسرق كشكًا'); case 'steal_car': { const name = car && boss.carName(car); return name ? both(`Stealing a ${name.en.toLowerCase()}`, `يسرق ${name.ar}`) : both('Stealing a car', 'يسرق سيارة'); }

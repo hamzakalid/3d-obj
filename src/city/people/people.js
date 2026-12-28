@@ -10,6 +10,7 @@ import {Me} from './me.js';
 import {Mover} from './mover.js';
 import {readPack} from './pack.js';
 import {Passers} from './passers.js';
+import {Rag} from '../play/fight-rag.js';
 import {Phones} from './phones.js';
 import {Strangers} from './strangers.js';
 
@@ -99,6 +100,11 @@ export class People {
     return out;
   }
 
+  /** The way somebody falls who was hit so: over the ground that is there, and not through a wall. */
+  falls({x, y, z}, blow = null) {
+    const {solids} = this.city, {x: bx, z: bz} = blow && Math.hypot(blow.x, blow.z) > .3 ? blow : {x: 0, z: .8}, l = Math.hypot(bx, bz), wall = solids.ray({x, y: y + .7, z}, {x: x + bx / l * 2.2, y: y + .7, z: z + bz / l * 2.2}) * 2.2;
+    return new Rag({x: bx, z: bz}, {floor: (px, pz) => solids.floor(px, pz, y + .5), wall: wall < 2.2 ? wall : Infinity});
+  }
   /** What passers.js has decided, as movements of a figure. */
   pose(p, dt, time) {
     const {shown, seat} = p, {mover} = shown;
@@ -106,6 +112,8 @@ export class People {
     shown.x = p.x + (p.off?.x ?? 0); shown.z = p.z + (p.off?.z ?? 0); shown.y = p.fresh || Math.abs(p.y - shown.y) > .6 ? p.y : shown.y + (p.y - shown.y) * (1 - Math.exp(-14 * dt)); // soft over kerbs
     shown.heading = p.fresh ? p.heading : shown.heading + wrap(p.heading - shown.heading) * (1 - Math.exp(-14 * dt));
     p.fresh = false;
+    if (p.doing === 'down' && !shown.rag && shown.seen) shown.rag = this.falls(p, p.blow);
+    if (p.blow && p.jolt !== p.blow) { p.jolt = p.blow; shown.tilt = p.blow.x * Math.sin(p.heading) + p.blow.z * Math.cos(p.heading) < 0 ? -.75 : .6; } // the head goes with the blow
     p.there = Math.min(1, Math.max(0, (p.there ?? 0) + (p.gone ? -dt : dt) * 1.6)); p.faded = p.gone && p.there === 0;
     p.veil = (p.veil ?? 1) + (this.veil(p) - (p.veil ?? 1)) * (1 - Math.exp(-7 * dt)); if (p.veil > .99) p.veil = 1; shown.here = p.there * p.veil;
     shown.bench = seat && (p.doing === 'sit' || p.doing === 'rise') ? seat.at[1] - p.y : null;
@@ -115,7 +123,7 @@ export class People {
     } else if (p.doing === 'rise') { if (mover.state === 'sit' && !mover.stand()) { mover.stand({atOnce: true}); mover.onShift(); } }
     mover.go(p.speed, p.turning);
     // Arms and the whole body, as they talk, wait, wave.
-    if (p.doing !== 'sit') { const act = p.speed < .15 && !p.stop ? p.act : null; if (act !== p.acts) { if (act) { if (mover.act(act)) p.acts = act; } else { mover.stop(); p.acts = null; } } if (mover.state === 'move') p.acts = null; }
+    if (p.doing !== 'sit') { const act = Math.abs(p.speed) < .15 && !p.stop ? p.act : null; if (act !== p.acts) { if (act) { if (mover.act(act)) p.acts = act; } else { mover.stop(); p.acts = null; } } if (mover.state === 'move') p.acts = null; }
     if (p.over !== p.overs && !mover.over.some(o => o.once && o.goal) && (!p.over || mover.gesture(p.over))) { if (!p.over) mover.quiet(); p.overs = p.over; }
     if (p.stop) { p.answer = null; return; } // play/company.js has them look and wave
     if (p.answer && mover.gesture(p.answer)) { p.answer = null; p.overs = null; }

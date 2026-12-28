@@ -7,6 +7,7 @@ import {Lap} from '../../engine/lap.js';
 import {Player} from '../../engine/motion.js';
 import {shareOf} from './bones.js';
 import {Feet, soleOf} from './feet.js';
+import {poseRig} from '../play/fight-rag.js';
 import {steady} from './gaits.js';
 import {UNDER} from './light.js';
 import {Mover} from './mover.js';
@@ -64,6 +65,7 @@ export class Strider extends Player {
     }
     rig.root.position.set(rig.restHips.x + root[0] * h, rig.restHips.y + root[1] * h, rig.restHips.z + root[2] * h + shift / total);
     if (aside) rig.root.position.add(aside);
+    if (body.rag) { poseRig(body.rag, rig, body, dt); rig.updateTwist(); this.contact?.solve(rig.root.position); return; } // knocked out: falls by weight
     rig.updateTwist();
     if (runs && this.contact) this.bounce(pose, runs, high, total);
     this.contact?.fit(pose.low / total, feet.map(v => v / total), hands.map(v => v / total), dt, pose.seat / total);

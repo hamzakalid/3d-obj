@@ -18,10 +18,11 @@ export const GESTURES = [
   {id: 'yes', name: 'Nod', arabic: 'نعم', clip: 'nod'},
   {id: 'no', name: 'Shake your head', arabic: 'لا', clip: 'refuse'}
 ];
-/** What only the boss of the city does (agent/): not in the player's own list. keep: seconds between which the clip stays, as with hold. */
+/** What belongs to a fight, or is done by the boss of the city (agent/): not in the player's own list. keep: seconds between which the clip stays, as with hold. */
 export const ROUGH = [
   {id: 'punch', clip: 'punch'}, {id: 'hook', clip: 'punch-cross'}, {id: 'kick', clip: 'kick-front'}, {id: 'aim', clip: 'point', stay: true, keep: [1, 1.15]}, {id: 'stance', clip: 'fight-stance', stay: true},
-  {id: 'threat', clip: 'angry', stay: true}, {id: 'folds', clip: 'arms-crossed', stay: true}, {id: 'around', clip: 'look-around', stay: true}, {id: 'speech', clip: 'explain'}, {id: 'grabs', clip: 'throw'}
+  {id: 'threat', clip: 'angry', stay: true}, {id: 'folds', clip: 'arms-crossed', stay: true}, {id: 'around', clip: 'look-around', stay: true}, {id: 'speech', clip: 'explain'}, {id: 'grabs', clip: 'throw'},
+  {id: 'cross', clip: 'punch-cross'}, {id: 'side', clip: 'kick-side'}, {id: 'round', clip: 'kick-roundhouse'}, {id: 'spin', clip: 'kick-spin'}, {id: 'block', clip: 'shield', stay: true}, {id: 'lies', clip: 'sleep', stay: true}, {id: 'rises', clip: 'burpees'}, {id: 'reels', clip: 'hurt'}
 ];
 export const gestureOf = id => GESTURES.find(g => g.id === id) ?? ROUGH.find(g => g.id === id) ?? null;
 

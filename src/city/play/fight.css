@@ -1,0 +1,34 @@
+.fight { position: fixed; inset: 0; z-index: 3; pointer-events: none; direction: ltr; color: #fff; font-family: inherit; }
+.fight.photo { display: none; }
+.fight-bar { position: absolute; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); width: min(210px, 42vw); height: 7px; margin-left: calc(min(210px, 42vw) / -2); border-radius: 4px; background: rgb(18 21 23 / .55); box-shadow: 0 0 0 1.5px rgb(255 255 255 / .55); overflow: hidden; opacity: 0; transition: opacity .5s; }
+.fight-bar.on { opacity: 1; transition-duration: .12s; }
+.fight-bar i { position: absolute; inset: 0; background: #f4f1ea; transform-origin: left; transition: transform .18s ease-out, background .3s; }
+.fight-bar.low i { background: #e8573f; }
+.fight-rounds { position: absolute; left: 50%; bottom: calc(38px + env(safe-area-inset-bottom)); margin: 0; transform: translateX(-50%); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgb(0 0 0 / .8); white-space: nowrap; }
+.fight-rounds.low { color: #ffc1ad; }
+.fight-word { position: absolute; left: 0; right: 0; top: 40%; margin: 0; padding: 0 16px; text-align: center; font-size: clamp(20px, 4.4vw, 32px); font-weight: 700; text-shadow: 0 2px 12px rgb(0 0 0 / .85); opacity: 0; transition: opacity .4s; }
+.fight-word.on { opacity: 1; }
+.fight-cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; transition: opacity .12s; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / .9)); }
+.fight-cross.on { opacity: .95; }
+.fight-cross i { position: absolute; width: 8px; height: 2px; left: -4px; top: -1px; background: #fff; border-radius: 1px; }
+.fight-cross i:nth-child(1) { transform: translateX(-10px); }
+.fight-cross i:nth-child(2) { transform: translateX(10px); }
+.fight-cross i:nth-child(3) { transform: rotate(90deg) translateX(-10px); }
+.fight-cross i:nth-child(4) { transform: rotate(90deg) translateX(10px); }
+.fight-cross.one i { background: #ff7a5c; }
+.fight-cross.met { animation: fight-met .28s; }
+@keyframes fight-met { 0% { scale: 1; } 30% { scale: 1.6; } 100% { scale: 1; } }
+.fight-out { position: absolute; inset: 0; opacity: 0; transition: opacity .7s; background: radial-gradient(transparent 35%, rgb(0 0 0 / .72)); visibility: hidden; }
+.fight-out.on { opacity: 1; visibility: visible; backdrop-filter: grayscale(1) brightness(.82); -webkit-backdrop-filter: grayscale(1) brightness(.82); }
+.fight-flash { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 90px 24px rgb(255 240 225 / .75); }
+.fight-flash.on { animation: fight-flash .38s ease-out; }
+@keyframes fight-flash { from { opacity: 1; } to { opacity: 0; } }
+.fight-thumbs { position: absolute; right: calc(112px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); display: none; align-items: flex-end; flex-direction: row-reverse; gap: 12px; }
+.fight-thumbs.on { display: flex; }
+.fight-button { display: grid; place-items: center; width: 66px; height: 66px; padding: 0; border: 2px solid rgb(255 255 255 / .6); border-radius: 50%; background: rgb(18 21 23 / .5); color: #fff; pointer-events: auto; touch-action: none; }
+.fight-button .icon { width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.fight-button:nth-child(2) { margin-bottom: 26px; width: 58px; height: 58px; }
+.fight-button:nth-child(3) { width: 48px; height: 48px; }
+.fight-button:nth-child(3) .icon { width: 24px; height: 24px; }
+.fight-button.down, .fight-button.held { background: rgb(255 255 255 / .85); color: #1b1c1c; }
+@media (prefers-reduced-motion: reduce) { .fight-flash.on, .fight-cross.met { animation-duration: .01s; } }

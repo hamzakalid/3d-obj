@@ -130,6 +130,22 @@ export class Deeds {
     return yes(`Threatened ${one.name.en}`, `هددت ${one.name.ar}`);
   }
 
+  /** Struck himself: a few steps back, and then he looks for whoever it was. x, z: metres a second. Not in the list: nobody can order it. */
+  *reel(x, z) {
+    const {body, body: {walker}} = this; body.play('reels'); let t = 0;
+    while (t < .55) { body.halt(this.boss.city.play?.at); const dt = yield; t += dt; walker.solids.move(walker.at, x * dt, z * dt, walker.shape); const k = Math.exp(-4 * dt); x *= k; z *= k; }
+    body.play(null);
+  }
+  /** Lies there until he has had enough of it, and gets up. */
+  *lies() {
+    const {body, boss} = this; body.words.length = 0; body.play('lies'); yield* body.wait(.55); boss.noise('fall', body.at); yield* body.wait(7.5);
+    const own = boss.rag, lies = own?.rag.lies; if (lies) { body.walker.put(lies.x, lies.z, lies.heading, body.at.y + .3); }
+    body.play('rises'); yield* body.wait(.3); own?.rag.rise(); yield* body.wait(.75); if (own && own.person.rag === own.rag) own.person.rag = null; boss.rag = null; body.play(null); boss.fallen = false; boss.hp = 6;
+    yield* body.turn(() => boss.city.play?.at); body.say(boss.line('scare')); yield* body.act('threat', 1.2, () => boss.city.play?.at);
+    if (boss.random() < .6) boss.plan.unshift({do: 'punch', who: 'player'});
+    return yes('Got up again', 'نهضت من جديد');
+  }
+
   // ---- other people's things
 
   *rob({who, say}) {

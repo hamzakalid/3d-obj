@@ -88,6 +88,7 @@ export class City extends Events {
 
   /** One picture. A part that fails is reported once and the others go on. */
   step(dt) {
+    if (this.still > 0) { this.still -= dt; dt *= .05; } // a blow lands: the picture holds its breath (play/fight-player.js)
     this.dt = dt;
     for (const {name, part, awake} of this.parts) {
       if (awake) try { part.update?.(dt); } catch (error) { if (!this.broken.has(name)) { this.broken.add(name); console.error(`city: ${name}`, error); this.tell('broken', {name, error}); } }

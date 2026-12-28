@@ -5,6 +5,7 @@ import {Events} from '../core/events.js';
 export const KEYS = {
   KeyW: 'ahead', ArrowUp: 'ahead', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   ShiftLeft: 'run', ShiftRight: 'run', Space: 'jump', KeyE: 'act', KeyF: 'act', KeyH: 'horn', KeyQ: 'gestures', Enter: 'chat', KeyT: 'chat', KeyM: 'map', KeyP: 'photo', KeyC: 'view', KeyG: 'places', KeyB: 'boss', Escape: 'menu',
+  KeyJ: 'hit', KeyK: 'guard', KeyL: 'kick', KeyV: 'roll', KeyX: 'pistol', KeyR: 'reload', // play/fight-player.js
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => [`Digit${i + 1}`, `gesture${i + 1}`]))
 };
 const PAD = {0: 'jump', 1: 'back out', 2: 'act', 3: 'gestures', 4: 'view', 5: 'horn', 8: 'map', 9: 'menu', 10: 'run'};

@@ -32,7 +32,7 @@ const SITS = .26, STANDS = .22, JOGS = .06;
 const TALK = ['talk', 'talk', 'explain'], WAIT = ['look-around', 'arms-crossed', 'hand-on-hip', null];
 const WIDE = .74, TOUCH = .46, REACH = 3.4; // metres that two bodies keep between their middles, and have at least; how far ahead people see each other coming
 const GAP = .46; // metres in front of a seat where one turns round
-const SHOCK = new Set(['flee', 'held', 'hurt', 'down']), LIES = 26; // what people do when somebody wicked is about; seconds that somebody lies there
+const SHOCK = new Set(['flee', 'held', 'hurt', 'down', 'brawl']), LIES = 26; // what people do when somebody wicked is about; seconds that somebody lies there
 const FAR = 34; // metres from which on half the pace of thinking is enough
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), AT = {x: 0, z: 0, dx: 0, dz: 1}, AT2 = {x: 0, z: 0, dx: 0, dz: 1}, BODY = {x: 0, y: 0, z: 0};
@@ -415,14 +415,24 @@ export class Passers {
     p.face = Math.atan2(p.fear.at.x - p.x, p.fear.at.z - p.z); this.steer(p, dt, 0, 0, 0, []);
   }
   /** A blow or a shot. Gives null when it meets nobody, else {dead}. Three blows are too much for anybody. */
-  strike(p, from, much = 1) {
+  strike(p, from, much = 1, push = 1.6 + much * .5) {
     if (!this.open(p)) return null;
-    p.hp = (p.hp ?? 3) - much; p.fear = {at: from, until: this.now + 11};
-    if (!this.rises(p)) { this.alone(p); Object.assign(p, {doing: 'hurt', act: 'hurt', edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
+    const dx = p.x - from.x, dz = p.z - from.z, l = Math.hypot(dx, dz) || 1; p.hp = (p.hp ?? 3) - much; p.fear = {at: from, until: this.now + 11}; p.strikes = null;
+    p.blow = {x: dx / l * push, z: dz / l * push}; // metres a second that they are thrown back
+    if (!this.rises(p)) { this.alone(p); Object.assign(p, {doing: 'hurt', act: null, over: 'reel', edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
     return {dead: p.hp <= 0};
   }
-  hurt(p) { p.speed = p.vx = p.vz = p.turning = 0; if (p.hp <= 0 ? p.time > .3 : p.time > 1.1) { if (p.hp <= 0) this.fall(p); else this.run(p); } }
-  fall(p) { this.alone(p); Object.assign(p, {doing: 'down', act: 'sleep', edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
+  /** Staggers away from the blow, step by step, with the eyes on whoever it came from. */
+  hurt(p, dt) {
+    const {blow} = p, k = Math.exp(-3.6 * dt), {at} = p.fear, before = p.heading; if (p.hp <= 0 && p.time > .07) { this.fall(p); return; } // it was too much: from here on by weight, see play/fight-rag.js
+    if (blow) { this.shift(p, blow.x * dt, blow.z * dt); p.speed = p.hp <= 0 ? 0 : blow.x * Math.sin(p.heading) + blow.z * Math.cos(p.heading); blow.x *= k; blow.z *= k; } else p.speed = 0;
+    if (p.time > .25) p.heading = wrap(p.heading + clamp(wrap(Math.atan2(at.x - p.x, at.z - p.z) - p.heading), -4 * dt, 4 * dt));
+    p.vx = p.vz = 0; p.turning = dt ? wrap(p.heading - before) / dt : 0;
+    if (p.time > .85) { p.over = null; if (p.brawl) Object.assign(p, {doing: 'brawl', time: 0, moves: 0}); else this.run(p); }
+  }
+  /** Hits back: play/fight-crowd.js. */
+  brawl(p, dt, time, bodies) { p.brawl.act(p, dt, time, bodies); }
+  fall(p) { this.alone(p); Object.assign(p, {doing: 'down', act: 'sleep', over: null, edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
   down(p) { p.speed = p.vx = p.vz = p.turning = 0; if (p.time > LIES) p.gone = true; }
   /** Somebody new who stands there all at once: pulled out of a car. */
   spill(x, z, from) {
