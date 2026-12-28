@@ -1,4 +1,5 @@
 // What stays on the screen in the city: next to nothing. What one can do here, the small map, who is around, and for a while the keys.
+import {w} from '../agent/words.js';
 import {Labels} from './labels.js';
 import {Mini} from './mini.js';
 import {streetAt} from './map-view.js';
@@ -27,7 +28,7 @@ export class Hud {
     this.mini.canvas.setAttribute('aria-hidden', 'true');
     this.round = h('button.round', {type: 'button', 'aria-label': t('map'), title: `${t('map')} (M)`, onclick: () => ui.open('map')}, this.mini.canvas);
     this.where = h('p.where'); this.count = h('span'); this.who = h('button.chip', {type: 'button', 'aria-label': t('whoHere'), onclick: () => ui.open('who')}, icon('people'), this.count);
-    this.tools = h('div.tools', iconButton(t('menu'), 'menu', () => ui.open('menu'), {title: `${t('menu')} (Esc)`}), iconButton(t('chat'), 'chat', () => ui.open('chat')), iconButton(t('gestures'), 'wave', () => ui.open('gestures')), iconButton(t('photo'), 'photo', () => ui.photo()));
+    this.tools = h('div.tools', iconButton(t('menu'), 'menu', () => ui.open('menu'), {title: `${t('menu')} (Esc)`}), iconButton(t('chat'), 'chat', () => ui.open('chat')), ...(city.boss?.panel ? [iconButton(w('open'), 'crown', () => ui.open('boss'), {title: `${w('open')} (B)`, 'data-boss': ''})] : []), iconButton(t('gestures'), 'wave', () => ui.open('gestures')), iconButton(t('photo'), 'photo', () => ui.photo()));
     this.verb = h('span'); this.object = h('span.object'); this.offerButton = h('button.offer', {type: 'button', hidden: true, onclick: () => city.play?.input.press('act')}, h('kbd', {'aria-hidden': 'true'}, 'E'), icon('act'), h('span', this.verb, ' ', this.object));
     this.offerSaid = h('p.sr', {role: 'status'});
     this.taskBox = h('div.task', {hidden: true, role: 'status'});
@@ -58,7 +59,7 @@ export class Hud {
   hands() { this.node.dataset.state = this.city.play?.state ?? ''; this.ui.touch?.sync(); this.speed.hidden = !['drive', 'ride'].includes(this.city.play?.state) || !this.city.play?.mode?.car; }
 
   people() {
-    const n = this.city.party?.others.size ?? 0;
+    const n = this.city.party?.players.length ?? 0;
     this.count.textContent = n ? t('others', n) : t('alone');
     this.who.classList.toggle('none', !n);
   }

@@ -3,6 +3,7 @@ import './css/base.css';
 import './css/first.css';
 import './css/hud.css';
 import './css/panels.css';
+import {w} from '../agent/words.js';
 import {Draft} from './draft.js';
 import {First} from './first.js';
 import {Hud} from './hud.js';
@@ -21,7 +22,7 @@ import {guessLang, lang, setLang, t} from './words.js';
 const root = document.documentElement, coarse = matchMedia('(pointer: coarse)');
 const NEEDED = new Set(['play', 'people', 'world']); // without these there is no game
 const LOST = {traffic: 'brokenTraffic', sound: 'brokenSound', party: 'brokenParty'};
-const PANELS = {map: mapPanel, places: ui => mapPanel(ui, {list: true}), menu: menuPanel, gestures: gesturePanel, who: whoPanel, print: printPanel};
+const PANELS = {map: mapPanel, places: ui => mapPanel(ui, {list: true}), menu: menuPanel, gestures: gesturePanel, who: whoPanel, print: printPanel, boss: ui => ui.city.boss.panel(ui)};
 
 export class Ui {
   constructor(city) { Object.assign(this, {city, settings: city.settings ?? new Settings(), ready: false, frames: 0, first: null, panel: null, waiting: null, later: [], stops: [], away: new AbortController()}); }
@@ -66,8 +67,9 @@ export class Ui {
     const {city} = this, {party} = city;
     if (name === 'play') { this.apply(this.settings.all); this.first?.arrange(); }
     if (name === 'people') this.first?.wear();
+    if (name === 'boss' && city.boss.panel) { this.hud.build(); this.stops.push(city.boss.on('ring', text => { if (this.panel?.name !== 'boss') this.tell(`${w('rings')}: ${text}`, {words: w('answer'), job: () => this.open('boss')}); })); }
     if (name === 'party' && party) this.stops.push(
-      party.on('join', one => { this.hud.people(); if (this.inside) this.chat.note(t('joined', one.name)); }), party.on('leave', one => { this.hud.people(); if (this.inside && !party.hidden.has(one.id)) this.chat.note(t('left', one.name)); }),
+      party.on('join', one => { this.hud.people(); if (this.inside && !one.guest) this.chat.note(t('joined', one.name)); }), party.on('leave', one => { this.hud.people(); if (this.inside && !one.guest && !party.hidden.has(one.id)) this.chat.note(t('left', one.name)); }),
       party.on('line', () => this.hud.people()), party.on('say', ({who, text}) => this.chat.add(who, text)));
   }
 
@@ -115,6 +117,7 @@ export class Ui {
     play.input.set(false); this.tap();
     if (name === 'chat') { this.panel?.node.close(); this.chat.start(); return; }
     this.chat.close();
+    if (name === 'boss' && !this.city.boss?.panel) return;
     const panel = PANELS[name](this, detail), before = this.panel; panel.name = name; this.panel = panel;
     panel.node.addEventListener('close', () => { panel.gone?.(); panel.node.remove(); if (this.panel === panel) { this.panel = null; this.closed(); } });
     document.body.append(panel.node); panel.node.showModal(); before?.node.close();
@@ -152,9 +155,10 @@ export class Ui {
 
   // When something is wrong
 
-  tell(text) {
-    if (!this.inside) { this.later.push(text); return; } // nobody needs to know while choosing
-    const {alarm} = this, note = h('div.alarm', h('span', text), closeButton(() => note.remove()));
+  /** With `call`, {words, job}: it is not wrong, somebody rings, and one can answer. */
+  tell(text, call = null) {
+    if (!this.inside) { if (!call) this.later.push(text); return; } // nobody needs to know while choosing
+    const {alarm} = this, note = h(call ? 'div.alarm.rings' : 'div.alarm', h('span', {dir: 'auto'}, text), call && h('button.button', {type: 'button', onclick: () => { note.remove(); call.job(); }}, call.words), closeButton(() => note.remove()));
     if (alarm.childElementCount > 2) alarm.firstChild.remove();
     alarm.append(note);
     setTimeout(() => note.remove(), 14000);

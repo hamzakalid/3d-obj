@@ -18,6 +18,7 @@ export class Party extends Events {
     Object.assign(this, {clock, claude, server, at});
     this.others = new Map(); // id -> {id, name, code, state, track, since, words: {text, t} | null}
     this.known = new Map(); // id -> {raw, state} of everybody, also of those too far away to be shown
+    this.guests = new Map(); // id -> {raw, state} of those who live on this page and are shown like players: agent/boss.js
     this.muted = new Set(); // whose words are not wanted
     this.hidden = new Set(); // who is not wanted at all
     this.kind = 'alone'; // or 'room', 'socket', 'windows'
@@ -50,6 +51,7 @@ export class Party extends Events {
 
   hear(list) {
     const now = this.clock.time, here = new Set(), {known, others, hidden} = this;
+    for (const [id, entry] of this.guests) { here.add(id); known.set(id, entry); }
     for (const {id, state: raw} of list.slice(0, KNOWN)) {
       if (typeof id !== 'string' || here.has(id)) continue; // the same one twice
       const old = known.get(id), same = old && old.raw === raw, state = same ? old.state : checkState(raw);
@@ -61,6 +63,17 @@ export class Party extends Events {
     const shown = this.nearest(hidden);
     for (const [id, one] of others) if (!shown.has(id)) { others.delete(id); this.tell('leave', one); }
     for (const id of shown) this.follow(id, known.get(id), now);
+  }
+
+  /** Those who are shown and are real people: not who lives on this page. */
+  get players() { return [...this.others.values()].filter(o => !o.guest); }
+
+  /** Somebody who lives on this page, shown like a player, at once and without a line. state: as for send(); null: they are gone. Nobody else hears of them. */
+  host(id, state) {
+    const {guests, known, others, clock: {time: now}} = this, checked = state && checkState({...state, v: VERSION, t: now});
+    if (!checked) { if (guests.delete(id)) { known.delete(id); const one = others.get(id); if (one) { others.delete(id); this.tell('leave', one); } } return; }
+    const entry = {raw: checked, state: checked}; guests.set(id, entry); known.set(id, entry);
+    if (!this.hidden.has(id)) this.follow(id, entry, now);
   }
 
   /** Ids of those to be shown. Whoever is shown already stays a little longer, so that nobody comes and goes on the border. */
@@ -75,7 +88,7 @@ export class Party extends Events {
     let one = this.others.get(id);
     if (one?.raw === raw) return;
     const fresh = !one;
-    if (fresh) this.others.set(id, one = {id, track: new Track(), since: now, said: state.y?.t ?? 0, may: {talk: allowance(WORDS, now), dress: allowance(LOOKS, now)}, code: state.c, words: null});
+    if (fresh) this.others.set(id, one = {id, guest: this.guests.has(id), track: new Track(this.guests.has(id) ? 0 : null), since: now, said: state.y?.t ?? 0, may: {talk: allowance(WORDS, now), dress: allowance(LOOKS, now)}, code: state.c, words: null});
     Object.assign(one, {raw, state, name: state.n});
     one.track.push(state, now);
     if (fresh) { this.tell('join', one); return; }

@@ -18,6 +18,7 @@ export class Path {
 }
 
 /** What a place is like, by the use of the block beside it. */
+const BESIDE = 48; // metres around the second place
 const PLACE = {square: 'square', centre: 'shops', market: 'old', old: 'old', mosque: 'old', towers: 'office', offices: 'office', museum: 'office', houses: 'home', flats: 'home', terrace: 'home', seafront: 'sea', park: 'park', sports: 'park'};
 /** How many people a place draws by day, and which share of them is there at night. */
 const BUSY = {square: 6, shops: 4, sea: 3, old: 2.4, park: 1.8, office: 1.5, street: 1.2, home: .7, wild: .2}, NIGHT = {square: 1, shops: 1, sea: .9, old: .6, park: .12, office: .35, street: .5, home: .4, wild: 0};
@@ -31,6 +32,7 @@ const SITS = .26, STANDS = .22, JOGS = .06;
 const TALK = ['talk', 'talk', 'explain'], WAIT = ['look-around', 'arms-crossed', 'hand-on-hip', null];
 const WIDE = .74, REACH = 3.4; // metres that two bodies keep between their middles; how far ahead people see each other coming
 const GAP = .46; // metres in front of a seat where one turns round
+const SHOCK = new Set(['flee', 'held', 'hurt', 'down']), LIES = 26; // what people do when somebody wicked is about; seconds that somebody lies there
 const FAR = 34; // metres from which on half the pace of thinking is enough
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), AT = {x: 0, z: 0, dx: 0, dz: 1}, AT2 = {x: 0, z: 0, dx: 0, dz: 1}, BODY = {x: 0, y: 0, z: 0};
@@ -41,7 +43,7 @@ export class Passers {
    * sees(x, z): whether the player can see somebody there now. come(p), go(p): somebody is there, or not any more. reach(p): metres before a seat where they stand to sit down.
    */
   constructor(plan, {around = 90, seed = 9, solids = null, seats = null, cast = [], sees = () => false, come = () => {}, go = () => {}, reach = () => GAP} = {}) {
-    Object.assign(this, {plan, around, solids, seats, cast, sees, come, go, reach, rng: randomOf(seed), nodes: plan.walks.nodes, junctions: new Map(plan.junctions.map(j => [j.index, j])), people: [], next: 1, near: [], sum: 0, middle: null, night: 0});
+    Object.assign(this, {plan, around, solids, seats, cast, sees, come, go, reach, rng: randomOf(seed), nodes: plan.walks.nodes, junctions: new Map(plan.junctions.map(j => [j.index, j])), people: [], next: 1, near: [], sum: 0, middle: null, night: 0, now: 0, also: null, pair: null}); // also: {x, z} of a second place where people should be, or null
     const south = plan.walks.coast.promenade[0][1] - 40;
     this.edges = plan.walks.edges.map(e => {
       const path = new Path(e.line), mid = path.at(e.length / 2, {}), use = e.block !== null && e.block !== undefined ? plan.blocks[e.block].use : null, wild = plan.coastPath.some(p => Math.hypot(p[0] - mid.x, p[1] - mid.z) < 30);
@@ -55,10 +57,11 @@ export class Passers {
 
   /** The ways within reach, and how much is going on there. */
   survey(viewer) {
-    if (this.middle && Math.hypot(viewer.x - this.middle.x, viewer.z - this.middle.z) < 8) return;
-    this.middle = {x: viewer.x, z: viewer.z}; this.near = []; this.sum = 0;
+    const also = this.also && Math.hypot(viewer.x - this.also.x, viewer.z - this.also.z) > this.around * .4 ? this.also : null, moved = (a, b) => (a && b ? Math.hypot(a.x - b.x, a.z - b.z) > 8 : a !== b);
+    if (this.middle && !moved(viewer, this.middle) && !moved(also, this.pair)) return;
+    this.middle = {x: viewer.x, z: viewer.z}; this.pair = also && {x: also.x, z: also.z}; this.near = []; this.sum = 0;
     for (const e of this.edges) e.trouble *= .85; // forgotten with time
-    for (const o of this.spots) { if (Math.hypot(o.x - viewer.x, o.z - viewer.z) < this.around) { this.sum += this.busy(o.e); this.near.push({...o, sum: this.sum}); } }
+    for (const o of this.spots) { if (Math.hypot(o.x - viewer.x, o.z - viewer.z) < this.around || also && Math.hypot(o.x - also.x, o.z - also.z) < BESIDE) { this.sum += this.busy(o.e); this.near.push({...o, sum: this.sum}); } }
   }
   busy({place, trouble}) { return BUSY[place] * (1 + (NIGHT[place] - 1) * this.night) / (1 + trouble); }
   /** How full it is around here, 0..1: a street of houses has fewer people than the square. */
@@ -66,7 +69,7 @@ export class Passers {
   pick() { const v = this.rng() * this.sum; let a = 0, b = this.near.length; while (a < b) { const m = a + b >> 1; if (this.near[m].sum < v) a = m + 1; else b = m; } return this.near[a] ?? null; }
 
   /** Whether somebody may appear there without being seen to: behind walls, behind one's back, or far away. */
-  secret(x, z, viewer) { const far = Math.hypot(x - viewer.x, z - viewer.z); return this.filling ? far > 3.5 : far > 14 && (far > this.around * .74 || !this.sees(x, z)); }
+  secret(x, z, viewer) { const far = Math.hypot(x - viewer.x, z - viewer.z); if (this.pair && Math.hypot(x - this.pair.x, z - this.pair.z) < 12) return false; return this.filling ? far > 3.5 : far > 14 && (far > this.around * .74 || !this.sees(x, z)); }
 
   /** Everybody anew, at once: the player has just come here. keep: those who are there stay. count(): asked once it is known how lively it is here. */
   arrive(viewer, count, keep = false) {
@@ -199,14 +202,14 @@ export class Passers {
    * count: how many there should be; time: seconds all players share, for the lights; bodies: [{x, z}] players; cars: [{x, z, dx, dz, v, long, wide}].
    */
   update(seconds, time, viewer, {count = this.people.length, bodies = [], cars = [], night = 0} = {}) {
-    const dt = Math.min(seconds, .1); this.beat = (this.beat ?? 0) + 1;
+    const dt = Math.min(seconds, .1); this.now = time; this.beat = (this.beat ?? 0) + 1;
     if (Math.abs(night - this.night) > .1) { this.night = night; this.middle = null; }
     this.survey(viewer);
     if (this.people.length < count) for (let k = 0; k < 3; k++) this.fill(viewer, count);
     const groups = new Set();
     for (const p of [...this.people]) {
       const far = Math.hypot(p.x - viewer.x, p.z - viewer.z);
-      const out = far > this.around * 1.12, spare = far > 24 && (p.lost || this.people.length > count + 1);
+      const out = far > this.around * 1.12 && !(this.pair && Math.hypot(p.x - this.pair.x, p.z - this.pair.z) < BESIDE * 1.2), spare = far > 24 && (p.lost || this.people.length > count + 1);
       if (p.gone ? p.faded : (out || spare) && !this.sees(p.x, p.z)) { this.leave(p); continue; }
       if (out) p.gone = true; // fades away first where one could see it
       if (p.group && !groups.has(p.group)) { groups.add(p.group); this.converse(p.group, dt); }
@@ -217,12 +220,12 @@ export class Passers {
       if (p.reply && time > p.reply.at) { p.answer = p.reply.what; p.reply = null; }
       this[p.doing === 'jog' ? 'walk' : p.doing](p, own, time, bodies, cars);
       this.push(p, own, bodies, cars);
-      if (!p.group && !p.look && !p.stop && (p.calm -= own) < 0) this.glance(p, time);
+      if (!p.group && !p.look && !p.stop && !SHOCK.has(p.doing) && (p.calm -= own) < 0) this.glance(p, time);
     }
   }
 
   walk(p, dt, time, bodies, cars) {
-    const {lead, edge: e} = p, run = p.doing === 'jog'; let want = p.stop ? 0 : p.pace, tx, tz;
+    const {lead, edge: e} = p, flees = p.doing === 'flee', run = flees || p.doing === 'jog'; let want = p.stop ? 0 : p.pace, tx, tz;
     if (lead) {
       const to = this.beside(p, 1, AT), dx = to.x - p.x, dz = to.z - p.z, along = dx * lead.dx + dz * lead.dz;
       tx = dx; tz = dz; p.dx = lead.dx; p.dz = lead.dz; p.crossing = lead.crossing;
@@ -231,7 +234,7 @@ export class Passers {
     } else {
       const left = e.length - p.s; p.face = null;
       if (left < 3 && !p.on) p.on = this.choose(p);
-      if (left < .8 && p.on?.edge.crossing !== undefined && p.crossing === null && !this.mayCross(p.on.edge, time, cars)) { want = 0; this.ahead(p, left + 1.5, AT); p.face = Math.atan2(AT.x - p.x, AT.z - p.z); }
+      if (left < .8 && !flees && p.on?.edge.crossing !== undefined && p.crossing === null && !this.mayCross(p.on.edge, time, cars)) { want = 0; this.ahead(p, left + 1.5, AT); p.face = Math.atan2(AT.x - p.x, AT.z - p.z); }
       if (p.crossing !== null) want = Math.max(want, 1.35);
       if (p.group && want) want = this.together(p) ? want : want * .45;
       if (p.watch && time < p.watch.until) { want = 0; p.face = Math.atan2(p.watch.at.x - p.x, p.watch.at.z - p.z); } else p.watch = null;
@@ -297,7 +300,7 @@ export class Passers {
 
   /** Nobody stands inside a player or a car: they are given way to. */
   push(p, dt, bodies, cars) {
-    if (p.doing === 'sit' || p.doing === 'rise') return;
+    if (p.doing === 'sit' || p.doing === 'rise' || p.doing === 'down') return;
     let x = 0, z = 0;
     for (const b of bodies) { const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz); if (d < .52) { const k = (.52 - d) / (d || 1); x += (d ? dx : 1) * k; z += dz * k; } }
     for (const c of cars) {
@@ -352,7 +355,8 @@ export class Passers {
   /** On their feet again, `far` metres before the seat. */
   risen(p, far = GAP) {
     p.x += Math.sin(p.heading) * far; p.z += Math.cos(p.heading) * far;
-    this.release(p); Object.assign(p, {doing: 'walk', time: 0, act: null, leaves: 60 + this.rng() * 120}); this.join(p);
+    this.release(p); if (p.hp <= 0) { this.fall(p); return; } if (p.fear) { if (p.fear.held) this.hold(p, p.fear.at, 5); else this.run(p); return; }
+    Object.assign(p, {doing: 'walk', time: 0, act: null, leaves: 60 + this.rng() * 120}); this.join(p);
   }
 
   mayCross(edge, time, cars) {
@@ -364,9 +368,61 @@ export class Passers {
     const {edge: e, doing} = p, node = p.back ? e.a : e.b, end = p.back ? 0 : e.length, out = e.path.at(end, {}), sign = p.back ? -1 : 1, list = this.nodes[node].edges.filter(i => i !== e.id); let sum = 0;
     const ways = (list.length ? list : [e.id]).map(i => {
       const edge = this.edges[i], back = edge.b === node, at = edge.path.at(back ? edge.length : 0, {}), on = (at.dx * out.dx + at.dz * out.dz) * sign * (back ? -1 : 1);
-      return {edge, back, sum: sum += (doing === 'jog' ? (['sea', 'park', 'wild'].includes(edge.place) ? 3 : .05) : edge.crossing !== undefined ? (e.crossing === undefined ? 1.2 : .02) : .3 + this.busy(edge)) * (1.15 + on) / (1 + edge.trouble * 3)};
+      return {edge, back, sum: sum += (doing === 'flee' ? .03 + Math.max(0, .35 + ((at.dx * (back ? -1 : 1)) * (p.x - p.fear.at.x) + (at.dz * (back ? -1 : 1)) * (p.z - p.fear.at.z)) / (Math.hypot(p.x - p.fear.at.x, p.z - p.fear.at.z) || 1)) ** 2 : doing === 'jog' ? (['sea', 'park', 'wild'].includes(edge.place) ? 3 : .05) : edge.crossing !== undefined ? (e.crossing === undefined ? 1.2 : .02) : .3 + this.busy(edge)) * (1.15 + on) / (1 + edge.trouble * 3)};
     }), v = this.rng() * sum, {edge, back} = ways.find(w => w.sum >= v) ?? ways.at(-1);
     return {edge, back: edge.a === edge.b ? this.rng() < .5 : back};
+  }
+
+  // ---- when somebody wicked is about: agent/boss.js. What they do lasts until p.fear.until, in shared seconds.
+
+  /** Whether anything can be done to them: not to somebody who talks with the player, who is on their way out, or who lies there. */
+  open(p) { return !p.stop && !p.gone && p.doing !== 'down' && !(p.hp <= 0) && this.people.includes(p); }
+  /** Runs away from {x, z}, which may move on. */
+  scare(p, from, seconds = 9) {
+    if (!this.open(p) || p.doing === 'hurt') return false;
+    p.fear = {at: from, until: this.now + seconds}; if (!this.rises(p)) this.run(p);
+    return true;
+  }
+  /** Whoever sits gets up first: risen() goes on from there. */
+  rises(p) { if (p.doing === 'sit') { this.part(p); Object.assign(p, {doing: 'rise', over: null, act: null, time: 0}); } return p.doing === 'rise'; }
+  /** Out of whatever they were doing, and out of their company. */
+  alone(p) { this.part(p); this.release(p); p.quiet ??= p.pace; Object.assign(p, {lead: null, towards: null, act: null, over: null, look: null, watch: null, reply: null, answer: null, home: null, face: null}); }
+  run(p) {
+    const {at} = p.fear, had = p.edge && !p.lead && ['walk', 'jog', 'flee'].includes(p.doing); this.alone(p);
+    if (!had) this.join(p);
+    Object.assign(p, {doing: 'flee', pace: 3.2 + p.id % 5 * .13, on: null, time: 0});
+    this.ahead(p, 0, AT); if ((at.x - p.x) * AT.dx + (at.z - p.z) * AT.dz > 0) { p.s = p.edge.length - p.s; p.back = !p.back; }
+  }
+  flee(p, dt, time, bodies, cars) {
+    if (time > p.fear.until) Object.assign(p, {doing: 'walk', pace: p.quiet, fear: null, time: 0, leaves: 60 + this.rng() * 120});
+    this.walk(p, dt, time, bodies, cars);
+  }
+  /** Hands up. */
+  hold(p, from, seconds = 5) {
+    if (!this.open(p) || p.doing === 'hurt') return false;
+    p.fear = {at: from, until: this.now + seconds, held: true}; if (this.rises(p)) return true;
+    this.alone(p); Object.assign(p, {doing: 'held', act: 'refuse', edge: null, time: 0});
+    return true;
+  }
+  held(p, dt, time) {
+    if (time > p.fear.until) { p.fear = {at: p.fear.at, until: time + 9}; this.run(p); return; }
+    p.face = Math.atan2(p.fear.at.x - p.x, p.fear.at.z - p.z); this.steer(p, dt, 0, 0, 0, []);
+  }
+  /** A blow or a shot. Gives null when it meets nobody, else {dead}. Three blows are too much for anybody. */
+  strike(p, from, much = 1) {
+    if (!this.open(p)) return null;
+    p.hp = (p.hp ?? 3) - much; p.fear = {at: from, until: this.now + 11};
+    if (!this.rises(p)) { this.alone(p); Object.assign(p, {doing: 'hurt', act: 'hurt', edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
+    return {dead: p.hp <= 0};
+  }
+  hurt(p) { p.speed = p.vx = p.vz = p.turning = 0; if (p.hp <= 0 ? p.time > .3 : p.time > 1.1) { if (p.hp <= 0) this.fall(p); else this.run(p); } }
+  fall(p) { this.alone(p); Object.assign(p, {doing: 'down', act: 'sleep', edge: null, time: 0, speed: 0, vx: 0, vz: 0, turning: 0}); }
+  down(p) { p.speed = p.vx = p.vz = p.turning = 0; if (p.time > LIES) p.gone = true; }
+  /** Somebody new who stands there all at once: pulled out of a car. */
+  spill(x, z, from) {
+    const p = this.make({x, z, e: null}, {doing: 'stand'}); if (!p) return null;
+    p.heading = Math.atan2(x - from.x, z - from.z); this.put(p); this.scare(p, from, 14);
+    return p;
   }
 
   // ---- how they live
@@ -398,7 +454,7 @@ export class Passers {
     const {rng} = this, dance = what !== 'wave'; let left = dance ? 6 : 3;
     for (const {p, far} of this.people.map(p => ({p, far: Math.hypot(p.x - who.x, p.z - who.z)})).sort((a, b) => a.far - b.far)) {
       if (!left || far > (dance ? 13 : 9)) return;
-      if (p.stop || p.look?.keen || p.crossing !== null || ['approach', 'rise', 'jog'].includes(p.doing)) continue;
+      if (p.stop || p.look?.keen || p.crossing !== null || SHOCK.has(p.doing) || ['approach', 'rise', 'jog'].includes(p.doing)) continue;
       const ahead = Math.cos(wrap(Math.atan2(who.x - p.x, who.z - p.z) - p.heading)); if (ahead < -.35 && rng() < .7 || !sees(p)) continue;
       left--;
       const wait = .3 + rng() * .9, until = time + wait + (dance ? 5 + rng() * 7 : 2.4 + rng());

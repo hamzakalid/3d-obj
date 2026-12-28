@@ -35,7 +35,7 @@ export class Sound {
     listen(window, 'pagehide', () => this.desk?.context.suspend().catch(() => {}));
     this.off.push(city.on('sound', s => this.single(s)), city.on('took', () => this.tap()), city.on('found', () => this.single({id: 'chime_found'})), city.on('task', t => { if (t?.over?.won) this.single({id: 'chime_found', rate: 1.12}); }));
     city.party?.on?.('say', () => { this.note(740, {gain: .035}); this.note(988, {gain: .03, at: .09, long: .24}); });
-    city.party?.on?.('join', () => { this.note(523, {gain: .025, long: .3}); this.note(784, {gain: .022, at: .12, long: .4}); });
+    city.party?.on?.('join', one => { if (one.guest) return; this.note(523, {gain: .025, long: .3}); this.note(784, {gain: .022, at: .12, long: .4}); });
   }
 
   /** The first touch: opens the way for sound, then reads the files. again: somebody only switched it on or louder, which counts when they have touched the page before. */

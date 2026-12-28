@@ -1,6 +1,6 @@
 // The other players as one sees them: who they are, where their last messages have them, on which seat they sit, what they show, and the names over their heads.
 import {findCode, unpackLink} from '../../app/character.js';
-import {gestureOf} from '../play/gestures.js';
+import {gestureOf, keepBetween} from '../play/gestures.js';
 import {wheelSeat} from '../play/modes/wheel.js';
 import {AT} from './bones.js';
 import {LOOKS} from './cast.js';
@@ -140,6 +140,7 @@ export class Strangers {
       const {gesture, until} = own.shows;
       if (gesture.over ? mover.gesture(gesture.over) : mover.act(gesture.clip, {once: !gesture.stay})) own.shows.done = true; else if (now > until) own.shows = null; // the movement may still be on its way
     }
+    if (own.shows?.done && own.shows.gesture.keep) { const {clip, keep} = own.shows.gesture, layer = mover.layers.findLast(l => l.id === clip); if (layer) keepBetween(layer, keep, now * 2); }
     if (!g && own.shows?.done) { if (own.shows.gesture.stay) { if (own.shows.gesture.over) mover.quiet(); else mover.stop(); } own.shows = null; }
   }
 

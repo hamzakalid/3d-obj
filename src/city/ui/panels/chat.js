@@ -44,7 +44,7 @@ export class Chat {
   }
   send() {
     const text = plainText(this.box.value, SAY); this.box.value = '';
-    if (text) { this.city.play.say(text); this.add(null, text); if (!this.city.party?.others.size && !this.told) { this.told = true; this.note(t('quietNow')); } }
+    if (text) { this.city.play.say(text); this.add(null, text); if (!this.city.party?.players.length && !this.told) { this.told = true; this.note(t('quietNow')); } }
     this.close();
   }
   close() {

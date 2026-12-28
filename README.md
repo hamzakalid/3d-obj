@@ -99,6 +99,34 @@ programs, and what could not be tried here (Unity, Unreal Engine and iPhones amo
 Some pages that show this one inside a frame allow saving only after asking you, and only as a ZIP file. Where links cannot
 work, the page gives you a code to copy and paste instead.
 
+## Anytown and its boss
+
+`city.html` is a city by the sea to walk and drive in together (`npm run city` while working on it, `npm run city:build` and `npm run city:serve` to play).
+
+**Saqr** (صقر) lives there on his own. He is the big boss of the city: he has a body, sees only what is in front of him, remembers, and does what he likes.
+He walks, talks, robs, steals cars and drives them, fights, shoots, sits down and dances. It is the violence of an action game against characters of the
+game: without blood, and other players can be punched but never killed.
+
+**The admin's page** is a window in the game (key `B`, or the crown) and a page of its own at `#boss`. It shows his thoughts, goal, actions, crimes, memory,
+deals and where he is. Call him there: *“If you kill 10 I will give you a wife”* becomes a deal that the game counts and pays. Give him coins, a gun, a car or a wife.
+
+**His mind** is a language model on [OpenRouter](https://openrouter.ai). The key stays on the server and is never sent to a page. Put this into a file `.env`
+beside `package.json`, which git ignores, or into the environment of the server:
+
+```bash
+OPENROUTER_API_KEY=...             # from https://openrouter.ai/settings/keys
+OPENROUTER_MODEL=openrouter/auto   # any model of OpenRouter by its id
+BOSS_PASSWORD=...                  # asked for on the admin's page; without it only the computer of the server may wake him
+BOSS_THOUGHTS_PER_HOUR=120         # no more than so many, whoever asks
+```
+
+Then press *Wake his mind* on his page. Each press is good for 40 thoughts, and each thought costs whoever owns the key. With every thought go his memory, the last
+calls, what he sees and what was said near him, with the names that players have given themselves. Asleep, or without a key, he lives on simple habits that cost
+nothing and still understands offers. As a page of claude.ai the game cannot reach OpenRouter; there Claude thinks for him, on the account of whoever wakes him.
+
+His life is kept in the browser in which the game runs. He lives while the city is open in a window that can be seen; the admin's page shows him live from another window
+of the same browser, and keeps calls for him while he is away. Other players do not see him: everybody has their own.
+
 ## How it is built
 
 ```

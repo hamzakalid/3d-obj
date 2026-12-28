@@ -2,12 +2,13 @@
 import {readdirSync, renameSync, rmSync, statSync} from 'node:fs';
 import {join} from 'node:path';
 import {defineConfig} from 'vite';
+import {Brain} from './server/brain.mjs';
 import app, {fewerFiles} from './vite.config.js';
 
 export default defineConfig({
   ...app,
   cacheDir: process.env.CITY_CACHE ?? 'node_modules/.vite-city', // several can work at once, each with its own
-  plugins: [{name: 'city-page', apply: 'build', writeBundle: ({dir}) => finish(dir)}],
+  plugins: [{name: 'city-page', apply: 'build', writeBundle: ({dir}) => finish(dir)}, {name: 'boss-brain', apply: 'serve', configureServer: ({middlewares}) => { const brain = Brain.fromEnv(); middlewares.use((request, response, next) => brain.handle(request, response).then(done => done || next(), next)); }}],
   build: {...app.build, outDir: 'dist-city', emptyOutDir: true, rollupOptions: {input: 'city.html'}}
 });
 

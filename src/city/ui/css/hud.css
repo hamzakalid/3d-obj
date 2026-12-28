@@ -9,7 +9,7 @@
 [dir='rtl'] .tools { inset-inline-start: calc(14px + var(--in-r)); }
 .tools .icon-button { background: var(--dim); }
 .tools .icon-button:hover { background: rgb(18 21 23 / .92); }
-[data-hands='keys'] .tools .icon-button:not(:first-child):not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* those have keys */
+[data-hands='keys'] .tools .icon-button:not(:first-child):not([data-boss]):not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* those have keys */
 
 .corner { position: absolute; top: calc(14px + var(--in-t)); inset-inline-end: calc(14px + var(--in-r)); display: flex; flex-direction: column; align-items: center; gap: 6px; width: 148px; }
 [dir='rtl'] .corner { inset-inline-end: calc(14px + var(--in-l)); }
@@ -75,6 +75,8 @@
 .lines .note { opacity: .85; font-size: var(--t14); }
 .alarms { position: absolute; top: calc(78px + var(--in-t)); left: 50%; z-index: 1; display: grid; justify-items: center; gap: 6px; width: min(460px, 100vw - 32px); translate: -50% 0; }
 .alarm { display: flex; align-items: center; gap: 6px; padding-inline: 14px 2px; border-radius: 9px; background: #7c1d14; font-size: var(--t14); }
+.alarm.rings { background: var(--enamel); color: var(--on-enamel); }
+.alarm .button { flex: none; min-height: 44px; margin-inline-start: 6px; padding: 0 12px; border-color: transparent; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .veil { position: absolute; inset: 0; display: grid; place-content: center; background: #1b1e20; font: 650 var(--t26)/1.2 var(--display); transition: opacity .45s ease; }
 .veil.going { opacity: 0; }
 
