@@ -9,7 +9,7 @@ const SHOVE = 2.5; // metres a second at which a car moves somebody aside
 const APART = 1.2, NEW = 2; // metres a second at which one gets out of somebody else after having been put down there (the lift, travelling), and for how many seconds
 const PLANT = 2.3, SHARP = 2, BRAKE = 16; // metres a second from which on, and by how much of a turn, whoever turns round plants a foot; how hard that stops them
 const HIGH = 1.15, NARROW = .11, SIDES = 2.3, BACK = 1.7; // metres one climbs up at most, half of what a wall must be wide for that; metres a second sideways and backwards
-const CORNER = .42, SLIP = 1.5; // metres that somebody may be beside a gap and still gets through; how fast they are led there
+const CORNER = .43, SLIP = 1.5; // metres that somebody may be beside a gap and still gets through; how fast they are led there
 const ease = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t)), wrap = d => Math.atan2(Math.sin(d), Math.cos(d)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Walker {
@@ -17,7 +17,7 @@ export class Walker {
   /** solids: core/solids.js; water(x, z): height of the water at a place, where there is any. */
   constructor(solids, {r = .28, tall = 1.75, step = .42, water = () => -Infinity} = {}) {
     Object.assign(this, {solids, water, shape: {r, tall, step}, flying: {r, tall, step: LEDGE}, at: {x: 0, y: 0, z: 0}, speed: {x: 0, y: 0, z: 0}, standing: true, heading: 0, turning: 0, swing: 0, jumped: false, landed: false, fell: 0, depth: 0,
-      faces: null, looks: null, pivot: null, climb: null, aside: 0, among: [], base: 0, touch: 0, way: 0, real: 0, push: 0, wants: 0, heavy: 0, trouble: 0, tried: 0, anchor: {x: 0, z: 0}, good: [], freed: false, fresh: 0});
+      faces: null, looks: null, pivot: null, climb: null, aside: 0, stood: 0, among: [], base: 0, touch: 0, way: 0, real: 0, push: 0, wants: 0, heavy: 0, trouble: 0, tried: 0, anchor: {x: 0, z: 0}, good: [], freed: false, fresh: 0});
   }
 
   /** Puts them down somewhere, on the ground or on a floor not above `y`; without `y` also on what was built over the ground there, such as the football pitch; beside it when there is no room. */
@@ -99,7 +99,7 @@ export class Walker {
       speed.x = dx * this.push + (speed.x - dx * have) * side; speed.z = dz * this.push + (speed.z - dz * have) * side;
     } else { const k = 1 - Math.exp(-(Math.hypot(speed.x, speed.z) < go * .7 ? 16 : 1.6) * s); speed.x += (dx * go - speed.x) * k; speed.z += (dz * go - speed.z) * k; } // one gets a little further than one jumped
 
-    this.squeeze(s, way, go);
+    this.squeeze(s, way, go); if (this.standing) this.stood = at.y;
     const x = at.x, z = at.z, was = Math.hypot(speed.x, speed.z);
     let hit = solids.move(at, speed.x * s, speed.z * s, this.standing ? shape : this.flying);
     hit = this.pass(s) || hit;
@@ -149,10 +149,10 @@ export class Walker {
 
   /** Something low right ahead that one can get on: then they climb instead of jumping against it. */
   ledge(way) {
-    const {at, solids, heading, shape: {step}} = this, dir = way ?? heading, dx = Math.sin(dir), dz = Math.cos(dir), most = .62 + Math.min(.3, this.real * .1); if (way === null && !this.standing) return false;
-    for (let d = .3; d <= most; d += .08) {
-      const x = at.x + dx * d, z = at.z + dz * d, top = solids.floor(x, z, at.y + HIGH), up = top - at.y; if (up <= (this.standing ? step : .1)) continue;
-      if ([[dx, dz], [-dz, dx], [dz, -dx]].some(([a, b]) => Math.abs(solids.floor(x + a * NARROW * (a === dx ? 2 : 1), z + b * NARROW * (b === dz ? 2 : 1), at.y + HIGH) - top) > .06)) return false;
+    const {at, solids, heading, shape: {step}} = this, dir = way ?? heading, dx = Math.sin(dir), dz = Math.cos(dir), reach = .62 + Math.min(.3, this.real * .1), most = this.stood + HIGH; if (way === null && !this.standing) return false;
+    for (let d = .3; d <= reach; d += .08) {
+      const x = at.x + dx * d, z = at.z + dz * d, top = solids.floor(x, z, most), up = top - at.y; if (up <= (this.standing ? step : .1)) continue;
+      if ([[dx, dz], [-dz, dx], [dz, -dx]].some(([a, b]) => Math.abs(solids.floor(x + a * NARROW * (a === dx ? 2 : 1), z + b * NARROW * (b === dz ? 2 : 1), most) - top) > .06)) return false;
       const to = {x: x + dx * NARROW, y: top, z: z + dz * NARROW}, eye = at.y + Math.max(1.3, up + .3); if (!this.open(to.x, to.z, top) || solids.ray({x: at.x, y: eye, z: at.z}, {x: to.x, y: eye, z: to.z}, .1) < 1) return false;
       if ([.35, .8].some(far => !this.dry(to.x + dx * far, to.z + dz * far, top + .1))) return false; // nobody climbs over a railing into the sea
       this.climb = {time: 0, long: .24 + up * .32, from: {...at}, to}; this.jumped = this.standing; this.standing = false; this.pivot = null; this.speed.y = 0; return true;

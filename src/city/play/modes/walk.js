@@ -21,7 +21,7 @@ export class Walk {
     return false;
   }
   /** Down with bent knees, and up again where there is room for the head. */
-  crouch(on) { const {play: {walker, body}} = this; this.low = on; walker.shape.tall = walker.flying.tall = on ? LOW.tall : this.tall; if (body?.mover) body.mover.low = on; if (on) body?.learn?.(['crouch', 'crouch-walk']); }
+  crouch(on) { const {play: {walker, body}} = this; this.low = on; walker.shape.tall = walker.flying.tall = on ? LOW.tall : this.tall; if (body?.mover) body.mover.low = on; }
 
   /** Metres a second: every gait at the speed at which this person's feet do not slide. */
   fast(keys, far) {
@@ -60,7 +60,7 @@ export class Walk {
     const {play} = this, {walker, view} = play;
     this.high = walker.standing ? 0 : this.high + dt;
     if (walker.jumped) mover.jump(walker.speed.y); else if (!walker.standing && mover.state !== 'air' && this.high > .16) mover.jump(0);
-    if (mover.state === 'air') { if (walker.standing) mover.land(); else mover.air(walker.speed.y); }
+    if (mover.state === 'air') { if (walker.standing) mover.land(); else if (walker.climb) mover.mount(walker.climb.time / walker.climb.long); else mover.air(walker.speed.y); }
     const free = walker.faces !== null || walker.looks !== null; mover.go(free ? walker.pace : Math.max(0, walker.pace), turning, free ? walker.drift : 0);
     const {x, y, z} = walker.at, {aside} = this;
     if (aside) { const far = Math.hypot(aside.x, aside.z), k = Math.max(0, 1 - (.7 + far) * dt / Math.max(far, .001)); aside.x *= k; aside.z *= k; if (!k) this.aside = null; } // a step to the side, not a slide

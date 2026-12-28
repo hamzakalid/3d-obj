@@ -58,10 +58,17 @@ export class Mover {
     const part = this.up > 1 ? clamp((1 - vy / this.up) / 2, 0, 1) : clamp(.5 - vy / 8, .5, 1);
     top.goalTime = JUMP.off + part * (JUMP.land - JUMP.off - .05);
   }
+  /** Onto something low, after jump(): on the way over the edge the knees are bent and the hands down. share: how much of the way is done. */
+  mount(share) {
+    const top = this.layers.at(-1);
+    if (this.state !== 'air' || !top || top.id === 'crouch') return;
+    if (share > .35 && this.clip('crouch')) this.push({id: 'crouch', time: 0, fade: .13}); else top.goalTime = JUMP.off + .1;
+  }
   land() {
     const top = this.layers.at(-1);
     if (this.state !== 'air' || !top) return;
     this.state = 'move';
+    if (top.id === 'crouch') { this.quit(.3); return; }
     const running = Math.abs(this.speed) > 1;
     Object.assign(top, {time: Math.max(top.time, JUMP.land), goalTime: null, free: false, rate: running ? 1.6 : 1.25, until: running ? JUMP.land + .12 : JUMP.up, fadeOut: running ? .22 : .25});
   }

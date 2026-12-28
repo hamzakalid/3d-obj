@@ -84,7 +84,8 @@ export class View {
     Object.assign(this.at, this.to(this.now, 0, 0));
     this.settled = true;
     this.draw(this.at, eye, f.fov - AIM.fov * aim, frame, dip);
-    this.veil(this.now < (this.veiled ? .7 : .55)); // the camera would be inside
+    this.veil(this.now < (this.veiled ? .62 : .5)); // the camera would be inside
+    const {clear} = this.city.play?.body ?? {}; if (clear) clear.value = clamp((this.now - .4) / .75, .3, 1);
     return this.now;
   }
   /** By itself round behind whoever goes on, but not while somebody turns it, nor for a while after. */

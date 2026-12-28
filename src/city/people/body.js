@@ -204,7 +204,7 @@ export class Body {
   }
 
   /** Movements are fetched before they are wanted: call this once somebody can walk. */
-  learn(ids = ['jog', 'run', 'sprint', 'walk-backwards', 'jump', ...['sit-down', 'sit', 'stand-up', 'wave', 'talk', 'phone-call'].map(i => `${i}-${this.mover.sex}`), 'drive', 'dance', 'clap', 'cheer-fist', 'point']) {
+  learn(ids = ['jog', 'run', 'sprint', 'walk-backwards', 'jump', 'crouch', 'crouch-walk', ...['sit-down', 'sit', 'stand-up', 'wave', 'talk', 'phone-call'].map(i => `${i}-${this.mover.sex}`), 'drive', 'dance', 'clap', 'cheer-fist', 'point']) {
     return Promise.all([this.repertoire.all(ids), ...ids.map(id => this.clip(id))]);
   }
 
