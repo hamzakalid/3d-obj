@@ -38,7 +38,11 @@ const SHAPES = {
   name: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   grid: 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z',
-  check: 'M5 12.5l4.5 4.5L19 7.5'
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  camera: 'M4 8h3.2L9 5.5h6L16.8 8H20v11H4zM12 16.6a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z',
+  picture: 'M4 5h16v14H4zM4 16.5l5-5 4 4 2.5-2.5 4.5 4.5M15.5 9v.1',
+  turn: 'M19.5 12a7.5 7.5 0 1 1-2.4-5.5M19.5 3.5v4h-4',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3'
 };
 
 export function icon(name) {

@@ -1,5 +1,6 @@
 // The character spec on its way through the app: checking, comparing, packing into a link.
 // No DOM and no three.js here.
+import {isPhotoId} from '../lib/photos.js';
 import {FACE_RULES, put} from './faces.js';
 
 const LIMITS = {
@@ -34,6 +35,7 @@ function checkSkin(raw) {
   for (const [key, range] of Object.entries(SKIN_AMOUNTS)) if (Number.isFinite(raw[key])) skin[key] = between(raw[key], range);
   if (raw.wrinkles === null) skin.wrinkles = null; // as the age has it
   for (const key of ['lips', 'shadow']) if (raw[key] === null || isColor(raw[key])) skin[key] = raw[key];
+  if (isPhotoId(raw.photo)) Object.assign(skin, {photo: raw.photo}, raw.painted === true && {painted: true}); // painted: switched off for now
   for (const key of ['stubble', 'scalp']) if (painted(raw[key])) skin[key] = painted(raw[key]);
   return skin;
 }
@@ -111,6 +113,9 @@ export function carryOver(before, after, current, hair) {
   }
   return out;
 }
+
+/** Whether somebody was built from a photo. */
+export const taken = spec => Boolean(spec.skin?.photo);
 
 /** True when `next` still holds at least half the words of `last`: a change, not a new person. */
 export function isAmendment(last, next) {

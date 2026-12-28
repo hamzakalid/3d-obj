@@ -40,6 +40,21 @@ their movements in 16 bits (`<set>_wide`), the others in 8 (`<set>_fine`), each 
 Labels, limits, ready-made parts, feelings and the main sliders, which move several traits at once, are in `src/app/faces.js`;
 `test/unit/faces.test.js` checks that they fit the packs.
 
+## photo/
+What reads a photo, loaded when somebody brings one; `pipeline/s04_photo.py` makes all but the last. `src/photo` works with it, in this order:
+1. `look.js` finds the largest face (`faces.tflite`, MediaPipe), marks 729 points of the head with an error for each (`points.tflite`,
+   Google's landmark model for GNM) and tells hair, skin, clothes and things apart (`areas.tflite`, MediaPipe).
+2. `fit.js` finds the camera, the directions of GNM's head and those of the face it makes, that put the points where the photo has them.
+   `points.pak` holds how each point moves with every direction, and `zones`, what each spot of the skin's sheet belongs to.
+   What belongs to the face it makes is left out of the person.
+3. `bake.js` lays the photo on the skin of the fitted head, takes the light out, fills what is hidden from the other side of the face, and
+   keeps the difference to the average colour, as `skin.js` does with the painted skins.
+4. `groom.js` compares the outline of the hair with `hair.json`, all hairstyles from the front as a grid of digits (0 none .. 9 all),
+   which `node tools/hair-shapes.mjs` draws, and names beard and eyes. `words.js` says it all in words, which choose the clothes.
+
+`jobs.js` does the work, in `worker.js` or, where workers are not to be had, on the page. The photo is not kept. The skin is, as `{blob, tone}` in the
+database `anybody` of this browser (`src/lib/photos.js`), at most 40 of them.
+
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
 vertices; k is 8, more for loose cloth, so read it from the array's shape), `bindWeight` u16 n x k, `skinIndex` u8 n x 4 (the 92 bones), `skinWeight`
@@ -197,6 +212,7 @@ What the text parser produces, the panel edits and `Human.build` draws:
                                  // scalp: {amount, color}, by default shaded in the hair's colour. All of these are optional:
                                  // 0 .. 1: variety (of colours over the face, .5), redness, nose_red, circles (under the eyes);
                                  // -1 .. 1: shine, texture (pores), lip_tone (pale, dark), lip_rosy, lip_shine (dry, wet)
+                                 // photo: id of a skin from a photo on this device, painted instead where it is missing or `painted: true`
   eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint; white: -1 tired .. 1 bright
   hair: [{id, color}],           // hair, brows, lashes, beard, each from hair/index.json
   strands: null,                 // {style, length: 'short'|'medium'|'long', color}: WebGPU strand hair instead of a

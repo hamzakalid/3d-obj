@@ -1,4 +1,5 @@
 // My people: everybody somebody pressed Keep for, as prints on wires.
+import {findCode, taken, unpackLink} from './character.js';
 import {room} from './dialogs.js';
 import {grow, h, icon, iconButton, isArabic, relabel} from './dom.js';
 import {copyText, framed} from './share.js';
@@ -7,7 +8,11 @@ const linkTo = code => new URL(`#${code}`, location.href).href;
 
 /** Copies a link to somebody, or the code where links do not work, and says so. */
 export async function share(code, say) {
-  if (await copyText(framed ? code : linkTo(code))) say(framed ? 'Code copied. Paste it into the words box here and exactly this person comes back.' : 'Link copied. It brings back exactly this person.');
+  if (await copyText(framed ? code : linkTo(code))) {
+    const {spec} = await unpackLink(findCode(code)), own = framed ? 'Code copied. Paste it into the words box here' : 'Link copied. It brings back this person';
+    if (taken(spec)) say(framed ? `${own} and this person comes back. The skin from the photo stays on this device: elsewhere it is painted.` : `${own}. The skin from the photo stays on this device: elsewhere it is painted.`);
+    else say(framed ? `${own} and exactly this person comes back.` : 'Link copied. It brings back exactly this person.');
+  }
   else say(framed ? 'The browser did not allow copying. Open this person, then press the link button in the top bar to see their code.' : 'The browser did not allow copying. Open this person and copy the address of the page.', {bad: true});
 }
 

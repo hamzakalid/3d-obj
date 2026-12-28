@@ -6,12 +6,15 @@ as a picture, or as a file for Unity, Unreal Engine, Godot, Blender, the web, av
 
 ![The studio, with a person made from words in front of a roll of paper, and the first visit on a phone](docs/preview.jpg)
 
-It is one web page. Nothing is installed, no words are sent anywhere, and there is no server
+It is one web page. Nothing is installed, no words and no photos are sent anywhere, and there is no server
 behind it: a small reader turns your words into numbers, and your own computer draws the person.
 
 ## What you can do
 
 - **Find somebody.** The first visit shows a line-up of people. Pick one, or write whom you are looking for.
+- **Build somebody from a photo.** *Use a photo* takes one with the camera or opens one. Google's models read the face on your own
+  device, a 3D head is fitted to it, and skin, lips, eyebrows, eyes, hair, beard, glasses and the colour of the clothes are taken over.
+  You say what a photo cannot tell (woman or man, age, height, build). Everything can be changed afterwards.
 - **See how your words were read.** Every word that counted is listed. A word with several meanings can be switched with one
   press: `black` may be the ancestry, the skin, the hair, the eyes or the clothes. A word can also be left out.
 - **Choose between six.** The same words give six different people on a contact sheet, and *Six more* gives six others.
@@ -76,10 +79,13 @@ spelling mistakes are repaired.
 - All people are adults, 18 or older, and they always wear something.
 - Only what is in the wardrobe can be worn. If something is missing, the nearest thing is taken and the page says so.
 - The face model knows four broad groups of ancestry. Many peoples are blends of these, and for some that is a rough guess.
-- It does not make portraits of real people. A famous name is recognised and left out.
+- Names of famous people are recognised and left out: nobody is looked up. Whoever is on a photo has to be an adult who agreed to it.
+- From a photo comes a likeness, not a scan. One photo from the front does not show the profile, so the nose and the chin seen from the side are a
+  guess; a second photo from the side helps. Hair and clothes are the nearest in the wardrobe. A calm face in even light works best.
+- The skin taken from a photo stays in the browser it was made in. A link brings back the same person with a painted skin; files hold the real one.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
-- The first visit loads about 14 MB, each new person about 1 to 2 MB more. All data together is about 85 MB.
+- The first visit loads about 14 MB, each new person about 1 to 2 MB more, and the first photo 20 to 30 MB once. All data together is about 100 MB.
 
 ## Export
 
@@ -143,6 +149,7 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | --- | --- |
 | `src/parse` | Reads the words. No machine learning: word lists, grammar rules and spelling repair. |
 | `src/engine` | Body, face, skin, hair, cloth, movement, the paper and the light, camera, small portraits. Uses three.js on WebGPU, or WebGL where that is missing. Skin and cloth are painted in background workers. |
+| `src/photo` | Reads a photo: finds the face, fits the head, takes over skin, hair and colours. Runs Google's models with LiteRT.js in a worker. |
 | `src/export` | Writes the files for other programs. |
 | `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail. |
 | `pipeline` | Python and Node scripts that made `public/data` from open sources. Only needed to change the data. |
@@ -158,6 +165,7 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | `s00`, `s01` | A map between Google's body mesh and MakeHuman's | GNM Body and Head, MakeHuman |
 | `s02_pack_body` | The body: face shapes, expressions, age, weight, muscle, skeleton | GNM Body, MakeHuman |
 | `s03_face` | The traits, muscles and directions of a face | GNM Head |
+| `s04_photo` | What reads a photo | GNM landmark model, MediaPipe, GNM Head |
 | `s10_skin` | Skin detail, pores, zones of the face, eyes, mouth | MakeHuman skins, Digital Human textures, GNM |
 | `s20_wear_makehuman` | Clothes | MakeHuman community, HumanForge |
 | `s25_wear_rocketbox` | Clothes | Microsoft Rocketbox |
@@ -179,6 +187,9 @@ the full licence texts, which are in `public/credits`.
 | --- | --- | --- |
 | [GNM Body and Head](https://github.com/google/GNM) | Google | Apache 2.0 |
 | [Hueman](https://github.com/google/hueman) | Google | Apache 2.0 |
+| [GNM landmark model](https://huggingface.co/google/glr-v4) | Google | Apache 2.0 |
+| [MediaPipe models](https://ai.google.dev/edge/mediapipe/solutions/guide) | Google | Apache 2.0 |
+| [LiteRT.js](https://github.com/google-ai-edge/LiteRT) | Google | Apache 2.0 |
 | [Microsoft Rocketbox avatars](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT |
 | [MakeHuman and MPFB](https://github.com/makehumancommunity/mpfb2) | the MakeHuman community | CC0 1.0 |
 | [HumanForge assets](https://github.com/abdulrehman043/humanforge) | Abdul Rehman and the MakeHuman community | CC0 1.0 |

@@ -2,7 +2,7 @@
 import {STRAND_STYLES} from '../engine/strand-styles.js';
 import {fitting} from '../parse/compose.js';
 import {understand} from '../parse/index.js';
-import {checkScene, checkSpec, unpackLink} from './character.js';
+import {checkScene, checkSpec, packLink, taken, unpackLink} from './character.js';
 import {dressed, fits} from './wardrobe.js';
 
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -51,14 +51,24 @@ export class PersonReader {
     return {...result, spec: this.check(result.spec)};
   }
 
+  /** The contact sheet around somebody: others for the same words, or for whoever was built from a photo the same person in other clothes. */
+  six({text, seed, choices, spec}) {
+    const all = sixFrom(seed);
+    return taken(spec) ? all.map(p => (p.seed === seed ? p : {seed: p.seed, spec: {...spec, seed: p.seed, wear: this.read(text, p.seed, choices).spec.wear}})) : all;
+  }
+
   /** The state for somebody new. */
   fresh(text, seed, scene) { return {text, seed, choices: {}, ...this.read(text, seed, {}), scene: checkScene(scene, this.lights), six: sixFrom(seed)}; }
+
+  /** The packed part of a link or a code. The same person always gets the same one, in whatever order things were set. */
+  pack(state) { return packLink({...state, spec: this.check(state.spec)}); }
 
   /** The state from the packed part of a link or a code. */
   async unpack(packed) {
     const {text, seed, choices, spec, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices), {wear, hair} = this.catalogues;
     const gone = [[spec.wear, wear], [spec.hair, hair]].some(([own, all]) => Array.isArray(own) && own.some(o => !all.some(i => i.id === o?.id)));
     if (gone) notes.unshift({level: 'warn', text: 'Something this person wore is not in the wardrobe any more.'});
-    return {text, seed, choices, chips, notes, spec: this.check(spec), scene: checkScene(scene, this.lights), six: sixFrom(seed)};
+    const state = {text, seed, choices, spec: this.check(spec)};
+    return {...state, chips, notes, scene: checkScene(scene, this.lights), six: this.six(state)};
   }
 }

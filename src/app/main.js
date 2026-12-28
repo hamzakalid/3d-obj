@@ -37,11 +37,11 @@ function blocked(title, text, again) {
 const DAMAGED = 'That link or code is damaged or incomplete.';
 
 // The studio is loaded behind the first picture.
-let app = null, coming = null, tell = () => {}, share = 0, choose, visit = null, roll = null, asked = 0;
+let app = null, coming = null, tell = () => {}, share = 0, choose, visit = null, roll = null, asked = 0, desk = null;
 const first = new Promise(done => { choose = done; });
 const load = () => coming ??= import('./studio.js').then(async m => {
   const lost = () => blocked('The 3D view has stopped', 'The graphics card stopped answering. Loading again brings back the same person.', true);
-  return app = await m.studio({canvas, first, lost, tell: part => { share = part; tell(part); }, page: {say, theme, kept, people, credits, home: welcome}});
+  return app = await m.studio({canvas, first, lost, tell: part => { share = part; tell(part); }, page: {say, theme, kept, people, credits, photo, home: welcome}});
 });
 
 const bring = code => enter({packed: findCode(code)});
@@ -76,18 +76,31 @@ async function enter(who) {
     if (job === asked) await app.show(who);
     if (job === asked) return leave();
   } catch (error) {
-    if (job !== asked) return false;
-    console.error(error);
-    if (error.message === 'no 3D') blocked('This browser cannot draw in 3D', 'Anybody needs WebGPU or WebGL 2, and neither is available here. Update the browser, turn on hardware acceleration in its settings, or open this page in a current Chrome, Edge, Firefox or Safari.');
-    else blocked('The studio did not load', 'The connection may have dropped on the way. Loading again usually helps.', true);
+    if (job === asked) failed(error);
   }
   return false;
+}
+function failed(error) {
+  console.error(error);
+  if (error.message === 'no 3D') blocked('This browser cannot draw in 3D', 'Anybody needs WebGPU or WebGL 2, and neither is available here. Update the browser, turn on hardware acceleration in its settings, or open this page in a current Chrome, Edge, Firefox or Safari.');
+  else blocked('The studio did not load', 'The connection may have dropped on the way. Loading again usually helps.', true);
+}
+
+/** The room where somebody is built from a photo. */
+async function photo() {
+  try {
+    desk ??= import('./photo-desk.js').then(m => m.photoDesk({studio: () => load().catch(error => { failed(error); throw error; }), enter, say}), error => { desk = null; throw error; });
+    (await desk).open();
+  } catch (error) {
+    console.error(error);
+    say('The room for photos did not load. Check the connection.', {bad: true, retry: photo});
+  }
 }
 
 /** The line-up: at the start, and later from the name of the app. */
 function welcome() {
   if (visit) return;
-  visit = firstVisit({enter, people, credits, say, back: app?.frame && leave});
+  visit = firstVisit({enter, people, credits, photo, say, back: app?.frame && leave});
   document.body.append(visit.node);
   root.dataset.app = 'first';
   if (app?.frame) {

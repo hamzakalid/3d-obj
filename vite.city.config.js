@@ -16,7 +16,7 @@ export default defineConfig({
 /** The page is index.html; what only the studio shows stays out. */
 function finish(dir) {
   renameSync(join(dir, 'city.html'), join(dir, 'index.html'));
-  for (const name of ['data/thumbs', 'lineup']) rmSync(join(dir, name), {recursive: true, force: true});
+  for (const name of ['data/thumbs', 'data/photo', 'lineup']) rmSync(join(dir, name), {recursive: true, force: true});
   fewerFiles(join(dir, 'data'));
   coarser(join(dir, 'data/body.pak'), {body: 2e-5, faceA: 5e-6});
   const count = at => readdirSync(at, {withFileTypes: true}).reduce((sum, e) => { const path = join(at, e.name); if (!e.isDirectory()) return [sum[0] + 1, sum[1] + statSync(path).size]; const [n, size] = count(path); return [sum[0] + n, sum[1] + size]; }, [0, 0]);

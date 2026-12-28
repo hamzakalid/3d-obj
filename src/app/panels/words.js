@@ -1,7 +1,7 @@
 // The words, how they were read, and six people who fit them.
 import {ARABIC, ENGLISH, noteInArabic, titleOf} from '../arabic.js';
-import {findCode} from '../character.js';
-import {coarse, grow, h, iconButton, isArabic, phone} from '../dom.js';
+import {findCode, taken} from '../character.js';
+import {coarse, grow, h, icon, iconButton, isArabic, phone} from '../dom.js';
 import {canvasOf, copyOf, keyOf} from '../likeness.js';
 
 const lang = text => isArabic(text) ? 'ar' : '';
@@ -10,8 +10,8 @@ const KEEP = 48; // pictures of people, for stepping back to them
 const plain = label => label.replace(/^Ancestry\b/, 'Origin').replace(/^T shirt\b/, 'T-shirt');
 const upper = text => text.replace(/^./, c => c.toUpperCase());
 
-/** The box for the words, here and on the first visit. go(text), bring(packed): somebody put a character code in it. */
-export function wordsBox({id, go, bring, say}) {
+/** The box for the words, here and on the first visit. go(text), bring(packed): somebody put a character code in it; photo(): they would rather use a photo. */
+export function wordsBox({id, go, bring, photo, say}) {
   const input = h('textarea', {
     id, rows: 1, dir: 'auto', maxLength: MOST, spellcheck: false, autocapitalize: 'off', enterKeyHint: 'go', placeholder: ENGLISH.hint,
     oninput: () => fit(),
@@ -39,17 +39,18 @@ export function wordsBox({id, go, bring, say}) {
   };
   // Not a <form>: inside another page the browser may refuse to send one, even to nowhere.
   const button = h('button.button.solid', {type: 'button', onclick: send}, ENGLISH.go);
-  return {input, button, fit};
+  const camera = h('button.button.camera', {type: 'button', onclick: photo}, icon('camera'), h('span', ENGLISH.photo));
+  return {input, button, camera, fit};
 }
 
 export const panel = {
   id: 'words', name: 'Words', bare: true,
   create(app) {
     const {store, viewer, say} = app;
-    const {input, button, fit} = wordsBox({
-      id: 'description', say, go: text => { node.scrollTop = 0; app.create(text); }, bring: packed => app.show({packed}).catch(() => say('That code is damaged or incomplete.', {bad: true}))
+    const {input, button, camera, fit} = wordsBox({
+      id: 'description', say, photo: app.photo, go: text => { node.scrollTop = 0; app.create(text); }, bring: packed => app.show({packed}).catch(() => say('That code is damaged or incomplete.', {bad: true}))
     });
-    const ask = h('label', {htmlFor: 'description'}), box = h('section', ask, h('div.box', input, h('div.foot', button)));
+    const ask = h('label', {htmlFor: 'description'}), box = h('section', ask, h('div.box', input, h('div.foot', camera, button)));
     const quick = h('ul.gloss.quick'), heading = h('h3'), gloss = h('ul.gloss'), notes = h('div.notes', {role: 'status'}), read = h('section', heading, gloss, notes);
     const title = h('h3'), more = h('button.link', {type: 'button', onclick: () => app.more()});
     const frames = Array.from({length: 6}, (_, i) => h('button.cell', {type: 'button', onclick: () => app.take(i)}, h('span.mark', h('span.shot.on-paper')), h('span', String(i + 1))));
@@ -175,7 +176,8 @@ export const panel = {
         ask.textContent = words.ask;
         button.textContent = words.go;
         heading.textContent = words.read;
-        title.textContent = words.six;
+        camera.lastChild.textContent = words.photo;
+        title.textContent = taken(next.spec) ? words.outfits : words.six;
         more.textContent = words.more;
         input.placeholder = words.hint;
         if (!typed) input.value = next.text;

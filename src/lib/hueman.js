@@ -79,3 +79,21 @@ export function skinTone(melanin, type, blood, colourful = .5) {
   const rgb = FIT.map(rows => Math.max(0, rows.reduce((sum, row, i) => sum + terms[i] * horner(row, u), 0)) ** 2);
   return (colourful ? vivid(rgb, colourful) : rgb).map(c => Math.max(1e-4, c));
 }
+
+export const toDisplay = c => c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055;
+
+/** The melanin, melanin type and blood whose skin comes closest to a linear colour. */
+export function readTone(rgb) {
+  const aim = rgb.map(c => toDisplay(Math.max(1e-4, c)));
+  let best = {error: Infinity};
+  const search = (ms, ts, bs) => {
+    for (const m of ms) for (const t of ts) for (const b of bs) {
+      const c = skinTone(m, t, b), error = c.reduce((s, x, i) => s + (toDisplay(x) - aim[i]) ** 2, 0) + 4e-4 * (b - .35) ** 2;
+      if (error < best.error) best = {m, t, b, error};
+    }
+  };
+  search([.01, .018, .03, .05, .08, .12, .18, .27, .4, .6, .9], [0, .33, .67, 1], [.15, .3, .5, .8]);
+  const {m, t, b} = best, near = [-2, -1, 0, 1, 2];
+  search(near.map(k => Math.min(1, m * 1.12 ** k)), near.map(k => t + k * .08), near.map(k => b * 1.15 ** k));
+  return best;
+}

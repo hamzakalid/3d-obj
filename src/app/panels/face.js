@@ -1,7 +1,7 @@
 // Face: its shape part by part, what it feels, skin and make-up, and all directions of Google's model.
 // Skin, hair and ancestry are set apart from each other. The names and the library are in ../faces.js.
 import {linesAt, SKIN_TONES} from '../../engine/tones.js';
-import {ANCESTRIES} from '../character.js';
+import {ANCESTRIES, taken} from '../character.js';
 import {controls, inWords} from '../controls.js';
 import {h} from '../dom.js';
 import {skinColor, toneOf} from '../../parse/colors.js';
@@ -82,11 +82,16 @@ export const panel = {
     const mains = MAIN.map(({name, sliders}) => [name, sliders.map(([label, less, more, mix]) => ui.slider({
       label, min: -1, max: 1, step: .05, ends: [less, more], get: s => amountOf(s, mix), set: (s, v) => putAmount(s, mix, v), say: towards([less, more])
     }))]);
+    const intro = h('p.soft.small'), others = [ui.button('Make it all fit', () => store.edit(s => fit(s)), 'face'), ui.button('Try another face', () => store.edit(s => { s.seed = newSeed(); }))];
     views.main = {
-      node: h('div.stack', h('p.soft.small', '“Make it all fit” finds skin, lips, eyes and a nose that go together and with the origin. Every press finds others.'),
-        h('div.row.wrap', ui.button('Make it all fit', () => store.edit(s => fit(s)), 'face'), ui.button('Try another face', () => store.edit(s => { s.seed = newSeed(); })), ui.button('Shuffle every part', () => store.edit(s => shuffle(s, null)))),
+      node: h('div.stack', intro, h('div.row.wrap', others, ui.button('Shuffle every part', () => store.edit(s => shuffle(s, null)))),
         mains.map(([name, sliders]) => [h('h3', name), nodes(sliders)])),
-      sync(spec) { for (const p of mains.flatMap(([, sliders]) => sliders)) p.sync(spec); }
+      sync(spec) {
+        const own = taken(spec);
+        intro.textContent = own ? 'This face comes from a photo. The sliders change it from there.' : '“Make it all fit” finds skin, lips, eyes and a nose that go together and with the origin. Every press finds others.';
+        for (const button of others) button.hidden = own; // they would put somebody else's in its place
+        for (const p of mains.flatMap(([, sliders]) => sliders)) p.sync(spec);
+      }
     };
     const regions = ui.choice({label: 'Part of the face', hideLabel: true, options: [['main', 'Main'], ...REGIONS.map(r => [r.id, r.name])], get: () => region, choose: id => showRegion(id)});
 
@@ -144,6 +149,10 @@ export const panel = {
       label, min, max, step: .05, ends, say, get: s => get(toneOf(s.skin?.color ?? SKIN_TONES[4].color)),
       set: (s, v) => { const now = {...toneOf(s.skin?.color ?? SKIN_TONES[4].color), ...change(v)}; s.skin = {...s.skin, color: skinColor(now.tone, now.undertone)}; }
     });
+    const photo = ui.toggle({
+      label: 'Skin from the photo', hint: 'With its marks, lips and eyebrows. It stays on this device; elsewhere the skin is painted.', get: s => !s.skin?.painted,
+      set: on => store.edit(s => { if (on) delete s.skin.painted; else s.skin.painted = true; })
+    });
     const AMOUNT = [[.05, 'None'], [.4, 'A little'], [.75, 'Clear'], [9, 'Strong']];
     const paint = (name, options) => ui.swatches({get: s => s.skin?.[name], set: (s, v) => { s.skin = {...s.skin, [name]: v}; }, ...options});
     const colours = [
@@ -196,7 +205,10 @@ export const panel = {
     const ready = file => library.face(file).catch(() => {});
     const tabs = {
       shape: {node: h('div', Object.values(views).map(v => v.node)), head: regions.node, sync(spec) { regions.sync(spec); views[region].sync(spec); }},
-      feeling, skin: {node: h('div.stack', colours.map(([name, ...parts]) => [h('h3', name), nodes(parts)])), sync(spec) { for (const p of colours.flatMap(([, ...parts]) => parts)) p.sync(spec); }}, google: {...google, head: groups.node}
+      feeling, skin: {node: h('div.stack', photo.node, colours.map(([name, ...parts]) => [h('h3', name), nodes(parts)])), sync(spec) {
+        for (const p of [photo, ...colours.flatMap(([, ...parts]) => parts)]) p.sync(spec);
+        photo.node.hidden = !taken(spec);
+      }}, google: {...google, head: groups.node}
     };
     const top = ui.choice({label: 'What to change', hideLabel: true, options: [['shape', 'Shape'], ['feeling', 'Feeling'], ['skin', 'Skin'], ['google', 'Google']], get: () => tab, choose: show});
     const scroll = h('div.scroll', Object.values(tabs).map(t => t.node));

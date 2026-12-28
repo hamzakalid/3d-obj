@@ -5,7 +5,7 @@
 .box textarea.long { font-size: var(--t24); }
 .box textarea:lang(ar) { padding-top: 6px; font-weight: 500; font-variation-settings: normal; line-height: 1.5; }
 .box textarea::placeholder { opacity: .8; }
-.box .foot { display: flex; justify-content: flex-end; padding: 2px 8px 8px; }
+.box .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 2px 8px 8px; }
 
 .words > .panel-head { position: absolute; z-index: 1; inset-inline-end: 0; top: -8px; min-height: 0; padding: 0; } /* the label below is its heading */
 .words > .panel-head h2 { position: absolute; overflow: hidden; clip-path: inset(50%); }

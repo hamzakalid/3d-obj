@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {FEELINGS, put, putFeeling} from '../../src/app/faces.js';
 import {Kept} from '../../src/app/kept.js';
-import {movesFor, sixFrom} from '../../src/app/reader.js';
+import {movesFor, PersonReader, sixFrom} from '../../src/app/reader.js';
 
 const code = n => `p-${String(n).padStart(48, 'a')}`, picture = 'data:image/webp;base64,AAAA';
 /** A localStorage that holds `room` characters, or none at all. */
@@ -87,4 +89,18 @@ test('movements that were recorded twice are listed once, as the one that fits',
   assert.deepEqual(ids({gender: 0, animation: 'dance'}), ['walk-female', 'dance']);
   assert.deepEqual(ids({gender: 1, animation: 'dance'}), ['walk-male', 'dance']);
   assert.deepEqual(ids({gender: 0, animation: 'walk-male'}), ['walk-male', 'dance'], 'the one on the stage is always there');
+});
+
+test('whoever was kept is known again after a reload, in whatever order their face was changed', async () => {
+  const catalogues = Object.fromEntries(['wear', 'hair', 'anim'].map(kind => [kind, JSON.parse(readFileSync(new URL(`../../public/data/${kind}/index.json`, import.meta.url)))]));
+  const reader = new PersonReader(catalogues, ['soft']), sets = [
+    s => put(s, 'google', 'head_000', 1.2000000000000002), s => put(s, 'sculpt', 'nose_long', .4), s => put(s, 'look', 'head_turn', .3), s => put(s, 'muscles', 'jaw_drop', .25),
+    s => putFeeling(s, FEELINGS[0]), s => { s.skin.redness = .2; }, s => { s.skin.freckles = .5; }, s => { s.eyes.white = .5; }, s => { s.props = false; }, s => { s.heightCm = 181; }
+  ];
+  for (const order of [sets, sets.toReversed(), sets.slice(3)]) {
+    const state = reader.fresh('nurse', 7, null);
+    for (const set of order) set(state.spec);
+    const code = await reader.pack(state);
+    assert.equal(await reader.pack(await reader.unpack(code)), code);
+  }
 });

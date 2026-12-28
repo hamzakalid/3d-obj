@@ -25,9 +25,11 @@ const server = await createServer({ // with a cache of its own, so that no other
 });
 await server.listen();
 const local = `http://localhost:${server.httpServer.address().port}/`, base = (flag('url') ?? local) + (webgpu ? '' : '?gl=webgl');
-const browser = await chromium.launch({args: webgpu
+const face = join(root, 'test/fixtures/photo/face.jpg'), film = join(out, 'camera.mjpeg'); // what the camera sees
+writeFileSync(film, Buffer.concat(Array(30).fill(readFileSync(face))));
+const browser = await chromium.launch({args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${film}`, ...webgpu
   ? ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-  : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
+  : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']]});
 
 const PATIENCE = webgpu ? 900000 : 240000; // drawing without a graphics card is slow, more so on a busy machine
 const problems = [], results = [], inner = [], only = flag('only')?.split(',');
@@ -397,6 +399,8 @@ try {
     await start();
     await page.keyboard.press('Escape');
     if (await page.locator('.panel:visible').count()) await page.locator('.panel:visible').getByRole('button', {name: 'Close', exact: true}).click();
+    await page.getByRole('button', {name: 'Show the whole person'}).click(); // the steps before may have been left out
+    await page.waitForTimeout(1200);
     await page.waitForFunction(() => document.querySelector('#person').width > innerWidth * .9); // it got the room of the panel
     const {x, y, width, height} = await page.locator('#person').boundingBox(), belly = [x + width / 2, y + height * .52]; // everybody wears something there, higher up it can be a low neckline
     await page.mouse.move(...belly);
@@ -674,6 +678,97 @@ try {
     await frame.getByRole('button', {name: 'Show me six'}).click();
     await ready(frame);
   };
+
+  /** The room for photos. */
+  const photos = async (page, name = 'Use a photo') => {
+    await page.getByRole('button', {name}).first().click();
+    await page.locator('dialog.photo').waitFor();
+    const room = page.locator('dialog.photo'), button = name => room.getByRole('button', {name});
+    return {room, button, choose: file => room.locator('input[type=file]').first().setInputFiles(file), read: () => room.getByText(/^The face was read/).waitFor()};
+  };
+
+  await step('photo: builds somebody from one, and nothing of it leaves the device', async () => {
+    const page = await open(1280, 800, {app: 'first'}), sent = [];
+    page.on('request', r => { if (r.method() !== 'GET' || !/^(blob|data):/.test(r.url()) && new URL(r.url()).origin !== new URL(base).origin) sent.push(`${r.method()} ${r.url().slice(0, 80)}`); });
+    const {room, button, choose, read} = await photos(page);
+    await button('Build in 3D').click();
+    await room.getByText('A photo of the face from the front comes first.').waitFor();
+    await choose({name: 'note.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture')});
+    await room.getByText('This picture could not be opened.').waitFor();
+    await choose({name: 'paper.png', mimeType: 'image/png', buffer: await page.locator('.first .box').screenshot()});
+    await room.getByText('There is no face to be found').waitFor();
+    await choose(face);
+    await read();
+    await picture(page, '30-photo');
+    await button('Build in 3D').click();
+    await room.getByText('Choose one, so that the body fits the face.').waitFor();
+    await room.getByText('A woman', {exact: true}).click();
+    await button('Build in 3D').click();
+    await room.getByText('Only with a yes from whoever is on the photo.').waitFor();
+    await room.getByText('This is me, or an adult who agreed to it').click();
+    await button('Build in 3D').click();
+    await room.waitFor({state: 'hidden'});
+    const {text, spec} = await current(page);
+    assert.match(text, /^woman, 30, long .*brown hair, .* eyes/);
+    assert.match(spec.skin.photo, /^[0-9a-z]+$/);
+    assert.ok(Object.values(spec.google).some(w => Math.abs(w) > .3), 'the face has no shape of its own');
+    assert.deepEqual([spec.age, spec.gender], [30, 0]);
+    assert.deepEqual(sent, []);
+    await page.waitForTimeout(1000);
+    await picture(page, '31-photo-person');
+    await page.getByRole('heading', {name: 'Same person, six outfits'}).waitFor();
+    await sheet(page, 6);
+
+    // Their skin is a picture in the file, which has the brows, so that there are none on top of it.
+    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /^Web/}).check({force: true});
+    const [download] = await Promise.all([page.waitForEvent('download', {timeout: PATIENCE}), page.getByRole('button', {name: /^Save/}).click()]), at = join(out, 'photo-person.glb');
+    await download.saveAs(at);
+    const glb = readFileSync(at), {nodes, images} = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(images.length > 2 && !nodes.some(o => /brows/i.test(o.name ?? '')), nodes.map(o => o.name).filter(name => /brows/i.test(name)).join());
+    await page.keyboard.press('Escape');
+
+    // It is still there after a reload, can be switched off, and can be taken off the device.
+    await page.reload();
+    assert.deepEqual((await current(page)).spec, spec);
+    await panel(page, 'Face');
+    await page.locator('.panel').getByRole('radio', {name: 'Skin', exact: true}).check({force: true});
+    const own = page.getByRole('switch', {name: 'Skin from the photo'});
+    assert.ok(await own.isChecked());
+    await own.uncheck({force: true});
+    assert.equal((await current(page)).spec.skin.painted, true);
+    await own.check({force: true});
+    assert.deepEqual((await current(page)).spec, spec);
+    await picture(page, '32-photo-skin');
+    await panel(page, 'Words');
+    const again = await photos(page);
+    await again.button('Delete it').click();
+    await again.button('Delete').click();
+    await page.getByText('The skins from photos were deleted from this device.').waitFor();
+    await page.keyboard.press('Escape');
+    await page.context().close();
+  });
+
+  await step('photo: on a phone the camera takes it, and stops when nobody needs it', async () => {
+    const page = await open(360, 740, {app: 'first'}), {room, button, read} = await photos(page);
+    const running = async () => { await page.waitForFunction(() => document.querySelector('dialog.photo video').videoWidth > 0); return page.evaluateHandle(() => document.querySelector('dialog.photo video').srcObject.getTracks()[0]); };
+    const stopped = track => page.waitForFunction(t => t.readyState === 'ended', track, {timeout: 5000});
+    await button('Take a photo').click();
+    let track = await running();
+    assert.deepEqual(await tooWide(page), []);
+    await picture(page, '33-photo-camera');
+    await button('Take it now').click();
+    await read();
+    await stopped(track);
+    assert.deepEqual(await tooWide(page), []);
+    await picture(page, '34-photo-phone');
+    await button('Take another').click();
+    track = await running();
+    await button('Back').click();
+    await room.waitFor({state: 'hidden'});
+    await stopped(track);
+    await page.context().close();
+  });
 
   await step('inside another page: hands out and takes the code of a person', async () => {
     await start();

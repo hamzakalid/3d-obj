@@ -29,9 +29,11 @@
 .first main { display: flex; flex-direction: column; align-items: center; min-height: 100%; padding: calc(var(--head) + 40px) 20px 0; color: var(--on-paper); }
 .first main > :not(.line) { position: relative; z-index: 1; }
 .first h1 { outline: 0; font-size: clamp(2rem, 4.2vw, 3.75rem); font-variation-settings: 'wdth' 118; letter-spacing: -.01em; text-align: center; }
-.first .box { display: flex; align-items: center; width: min(720px, 100%, var(--pw) - 40px); margin-top: 20px; padding: 8px; border-color: transparent; color: var(--ink); box-shadow: var(--lift); }
+.first .box { display: flex; align-items: center; width: min(860px, 100%, var(--pw) - 40px); margin-top: 20px; padding: 8px; border-color: transparent; color: var(--ink); box-shadow: var(--lift); }
 .first .box textarea { flex: 1; min-height: 52px; max-height: 6.875rem; padding: 8px 14px; font-variation-settings: 'wdth' 100; }
 .first .box .button { min-height: 52px; padding: 0 22px; }
+.first .box .foot { flex-wrap: nowrap; padding: 0; }
+.first .box .camera { padding: 0 16px; }
 .help { margin: 12px 0 -12px; text-align: center; } /* the line below has some air above the heads */
 
 /* People on one line: --m is how many pixels a metre is, so tall people are taller, and --words how high the words below them are. */
@@ -61,6 +63,7 @@
   .first h1 { font-size: var(--t32); font-variation-settings: 'wdth' 96; }
   .first .box { flex-direction: column; align-items: stretch; margin-top: 16px; }
   .first .box textarea { flex: none; min-height: 64px; font-size: min(var(--t24), 5.6vw); }
+  .first .box .foot .button { flex: 1 1 auto; }
   .first .head .text { width: auto; padding: 0 8px; font-size: var(--t14); }
   .help { margin: 10px 0 0; font-size: var(--t14); }
   .line { --m: clamp(96px, (100dvh - 496px) / 1.98, 196px); width: 100vw; justify-content: flex-start; padding: 6px 24px 0; overflow: auto hidden; scroll-snap-type: x proximity; scrollbar-width: none; }

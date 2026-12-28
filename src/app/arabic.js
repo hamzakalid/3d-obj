@@ -1,11 +1,11 @@
 // The words panel in Arabic, for people who write in Arabic. What the reader found out is named in English
 // ("Hair: black"); here the first part of that gets its Arabic name, and the word itself stands beside it.
 export const ENGLISH = {
-  ask: 'Describe a person', go: 'Show me six', read: 'How your words were read', six: 'Same words, six people', more: 'Six more', person: 'Person',
+  ask: 'Describe a person', go: 'Show me six', read: 'How your words were read', six: 'Same words, six people', more: 'Six more', person: 'Person', photo: 'Use a photo', outfits: 'Same person, six outfits',
   drop: word => `Leave out “${word}”`, use: word => `Use “${word}” again`, off: 'Left out', means: word => `What “${word}” means`, hint: 'tall old man, white beard'
 };
 export const ARABIC = {
-  ask: 'صف شخصًا', go: 'أرني ستة أشخاص', read: 'كيف فهمنا كلماتك', six: 'الكلمات نفسها، ستة أشخاص', more: 'ستة آخرون', person: 'الشخص',
+  ask: 'صف شخصًا', go: 'أرني ستة أشخاص', read: 'كيف فهمنا كلماتك', six: 'الكلمات نفسها، ستة أشخاص', more: 'ستة آخرون', person: 'الشخص', photo: 'من صورة', outfits: 'الشخص نفسه، ستة أزياء',
   drop: word => `اترك «${word}»`, use: word => `استعمل «${word}» من جديد`, off: 'متروكة', means: word => `معنى «${word}»`, hint: 'رجل عجوز، لحية بيضاء'
 };
 

@@ -7,7 +7,8 @@
 // (skin/zones.webp) differ in both, as they do in "A Practical Appearance Model for Dynamic Facial
 // Color" (Jimenez et al. 2010); a skin of one colour all over looks like plastic.
 import * as THREE from 'three/webgpu';
-import {skinTone} from '../lib/hueman.js';
+import {readTone, skinTone, toDisplay} from '../lib/hueman.js';
+import {fromByte, PART} from '../photo/bake.js';
 import {blemishes} from './blemishes.js';
 import {linesAt} from './tones.js';
 
@@ -56,27 +57,9 @@ function recent(library, name, key, make, keep = 3) {
 }
 
 // --- colour -----------------------------------------------------------------------
-const toLinear = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
-const toDisplay = c => c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055;
 const hexLinear = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 const mix = (a, b, t) => a + (b - a) * t;
 const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** The melanin, melanin type and blood whose skin comes closest to a linear colour. */
-function readTone(rgb) {
-  const aim = rgb.map(c => toDisplay(Math.max(1e-4, c)));
-  let best = {error: Infinity};
-  const search = (ms, ts, bs) => {
-    for (const m of ms) for (const t of ts) for (const b of bs) {
-      const c = skinTone(m, t, b), error = c.reduce((s, x, i) => s + (toDisplay(x) - aim[i]) ** 2, 0) + 4e-4 * (b - .35) ** 2;
-      if (error < best.error) best = {m, t, b, error};
-    }
-  };
-  search([.01, .018, .03, .05, .08, .12, .18, .27, .4, .6, .9], [0, .33, .67, 1], [.15, .3, .5, .8]);
-  const {m, t, b} = best, near = [-2, -1, 0, 1, 2];
-  search(near.map(k => Math.min(1, m * 1.12 ** k)), near.map(k => t + k * .08), near.map(k => b * 1.15 ** k));
-  return best;
-}
 
 /** How the colour (as logarithms) changes when melanin and blood are multiplied and the type is set. */
 function shift(tone, melanin, blood, type = tone.t) {
@@ -118,6 +101,7 @@ async function masks(library) {
       for (let i = 0, p = 0; p < data.length; i++, p += 4) if (data[p] > 5) { at.push(i); value.push(data[p] / 255); }
       out[name] = {at: Uint32Array.from(at), value: Float32Array.from(value)};
     }
+    out.size = size * size;
     return out;
   });
 }
@@ -235,19 +219,8 @@ function reliefCanvas(library, pick, size) {
 const LOW = -8, FINE = 360;
 const DISPLAY = Uint8Array.from({length: 9 * FINE}, (_, i) => Math.min(255, Math.round(255 * toDisplay(Math.exp(LOW + (i + .5) / FINE)))));
 
-/** The skin's colour at the masks' size, before make-up, stubble and pores. */
-function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips, male) {
-  const matrix = carryOver(painted, tone), n = data.length / 4;
-  const table = [0, 1, 2].map(from => [0, 1, 2].map(to => Float32Array.from({length: 256}, (_, v) =>
-    matrix[to][from] * (v - 127.5) / 127.5 * range + (from === 0 ? base[to] : 0))));
-  const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = table;
-  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    const r = data[p], g = data[p + 1], b = data[p + 2];
-    R[i] = rr[r] + gr[g] + br[b];
-    G[i] = rg[r] + gg[g] + bg[b];
-    B[i] = rb[r] + gb[g] + bb[b];
-  }
+/** Adds to [R, G, B] (as logarithms) what the zones of a face differ by. */
+function paintZones([R, G, B], tone, mask, skin, lips, male) {
   const add = (name, amount, [r, g, b]) => {
     if (!amount) return;
     const {at, value} = mask[name];
@@ -284,18 +257,60 @@ function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips,
   add('palms', .9, shift(tone, Math.min(tone.m, .05 + tone.m * .17), tone.b * 1.35));
   add('nails', 1, shift(tone, Math.min(tone.m, .03 + tone.m * .28), tone.b * 1.2).map((x, i) => x + [.10, .05, .08][i]));
   add('freckles', skin.freckles ?? 0, shift(tone, tone.m * mix(4, 2, dark) + .09, tone.b, tone.t * .5));
+}
+
+const show = x => DISPLAY[Math.min(DISPLAY.length - 1, Math.max(0, (x - LOW) * FINE | 0))];
+
+/** The skin's colour at the masks' size, before make-up, stubble and pores. */
+function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips, male) {
+  const matrix = carryOver(painted, tone), n = data.length / 4;
+  const [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = tables(matrix, base, v => (v - 127.5) / 127.5 * range);
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    const r = data[p], g = data[p + 1], b = data[p + 2];
+    R[i] = rr[r] + gr[g] + br[b];
+    G[i] = rg[r] + gg[g] + bg[b];
+    B[i] = rb[r] + gb[g] + bb[b];
+  }
+  paintZones([R, G, B], tone, mask, skin, lips, male);
   const flesh = hexLinear(FLESH).map(Math.log), {at, value} = mask.flesh;
   for (let k = 0; k < at.length; k++) {
     const i = at[k], v = value[k];
     R[i] = mix(R[i], flesh[0], v); G[i] = mix(G[i], flesh[1], v); B[i] = mix(B[i], flesh[2], v);
   }
-  const size = Math.sqrt(n), g = canvas(size, size, true), im = g.createImageData(size, size), out = im.data, top = DISPLAY.length - 1;
-  const show = x => DISPLAY[Math.min(top, Math.max(0, (x - LOW) * FINE | 0))];
+  const size = Math.sqrt(n), g = canvas(size, size, true), im = g.createImageData(size, size), out = im.data;
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     out[p] = show(R[i]);
     out[p + 1] = show(G[i]);
     out[p + 2] = show(B[i]);
     out[p + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+  return g.canvas;
+}
+
+/** [from][to][byte]: what a byte of stored detail adds to each colour, `base` included. */
+const tables = (matrix, base, read) => [0, 1, 2].map(from => [0, 1, 2].map(to => Float32Array.from({length: 256}, (_, v) =>
+  matrix[to][from] * read(v) + (from === 0 ? base[to] : 0))));
+
+/** The skin that a photo gave the head (src/photo/bake.js), in the tone asked for and with what the settings change. A canvas for the head's part of the sheet. */
+async function photoColour({blob, tone: own}, base, tone, mask, skin, lips, male) {
+  const picture = await createImageBitmap(blob), w = picture.width, g = canvas(w, w, true);
+  g.drawImage(picture, 0, 0);
+  const im = pixels(g), {data} = im, [[rr, rg, rb], [gr, gg, gb], [br, bg, bb]] = tables(carryOver(readTone(own), tone), base, fromByte);
+  // The photo shows the zones as they are by nature, so only what the settings change about them is added.
+  const n = Math.sqrt(mask.size), fields = () => [0, 1, 2].map(() => new Float32Array(mask.size)), asked = fields(), usual = fields(), solid = new Float32Array(mask.size).fill(1);
+  paintZones(asked, tone, mask, skin, lips, male);
+  paintZones(usual, tone, mask, {}, lips, male);
+  mask.flesh.at.forEach((i, k) => { solid[i] = 1 - mask.flesh.value[k]; });
+  const k = n * PART / w;
+  for (let y = 0, p = 0; y < w; y++) for (let x = 0; x < w; x++, p += 4) {
+    if (!data[p + 3]) continue;
+    const i = ((y + .5) * k | 0) * n + ((x + .5) * k | 0), r = data[p], g = data[p + 1], b = data[p + 2];
+    data[p] = show(rr[r] + gr[g] + br[b] + asked[0][i] - usual[0][i]);
+    data[p + 1] = show(rg[r] + gg[g] + bg[b] + asked[1][i] - usual[1][i]);
+    data[p + 2] = show(rb[r] + gb[g] + bb[b] + asked[2][i] - usual[2][i]);
+    data[p + 3] *= solid[i];
   }
   g.putImageData(im, 0, 0);
   return g.canvas;
@@ -408,6 +423,7 @@ async function hairOnHead(library, spec) {
  * Skin, mouth and tongue materials for a character spec (docs/DATA.md).
  * spec.skin: {color, variety, redness, nose_red, circles, lip_tone, lip_rosy, lip_shine, shine, texture, freckles, blemishes, blush, wrinkles,
  *   lips, shadow, stubble: {amount, color}, scalp: {amount, color}}
+ * spec.sheet: {blob, tone}, the skin that painter.js found for spec.skin.photo.
  */
 export async function paintSkin(library, spec, {size = library.skinSize ?? 2048} = {}) {
   const skin = spec.skin ?? {}, pick = choose(spec);
@@ -423,6 +439,8 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
   const male = spec.gender ?? 0, lips = mix(1, .6, pick.wrinkles) * mix(1, .64, male);
   const g = canvas(size);
   g.drawImage(paintColour(base, tone, painted, mask, range, skin, lips, male), 0, 0, size, size);
+
+  if (spec.sheet) g.drawImage(await photoColour(spec.sheet, base, tone, mask, skin, lips, male), 0, 0, size * PART, size * PART);
 
   const flaws = blemishes(sites, spec.seed ?? 1, skin.blemishes ?? 0);
   paintBlemishes(g, flaws, colour, tone);

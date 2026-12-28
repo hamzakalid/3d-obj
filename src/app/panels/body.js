@@ -4,7 +4,7 @@ import {h} from '../dom.js';
 
 const LOW = 140, HIGH = 210; // centimetres
 const feet = cm => { const inches = Math.round(cm / 2.54); return `${Math.floor(inches / 12)}′ ${inches % 12}″`; };
-const say = cm => `${Math.round(cm)} cm, ${feet(cm)}`;
+export const sayHeight = cm => `${Math.round(cm)} cm, ${feet(cm)}`;
 const clamp = cm => Math.min(HIGH, Math.max(LOW, Math.round(cm)));
 
 /** The handle on the red line, and the numbers beside the others. The lines themselves are printed on the paper. */
@@ -51,9 +51,9 @@ function heightChart({store, viewer, stage, overlay}, heightOf) {
   return {
     sync(spec) {
       height = heightOf(spec);
-      text.textContent = say(height);
+      text.textContent = sayHeight(height);
       handle.setAttribute('aria-valuenow', Math.round(height));
-      handle.setAttribute('aria-valuetext', say(height));
+      handle.setAttribute('aria-valuetext', sayHeight(height));
       if (!leave) return;
       stage.chart = {height: height / 100};
       place();
@@ -81,7 +81,7 @@ export const panel = {
     const {store, viewer, stage} = app, ui = controls(store);
     const heightOf = s => s.heightCm ?? Math.round(stage.subject.height * 100);
     const parts = [
-      ui.slider({label: 'Height', min: LOW, max: HIGH, step: 1, get: heightOf, set: (s, v) => { s.heightCm = v; }, say}),
+      ui.slider({label: 'Height', min: LOW, max: HIGH, step: 1, get: heightOf, set: (s, v) => { s.heightCm = v; }, say: sayHeight}),
       ui.slider({
         label: 'Weight', min: -2.5, max: 3, step: .05, ends: ['Thin', 'Heavy'], get: s => s.weight ?? 0, set: (s, v) => { s.weight = v; },
         say: v => inWords([[-1.8, 'Very thin'], [-1, 'Thin'], [-.4, 'Slim'], [.6, 'Average'], [1.6, 'Heavy'], [9, 'Very heavy']], v), wide: v => 100 + v * (v > 0 ? 16 : 14)

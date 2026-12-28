@@ -1,5 +1,6 @@
 // Has skins, eyes, cloth and hair painted in workers, so that the page keeps moving while
 // somebody new is made. Where workers are not to be had, the page paints them itself.
+import {photoOf} from '../lib/photos.js';
 import {JOBS} from './paint-jobs.js';
 import {unpack} from './parcel.js';
 
@@ -44,7 +45,8 @@ export class Painter {
   }
 
   /** kind: a name in paint-jobs.js; item: what to paint, as plain data. */
-  paint(kind, item) {
+  async paint(kind, item) {
+    if (kind === 'skin') item = {...item, sheet: await photoOf(item)}; // workers do not know of those the browser would not keep
     if (!this.workers) return JOBS[kind](this.library, item);
     return new Promise((done, fail) => {
       const id = ++this.serial;

@@ -14,6 +14,7 @@ export default defineConfig({
     // The painting workers need materials and textures, but none of the renderer.
     plugins: () => [{name: 'three-core', enforce: 'pre', resolveId: id => id === 'three/webgpu' ? fromRoot('node_modules/three/build/three.core.js') : null}]
   },
+  optimizeDeps: {include: ['@litertjs/core', '@litertjs/core/wasm/litert_wasm_compat_internal.js']}, // found late otherwise: photos are read in a worker
   server: {hmr: false, watch: null}
 });
 

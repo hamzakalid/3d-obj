@@ -1,5 +1,6 @@
 // Hair, beard and eyebrows, with their colours; and hair of single strands where the browser can draw it.
 import {nearestHair, STRAND_STYLES, supported} from '../../engine/strand-styles.js';
+import {taken} from '../character.js';
 import {controls, searchItems} from '../controls.js';
 import {h, phone} from '../dom.js';
 import {HAIR} from '../palette.js';
@@ -77,10 +78,11 @@ export const panel = {
     const strandParts = h('div.stack', strandStyle.node, strandLength.node);
 
     const beards = picks('beard', 'Beard', 'No beard'), moustaches = picks('moustache', 'Moustache', 'No moustache'), brows = picks('brows', 'Eyebrows', 'No eyebrows');
+    const own = h('p.soft.small', 'The photo gave this person their own eyebrows. To choose others, turn off “Skin from the photo” under Face, Skin.');
     const views = {
       hair: h('div.stack', h('section', h('div.row.between.wrap', h('h3', 'Style'), lengths.node), find.node, styles.node), h('section.stack', strands.node, strandParts)),
       beard: h('div.stack', h('section', h('h3', 'Beard'), beards.node), h('section', h('h3', 'Moustache'), moustaches.node)),
-      brows: h('section', h('h3', 'Eyebrows'), brows.node)
+      brows: h('section', h('h3', 'Eyebrows'), own, brows.node)
     };
     const parts = ui.choice({label: 'Which hair', hideLabel: true, options: [['hair', 'Hair'], ['beard', 'Beard, moustache'], ['brows', 'Eyebrows']], get: () => part, choose: show});
     const all = [colour, lengths, styles, strands, strandStyle, strandLength, beards, moustaches, brows, parts];
@@ -88,6 +90,7 @@ export const panel = {
       for (const p of all) p.sync(spec);
       colour.node.disabled = !(part === 'hair' && spec.strands) && !spec.hair?.some(i => part === 'hair' ? kindOf(i) !== 'lashes' : PARTS[part].includes(kindOf(i))); // nothing there to dye
       strandParts.hidden = !ok || !spec.strands;
+      own.hidden = !taken(spec) || spec.skin.painted;
     };
     const scroll = h('div.scroll', h('div.stack', colour.node, Object.values(views)));
     function show(next) {

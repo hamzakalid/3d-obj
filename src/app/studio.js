@@ -6,11 +6,11 @@ import {Portraits} from '../engine/portraits.js';
 import {LIGHTS} from '../engine/set.js';
 import {graphicsSupport} from '../engine/stage.js';
 import {load, parsePak} from '../lib/pak.js';
-import {carryOver, findCode, isAmendment, packLink} from './character.js';
+import {carryOver, findCode, isAmendment, taken} from './character.js';
 import {still} from './dom.js';
 import {frame} from './frame.js';
 import {Likeness} from './likeness.js';
-import {newSeed, PersonReader, sixFrom} from './reader.js';
+import {newSeed, PersonReader} from './reader.js';
 import {codeWindow, remember} from './share.js';
 import {Store} from './store.js';
 import {thumbs} from './thumbs.js';
@@ -33,7 +33,7 @@ const loadBody = (library, tell) => load(`${library.base}body.pak`, async respon
  * Loads everything and resolves with the app. tell(share): how far it is, 0 .. 1.
  * first: a promise for whom to show first, {packed} or {text}, so that their things can be loaded meanwhile.
  * lost(): called when the graphics card stops answering, which happens on small devices while things are still coming in, too.
- * page: what the page has already: {say, theme, kept, people, credits, home}.
+ * page: what the page has already: {say, theme, kept, people, credits, photo, home}.
  */
 export async function studio({canvas, first, lost, tell, page}) {
   const support = await graphicsSupport();
@@ -100,13 +100,15 @@ class App {
     if (!isAmendment(last.text, text)) return this.show({text});
     // What was set by hand stays.
     const {seed, choices} = last, {spec, chips, notes} = reader.read(text, seed, choices);
-    store.set({...last, text, chips, notes, six: sixFrom(seed), spec: carryOver(reader.read(last.text, seed, choices).spec, spec, last.spec, this.catalogues.hair)});
+    const next = {...last, text, chips, notes, spec: carryOver(reader.read(last.text, seed, choices).spec, spec, last.spec, this.catalogues.hair)};
+    store.set({...next, six: reader.six(next)});
   }
 
-  /** Six more people for the same words. */
+  /** Six more people for the same words, or six more outfits for somebody from a photo. */
   more() {
-    const {store, reader} = this, {text, choices} = store.state, seed = newSeed();
-    store.set({...store.state, seed, six: sixFrom(seed), ...reader.read(text, seed, choices)});
+    const {store, reader} = this, {text, choices, spec} = store.state, seed = newSeed(), read = reader.read(text, seed, choices);
+    const next = {...store.state, seed, ...read, ...(taken(spec) && {spec: {...spec, seed, wear: read.spec.wear}})};
+    store.set({...next, six: reader.six(next)});
   }
 
   /** One of the six comes onto the stage. What was changed on the others by hand is kept. */
@@ -123,8 +125,9 @@ class App {
     if (option === null) delete choices[id];
     else choices[id] = option;
     const next = reader.read(text, seed, choices);
-    store.set({...store.state, choices, chips: next.chips, notes: next.notes, six: store.state.six.map(p => ({seed: p.seed})),
-      spec: carryOver(reader.read(text, seed, old).spec, next.spec, spec, this.catalogues.hair)});
+    const state = {...store.state, choices, chips: next.chips, notes: next.notes, spec: carryOver(reader.read(text, seed, old).spec, next.spec, spec, this.catalogues.hair)};
+    const all = reader.six(state);
+    store.set({...state, six: store.state.six.map(({seed: s}) => all.find(p => p.seed === s) ?? {seed: s})});
   }
 
   /** Hangs the paper and sets the light. */
@@ -154,7 +157,7 @@ class App {
   }
 
   async writeLink() {
-    const job = ++this.packing, packed = await packLink(this.store.state);
+    const job = ++this.packing, packed = await this.reader.pack(this.store.state);
     if (job !== this.packing) return;
     this.code = `p-${packed}`;
     remember(this.code);
