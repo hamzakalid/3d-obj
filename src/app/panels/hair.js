@@ -1,7 +1,8 @@
 // Hair, beard and eyebrows, with their colours; and hair of single strands where the browser can draw it.
 import {nearestHair, STRAND_STYLES, supported} from '../../engine/strand-styles.js';
+import {BEARD, BEARDS, grows, LIMITS, nearestBeard} from '../../lib/beard-map.js';
 import {taken} from '../character.js';
-import {controls, searchItems} from '../controls.js';
+import {controls, inWords, searchItems} from '../controls.js';
 import {h, phone} from '../dom.js';
 import {HAIR} from '../palette.js';
 
@@ -38,9 +39,10 @@ export const panel = {
     // One set of colours for whichever part is on show. What had the colour of the hair goes along with it.
     const colour = ui.swatches({
       label: 'Colour', colors: HAIR,
-      get: s => (part === 'hair' ? mainColour(s) : PARTS[part].map(kind => worn(s, kind)?.color).find(Boolean)),
+      get: s => (part === 'hair' ? mainColour(s) : part === 'beard' && grows(s.beard) ? s.beard.color ?? BEARD.color : PARTS[part].map(kind => worn(s, kind)?.color).find(Boolean)),
       set: (s, v) => {
         const old = mainColour(s);
+        if (part === 'beard' && grows(s.beard)) s.beard.color = v;
         for (const i of s.hair ?? []) if (PARTS[part].includes(kindOf(i)) || (part === 'hair' && kindOf(i) !== 'lashes' && (!i.color || i.color === old))) i.color = v;
         if (part === 'hair' && s.strands) s.strands.color = v;
       }
@@ -79,16 +81,57 @@ export const panel = {
 
     const beards = picks('beard', 'Beard', 'No beard'), moustaches = picks('moustache', 'Moustache', 'No moustache'), brows = picks('brows', 'Eyebrows', 'No eyebrows');
     const own = h('p.soft.small', 'The photo gave this person their own eyebrows. To choose others, turn off “Skin from the photo” under Face, Skin.');
+
+    // A beard of single hairs: how much grows where, and how long.
+    const plain = ({id, name, like, ...numbers}) => numbers, cards = s => [worn(s, 'beard'), worn(s, 'moustache')];
+    const grown = ui.toggle({
+      label: 'Every hair on its own', hint: 'Grown from the skin, hair by hair. Files get the nearest usual beard.', get: s => grows(s.beard),
+      set: on => store.edit(s => {
+        const [beard, moustache] = cards(s), color = beard?.color ?? moustache?.color ?? s.beard?.color ?? mainColour(s) ?? BEARD.color;
+        if (on) {
+          const like = BEARDS.find(b => b.like.includes(beard?.id)), lip = BEARDS.find(b => b.like.includes(moustache?.id));
+          s.beard = {...BEARD, ...plain(like ?? (lip ? BEARDS.find(b => b.id === 'moustache') : BEARDS.find(b => b.id === 'short'))), ...(lip && {lip: 1, lip_length: lip.lip_length}), color};
+        } else {
+          const near = nearestBeard(s.beard);
+          for (const kind of ['beard', 'moustache']) wear(s, kind, near?.like.find(id => kindOf({id}) === kind) ?? null);
+          for (const i of s.hair) if (PARTS.beard.includes(kindOf(i))) i.color = color;
+          s.beard = null;
+        }
+      })
+    });
+    const shape = ui.choice({
+      label: 'Beard', options: BEARDS.map(b => [b.id, b.name]), get: s => nearestBeard(s.beard)?.id,
+      choose: id => store.edit(s => { s.beard = {...BEARD, grey: s.beard?.grey ?? 0, color: s.beard?.color ?? BEARD.color, ...plain(BEARDS.find(b => b.id === id))}; })
+    });
+    const much = [[.03, 'none'], [.3, 'sparse'], [.7, 'medium'], [1.1, 'dense']];
+    const amount = (key, label) => ui.slider({label, min: 0, max: 1, step: .01, get: s => s.beard?.[key] ?? 0, set: (s, v) => { (s.beard ??= {...BEARD})[key] = v; }, say: v => inWords(much, v)});
+    // Lengths go from stubble to a long beard, so each step is a share of what there is.
+    const long = (key, label) => {
+      const [least, most] = LIMITS[key], span = Math.log(most / least);
+      return ui.slider({
+        label, min: 0, max: 1, step: .005, get: s => Math.log((s.beard?.[key] ?? BEARD[key]) / least) / span,
+        set: (s, t) => { const mm = least * Math.exp(t * span); (s.beard ??= {...BEARD})[key] = Math.round(mm * (mm < 10 ? 10 : 1)) / (mm < 10 ? 10 : 1); },
+        say: (t, s) => { const mm = s.beard?.[key] ?? BEARD[key]; return mm < 10 ? `${mm.toFixed(1)} mm` : `${Math.round(mm) / 10} cm`; }
+      });
+    };
+    const share = (key, label, steps) => ui.slider({label, min: 0, max: 1, step: .01, get: s => s.beard?.[key] ?? BEARD[key], set: (s, v) => { (s.beard ??= {...BEARD})[key] = v; }, say: v => inWords(steps, v)});
+    const hairs = [amount('lip', 'Moustache'), long('lip_length', 'Moustache length'), amount('chin', 'Chin'), amount('jaw', 'Jaw'), amount('cheeks', 'Cheeks'), amount('neck', 'Neck'), long('length', 'Beard length'),
+      share('curl', 'Curl', [[.15, 'straight'], [.45, 'wavy'], [.75, 'curly'], [1.1, 'coily']]), share('grey', 'Grey hairs', [[.03, 'none'], [.3, 'a few'], [.7, 'salt and pepper'], [1.1, 'mostly grey']])];
+    const single = h('section.stack', shape.node, hairs.map(c => c.node)), usual = h('div.stack', h('section', h('h3', 'Beard'), beards.node), h('section', h('h3', 'Moustache'), moustaches.node));
+    const scanned = h('p.soft.small', 'The scan showed where this beard grows. The sliders thin it out or let it grow further.');
     const views = {
       hair: h('div.stack', h('section', h('div.row.between.wrap', h('h3', 'Style'), lengths.node), find.node, styles.node), h('section.stack', strands.node, strandParts)),
-      beard: h('div.stack', h('section', h('h3', 'Beard'), beards.node), h('section', h('h3', 'Moustache'), moustaches.node)),
+      beard: h('div.stack', h('section.stack', grown.node, scanned), single, usual),
       brows: h('section', h('h3', 'Eyebrows'), own, brows.node)
     };
     const parts = ui.choice({label: 'Which hair', hideLabel: true, options: [['hair', 'Hair'], ['beard', 'Beard, moustache'], ['brows', 'Eyebrows']], get: () => part, choose: show});
-    const all = [colour, lengths, styles, strands, strandStyle, strandLength, beards, moustaches, brows, parts];
+    const all = [colour, lengths, styles, strands, strandStyle, strandLength, beards, moustaches, brows, parts, grown, shape, ...hairs];
     const sync = ({spec}) => {
       for (const p of all) p.sync(spec);
-      colour.node.disabled = !(part === 'hair' && spec.strands) && !spec.hair?.some(i => part === 'hair' ? kindOf(i) !== 'lashes' : PARTS[part].includes(kindOf(i))); // nothing there to dye
+      single.hidden = !grows(spec.beard);
+      usual.hidden = !single.hidden;
+      scanned.hidden = single.hidden || !taken(spec) || spec.skin.painted;
+      colour.node.disabled = !(part === 'hair' && spec.strands) && !(part === 'beard' && grows(spec.beard)) && !spec.hair?.some(i => part === 'hair' ? kindOf(i) !== 'lashes' : PARTS[part].includes(kindOf(i))); // nothing there to dye
       strandParts.hidden = !ok || !spec.strands;
       own.hidden = !taken(spec) || spec.skin.painted;
     };

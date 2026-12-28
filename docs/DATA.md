@@ -41,19 +41,41 @@ Labels, limits, ready-made parts, feelings and the main sliders, which move seve
 `test/unit/faces.test.js` checks that they fit the packs.
 
 ## photo/
-What reads a photo, loaded when somebody brings one; `pipeline/s04_photo.py` makes all but the last. `src/photo` works with it, in this order:
+What reads photos, loaded when somebody brings one; `pipeline/s04_photo.py` makes all but the last. `src/photo` works with it, in this order:
 1. `look.js` finds the largest face (`faces.tflite`, MediaPipe), marks 729 points of the head with an error for each (`points.tflite`,
-   Google's landmark model for GNM) and tells hair, skin, clothes and things apart (`areas.tflite`, MediaPipe).
-2. `fit.js` finds the camera, the directions of GNM's head and those of the face it makes, that put the points where the photo has them.
-   `points.pak` holds how each point moves with every direction, and `zones`, what each spot of the skin's sheet belongs to.
-   What belongs to the face it makes is left out of the person.
-3. `bake.js` lays the photo on the skin of the fitted head, takes the light out, fills what is hidden from the other side of the face, and
-   keeps the difference to the average colour, as `skin.js` does with the painted skins.
-4. `groom.js` compares the outline of the hair with `hair.json`, all hairstyles from the front as a grid of digits (0 none .. 9 all),
-   which `node tools/hair-shapes.mjs` draws, and names beard and eyes. `words.js` says it all in words, which choose the clothes.
+   Google's landmark model for GNM) and tells hair, skin, clothes and things apart (`areas.tflite`, MediaPipe). `follow()` does only the
+   points, from where the head was in the picture before: that is fast enough to follow a head in a film.
+2. `views.js` names the six views of a scan (front, half and far to each side, chin up) and says which one a picture shows.
+   `poseOf()` in `fit.js` tells which way a head is turned from its points alone, in degrees, against the average head.
+3. `fit.js` finds one head for all views: the camera of each, the directions of GNM's head and, for each view, those of the face it makes,
+   that put the points where the photos have them. `points.pak` holds how each point moves with every direction, and `zones`, what each
+   spot of the skin's sheet belongs to. What belongs to the face a view makes is left out of the person.
+4. `bake.js` lays every view on the skin of the fitted head (`unwrap`), takes its light out (`unlight`) and joins them (`merge`): the slow
+   changes of colour come from all views that show a spot, the fine ones from the one view that looks at it most squarely, so that
+   nothing is blurred by adding up.
+   What no view shows is filled from the other side of the face. `findMarks` finds the small dark marks that are in more than one view or
+   clear in one, so that they are kept as they are and raised a little. What is kept is the difference to the average colour, as `skin.js`
+   does with the painted skins. With more than one view the head's sheet is twice as fine (2048 pixels).
+5. `groom.js` compares the outline of the hair with `hair.json`, all hairstyles from the front as a grid of digits (0 none .. 9 all),
+   which `node tools/hair-shapes.mjs` draws, and names the eyes. `readBeard` reads facial hair from the joined skin: where beards grow
+   (`src/lib/beard-map.js`), how much darker than the plain skin beside it and how uneven each spot is. That gives a map of how densely hair
+   grows, how much of lip, chin, jaw, cheeks and neck it covers, how thick it is and its colour. `beardReach` measures how far a beard hangs
+   below the chin, and `beardOf` makes the `beard` of the spec from both. `words.js` says it all in words, which choose the clothes.
 
-`jobs.js` does the work, in `worker.js` or, where workers are not to be had, on the page. The photo is not kept. The skin is, as `{blob, tone}` in the
-database `anybody` of this browser (`src/lib/photos.js`), at most 40 of them.
+`jobs.js` does the work, in `worker.js` or, where workers are not to be had, on the page: `load`, `stand` (takes the average head, for
+`poseOf`), `look`, `track` (one picture of a film), `fit`, `bake`. `src/app/photo-desk.js` is the room around it: it keeps the best picture
+of each view, by how near it is to the view and how crisp. Photos and films are not kept. The skin is, as
+`{blob, tone, marks: [[u, v, radius, strength]], beard: {map, lip, chin, jaw, cheeks, neck} | null}` in the database `anybody` of this browser
+(`src/lib/photos.js`), at most 40 of them. `map` is one byte for each cell of `FIELD` in `beard-map.js`.
+
+## Beards of single hairs
+`spec.beard` grows a beard on the skin instead of putting a mesh on it. `src/lib/beard-map.js` says where on the head's sheet the parts are
+(`partsAt`), has the beards to start from (`BEARDS`, each with `like`: the usual mesh that looks most like it) and `densityOf(beard, own)`:
+how densely hair grows at a spot, from the sliders and, for somebody from a scan, from their own map. `src/engine/beard.js` (`growBeard`)
+scatters roots over the triangles of the fitted head by that density and makes each hair a narrow strip of a few segments that leaves the
+skin along its slope, bends down, curls, and has its own shade; it is bound to the head like any hair mesh and follows the face.
+`belowBeard` in `skin.js` darkens the skin below, which is all that very short stubble is. Files cannot hold it, see `withoutGrown` in
+`src/export/gather.js`.
 
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
@@ -215,6 +237,8 @@ What the text parser produces, the panel edits and `Human.build` draws:
                                  // photo: id of a skin from a photo on this device, painted instead where it is missing or `painted: true`
   eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint; white: -1 tired .. 1 bright
   hair: [{id, color}],           // hair, brows, lashes, beard, each from hair/index.json
+  beard: null,                   // or a beard of single hairs: {lip, chin, jaw, cheeks, neck: 0 .. 1 (how much of each part),
+                                 // length, lip_length: millimetres, curl, grey: 0 .. 1, color}; then `hair` has no beard
   strands: null,                 // {style, length: 'short'|'medium'|'long', color}: WebGPU strand hair instead of a
                                  // hair mesh, styles in src/engine/strand-styles.js. `hair` is worn without WebGPU
   wear: [{id, colors: {region: '#hex'}}],

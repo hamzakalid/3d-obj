@@ -47,6 +47,7 @@ export function unpack({body, textures}, known = new Map()) {
     if (!image) return [id, known.get(id)];
     const t = image.data ? new THREE.DataTexture(image.data, image.width, image.height) : new THREE.Texture(image);
     Object.assign(t, set, {needsUpdate: true});
+    if (set.userData.part) t.repeat.setScalar(1 / set.userData.part); // the picture of a part of a sheet, in its upper left corner
     if (set.userData.shared) known.set(id, t);
     return [id, t];
   }));

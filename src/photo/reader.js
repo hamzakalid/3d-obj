@@ -12,7 +12,7 @@ export class PhotoReader {
     this.library = library;
     this.jobs = new Map(); // that the worker was asked for
     this.serial = 0;
-    this.worker = this.own = null; // own: a promise of the jobs, done on the page
+    this.worker = this.own = this.stood = null; // own: a promise of the jobs, done on the page; stood: see stand()
   }
 
   get base() { return new URL(this.library.base, document.baseURI).href; }
@@ -41,6 +41,7 @@ export class PhotoReader {
       this.jobs.clear();
       this.worker?.terminate();
       this.worker = null;
+      this.stood = null;
       if (answered) return waiting.forEach(job => job.fail(error)); // it ran out of something; whoever asks next gets a new one
       this.own ??= import('./jobs.js').then(m => m.photoJobs(this.base), problem => { this.own = null; throw problem; }); // it does not start here
       for (const job of waiting) this.here(job).then(job.done, job.fail);
@@ -64,18 +65,27 @@ export class PhotoReader {
   rest() {
     if (this.jobs.size) return;
     this.worker?.terminate();
-    this.worker = this.own = null;
+    this.worker = this.own = this.stood = null;
   }
+
+  /** Tells whoever does the jobs what an average head is like, so that look() and track() can say which way one is turned. */
+  stand() {
+    return this.stood ??= this.library.body(ALL).then(model => this.ask('stand', {base: shapeOf(model, {...PLAIN, gender: .5, age: 30, heightCm: 170, weight: 0}).V})).catch(error => { this.stood = null; throw error; });
+  }
+
+  /** One picture of a film, small: {box, turn, sure, tall} or null. box: what the picture before gave. */
+  track(picture, box = null) { return this.ask('track', {picture, box}); }
 
   /** Loads the models; heard(share): how much has come, 0 .. 1. */
   load(heard) { return this.ask('load', null, heard); }
 
-  /** What there is to see on a picture {data (RGBA), width, height}, or {trouble}. */
+  /** What there is to see on a picture {data (RGBA), width, height}, or {trouble}. With turn, after stand(). */
   look(picture) { return this.ask('look', {picture}); }
 
   /**
    * shots: [{picture, looked}], the one from the front first; about: {gender, age, heightCm, weight}; tell('fit' or 'skin'): what is being done.
-   * Resolves with what the photos give: {google, sheet: {blob, tone}, skin, eyes, hair: {ids, colour}, beard, covered, glasses, top, turn (radians)}, or {trouble}.
+   * Resolves with what the photos give: {google, sheet: {blob, tone, marks, beard}, skin, eyes, hair: {ids, colour}, beard (as in a spec, or null), marks (how many),
+   * covered, glasses, top, turn (radians)}, or {trouble}.
    */
   async build(shots, about, tell = () => {}) {
     const {library} = this, plain = {...PLAIN, ...about};
@@ -86,12 +96,12 @@ export class PhotoReader {
     tell('skin');
     const {uv, vmap, index} = model.a, {start, count} = model.meta.groups.find(g => g.name === 'skin');
     const views = shots.map(({picture, looked}, i) => ({picture, looked, photo: photos[i], V: shapeOf(model, {...plain, google: {...head, ...photos[i].face}}).V}));
-    const {sheet, size, tone, trouble, hair, ...rest} = await this.ask('bake', {views, geometry: {uv, vmap, index: index.slice(start, start + count)}, triangles: model.triangles, gender: about.gender, age: about.age});
+    const {sheet, size, tone, trouble, hair, marks, beard, seen: _, ...rest} = await this.ask('bake', {views, geometry: {uv, vmap, index: index.slice(start, start + count)}, triangles: model.triangles, gender: about.gender, age: about.age});
     if (trouble) return {trouble};
     const round = w => Math.round(Math.max(-LIFT, Math.min(LIFT, w)) * 1000) / 1000;
     return {
       ...rest, google: Object.fromEntries(Object.entries(head).map(([name, w]) => [name, round(w)]).filter(([, w]) => w)), error: photos[0].error, turn: Math.acos(Math.max(-1, Math.min(1, -photos[0].R[8]))),
-      sheet: {blob: await encode(sheet, size), tone},
+      sheet: {blob: await encode(sheet, size), tone, marks, beard: beard?.own ?? null}, beard: beard && {...beard, own: undefined}, marks: marks.length, views: shots.length, sharp: size > 1024,
       hair: {ids: matchHair(hair, shapes, styles.filter(s => s.kind === 'hair'), about.gender).slice(0, 6).map(m => m.id), colour: hair.colour}
     };
   }
@@ -112,10 +122,9 @@ export async function personOf(dressed, got, about, catalogue) {
   const color = hair.colour ?? dressed.hair.find(h => kind(h.id) === 'hair')?.color ?? '#241c17', bald = !hair.ids.length && !covered;
   const own = dressed.hair.filter(h => ['lashes', 'brows'].includes(kind(h.id))).map(h => (kind(h.id) === 'brows' ? {...h, color} : h));
   if (!bald) own.unshift({id: hair.ids[0] ?? dressed.hair.find(h => kind(h.id) === 'hair')?.id ?? 'buzz', color});
-  own.push(...beard.ids.map(id => ({id, color})));
   const {sculpt, muscles, look, strands, ...rest} = dressed;
   return {
-    ...rest, ...about, ancestry: {}, features: 0, uneven: 0, google, eyes: {color: eyes}, hair: own, strands: null, expression: {},
+    ...rest, ...about, ancestry: {}, features: 0, uneven: 0, google, eyes: {color: eyes}, hair: own, beard: beard ? Object.fromEntries(Object.entries(beard).filter(([, v]) => v !== undefined)) : null, strands: null, expression: {},
     skin: {color: skin, photo, ...(bald && {scalp: {amount: 0}})}
   };
 }

@@ -24,6 +24,7 @@ import {BufferGeometry, BufferAttribute} from 'three/webgpu';
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import {normalsOf} from '../engine/body.js';
 import {finishNormals, follow} from '../engine/bound.js';
+import {grows, nearestBeard} from '../lib/beard-map.js';
 import {shapeOf} from '../engine/build.js';
 import {atRest, lidsOf} from '../engine/face.js';
 import {Human} from '../engine/human.js';
@@ -47,6 +48,14 @@ async function withoutStrands(library, spec) {
   const index = await library.index('hair'), {style, length, color} = spec.strands;
   const near = nearestHair(style, length, index), hair = (spec.hair ?? []).filter(h => index.find(i => i.id === h.id)?.kind !== 'hair');
   return {...spec, strands: null, hair: near ? [{id: near.id, color}, ...hair] : hair};
+}
+
+/** Nor can a file hold a beard of single hairs, which would be larger than all the rest: it gets the usual beard that is most like it. */
+async function withoutGrown(library, spec) {
+  if (!grows(spec.beard)) return spec;
+  const index = await library.index('hair'), kind = id => index.find(i => i.id === id)?.kind, {color} = spec.beard;
+  const like = nearestBeard(spec.beard).like.filter(kind), hair = (spec.hair ?? []).filter(h => !['beard', 'moustache'].includes(kind(h.id)));
+  return {...spec, beard: null, hair: [...hair, ...like.map(id => (color ? {id, color} : {id}))]};
 }
 
 const numbers = (attribute, size) => {
@@ -198,7 +207,8 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
   human.lively = false; // or loops would not close
   try {
     await next('Building the person…');
-    const plain = await withoutStrands(library, spec), calm = face === 'neutral' ? atRest(plain) : plain;
+    const usual = await withoutGrown(library, await withoutStrands(library, spec)), plain = usual.skin?.photo ? {...usual, skin: {...usual.skin, oneSheet: true}} : usual; // see paintSkin()
+    const calm = face === 'neutral' ? atRest(plain) : plain;
     if (calm !== plain) await library.body(plain);
     await human.build(calm);
     const [wear, hair, anim] = await Promise.all(['wear', 'hair', 'anim'].map(f => library.index(f)));

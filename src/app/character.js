@@ -1,5 +1,6 @@
 // The character spec on its way through the app: checking, comparing, packing into a link.
 // No DOM and no three.js here.
+import {BEARD, BEARDS, grows, LIMITS as BEARD_LIMITS, PARTS as BEARD_PARTS} from '../lib/beard-map.js';
 import {isPhotoId} from '../lib/photos.js';
 import {FACE_RULES, put} from './faces.js';
 
@@ -40,6 +41,16 @@ function checkSkin(raw) {
   return skin;
 }
 
+/** A beard of single hairs: how much of it grows where, how long and what like; null for none. */
+function checkBeard(raw) {
+  if (!isObject(raw)) return null;
+  const beard = {};
+  for (const key of [...BEARD_PARTS, 'curl', 'grey']) if (Number.isFinite(raw[key])) beard[key] = between(raw[key], [0, 1]);
+  for (const [key, range] of Object.entries(BEARD_LIMITS)) if (Number.isFinite(raw[key])) beard[key] = between(raw[key], range);
+  if (isColor(raw.color)) beard.color = raw.color;
+  return grows(beard) ? beard : null;
+}
+
 /** Weights by name, each within its own range; null where nothing is set. */
 function checkWeights(raw, rules) {
   const good = Object.entries(isObject(raw) ? raw : {}).filter(([k, v]) => Object.hasOwn(rules, k) && Number.isFinite(v)).map(([k, v]) => [k, between(v, rules[k])]).filter(([, v]) => v);
@@ -73,6 +84,7 @@ export function checkSpec(raw, {wear, hair, anim, expressions, strandStyles = []
     const good = (item.regions ?? []).map(r => r.name).filter(name => isObject(colors) && Object.hasOwn(colors, name) && isColor(colors[name]));
     return good.length ? {id, colors: Object.fromEntries(good.map(name => [name, colors[name]]))} : {id};
   });
+  spec.beard = checkBeard(raw.beard);
   const s = raw.strands, style = isObject(s) && strandStyles.find(i => i.id === s.style);
   const lengths = Object.keys(style ? style.lengths : {});
   spec.strands = style ? {style: style.id, length: lengths.find(l => l === s.length) ?? lengths[0], ...(isColor(s.color) && {color: s.color})} : null;
@@ -90,6 +102,17 @@ export function checkScene(raw, lights) {
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A beard of single hairs with its beard or its moustache changed to look like one of the usual ones ({id, color}), or taken off. */
+export function beardLike(beard, kind, item) {
+  const like = item && BEARDS.find(b => b.like.includes(item.id)), next = {...BEARD, ...beard, ...(item?.color && {color: item.color})};
+  if (kind === 'moustache') Object.assign(next, {lip: like ? 1 : 0}, like && {lip_length: like.lip_length});
+  else {
+    for (const key of ['chin', 'jaw', 'cheeks', 'neck']) next[key] = like?.[key] ?? 0;
+    if (like) Object.assign(next, {length: like.length, curl: like.curl}, like.lip > 0 && {lip: like.lip, lip_length: like.lip_length});
+  }
+  return grows(next) ? next : null;
+}
 const byKind = (list, hair) => Object.fromEntries((list ?? []).map(i => [hair.find(h => h.id === i.id)?.kind ?? 'hair', i]));
 
 /**
@@ -103,6 +126,8 @@ export function carryOver(before, after, current, hair) {
       const a = byKind(before.hair, hair), b = byKind(after.hair, hair), c = byKind(out.hair, hair);
       for (const kind of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[kind], b[kind])) c[kind] = b[kind];
       out.hair = Object.values(c).filter(Boolean);
+      // Whoever has a beard of single hairs gets what the words say about it as one, too.
+      if (grows(out.beard)) for (const kind of ['beard', 'moustache']) if (!same(a[kind], b[kind])) out.beard = beardLike(out.beard, kind, b[kind]);
     } else if ((key === 'skin' || key === 'eyes') && isObject(after[key])) {
       for (const k of new Set([...Object.keys(before[key] ?? {}), ...Object.keys(after[key])])) {
         if (!same(before[key]?.[k], after[key][k])) (out[key] ??= {})[k] = after[key][k];

@@ -64,7 +64,9 @@ export function boundGeometry(pak, model, V) {
   const P = fitTo(pak, model, V);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
-  finishNormals(geometry, pak);
+  if (a.normal) geometry.setAttribute('normal', new THREE.BufferAttribute(a.normal, 3)); // hairs that were grown on this very body
+  else finishNormals(geometry, pak);
+  if (a.color) geometry.setAttribute('color', new THREE.BufferAttribute(a.color, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2, a.uv instanceof Uint16Array));
   geometry.setAttribute('skinIndex', new THREE.BufferAttribute(a.skinIndex, 4));
   geometry.setAttribute('skinWeight', new THREE.BufferAttribute(a.skinWeight, 4, true));

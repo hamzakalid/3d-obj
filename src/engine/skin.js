@@ -8,6 +8,7 @@
 // Color" (Jimenez et al. 2010); a skin of one colour all over looks like plastic.
 import * as THREE from 'three/webgpu';
 import {readTone, skinTone, toDisplay} from '../lib/hueman.js';
+import {densityOf, grows, PARTS} from '../lib/beard-map.js';
 import {fromByte, PART} from '../photo/bake.js';
 import {blemishes} from './blemishes.js';
 import {linesAt} from './tones.js';
@@ -316,9 +317,21 @@ async function photoColour({blob, tone: own}, base, tone, mask, skin, lips, male
   return g.canvas;
 }
 
+/**
+ * What lies below a beard of single hairs, as opacity on the head's part of the sheet: the shade among them and hairs too short to stand out.
+ * With a photo (own) only what is asked for beyond it. Returns {under, bare}; bare: where a photo has a beard that is to go, or null.
+ */
+async function belowBeard(library, beard, own) {
+  const side = 1024, make = pick => { const g = canvas(side, side, true), im = g.createImageData(side, side); for (let y = 0, p = 3; y < side; y++) for (let x = 0; x < side; x++, p += 4) im.data[p] = 255 * pick((x + .5) / side, (y + .5) / side); g.putImageData(im, 0, 0); return g.canvas; };
+  const asked = densityOf(beard, own), dense = u => Math.min(1, u) ** 1.7, {height} = await pores(library, 1024), rough = (u, v) => Math.min(1, Math.max(.3, .9 + (128 - height[(v * side | 0) * 1024 + (u * side | 0)]) / 45));
+  if (!own) return {under: make((u, v) => dense(asked(u, v)) * rough(u, v)), bare: null};
+  const had = densityOf(own, own), less = PARTS.some(k => (beard[k] ?? 0) < (own[k] ?? 0) - .02);
+  return {under: make((u, v) => dense(Math.max(0, asked(u, v) - had(u, v))) * rough(u, v)), bare: less ? make((u, v) => { const h = had(u, v); return h > .03 ? Math.min(1, h * 3) * Math.max(0, 1 - asked(u, v) / h) : 0; }) : null};
+}
+
 /** Moles, spots, warts and the like on the skin's colour. */
-function paintBlemishes(g, list, colour, tone) {
-  const size = g.canvas.width, dark = step(.06, .55, tone.m);
+function paintBlemishes(g, list, colour, tone, size) {
+  const dark = step(.06, .55, tone.m);
   // What a canvas set to "multiply" needs to change the tone by so much (as logarithms), on light and on dark skin.
   const by = (light, deep) => {
     const c = light.map((x, i) => toDisplay(colour[i] * Math.exp(mix(x, deep[i], dark))) / toDisplay(colour[i]));
@@ -423,7 +436,9 @@ async function hairOnHead(library, spec) {
  * Skin, mouth and tongue materials for a character spec (docs/DATA.md).
  * spec.skin: {color, variety, redness, nose_red, circles, lip_tone, lip_rosy, lip_shine, shine, texture, freckles, blemishes, blush, wrinkles,
  *   lips, shadow, stubble: {amount, color}, scalp: {amount, color}}
- * spec.sheet: {blob, tone}, the skin that painter.js found for spec.skin.photo.
+ * spec.sheet: {blob, tone, marks, beard}, the skin that painter.js found for spec.skin.photo. spec.skin.oneSheet: no picture of its own for the
+ *   head, for files, whose materials each have one picture for all of the skin.
+ * Returns {material, head: the same with a finer picture for the head alone, whose uvs run over a quarter of the sheet, or nothing, mouth, tongue}.
  */
 export async function paintSkin(library, spec, {size = library.skinSize ?? 2048} = {}) {
   const skin = spec.skin ?? {}, pick = choose(spec);
@@ -437,49 +452,79 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
   // Makes up for pores, shading and the warm light, so the face as a whole shows the colour asked for.
   const dark = step(.3, .8, tone.m), base = colour.map((c, i) => Math.log(Math.max(4e-4, c * mix([1.05, 1.11, 1.18][i], .96, dark))));
   const male = spec.gender ?? 0, lips = mix(1, .6, pick.wrinkles) * mix(1, .64, male);
-  const g = canvas(size);
-  g.drawImage(paintColour(base, tone, painted, mask, range, skin, lips, male), 0, 0, size, size);
-
-  if (spec.sheet) g.drawImage(await photoColour(spec.sheet, base, tone, mask, skin, lips, male), 0, 0, size * PART, size * PART);
-
-  const flaws = blemishes(sites, spec.seed ?? 1, skin.blemishes ?? 0);
-  paintBlemishes(g, flaws, colour, tone);
-
-  // spread: how far (pixels) the mask is smeared out to all sides
-  const layer = async (name, color, amount, hairs, spread = 0) => {
-    if (!color || !amount) return;
-    const shape = await stencil(library, name, hairs), top = canvas(shape.width);
-    top.fillStyle = color;
-    top.fillRect(0, 0, shape.width, shape.width);
-    top.globalCompositeOperation = 'destination-in';
-    top.drawImage(shape, 0, 0);
-    g.globalAlpha = Math.min(1, amount);
-    for (let i = 0, n = spread ? 8 : 1; i < n; i++) g.drawImage(top.canvas, spread * Math.cos(i * Math.PI / 4), spread * Math.sin(i * Math.PI / 4), size, size);
-    g.globalAlpha = 1;
-  };
-  // Lips and lids face the light, so make-up is mixed darker to look like its swatch.
-  const paint = (hex, k) => hex && `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
-  await layer('lids', paint(skin.shadow, .75), .66);
-  if (skin.shadow) { // smudged around the eye, then a line along the lashes
-    for (const [wide, amount, deep] of [[7, .1, .6], [4.5, .1, .4], [2.4, .24, .14]]) await layer('rims', paint(skin.shadow, deep), amount, 0, wide * size / 2048);
+  const flaws = blemishes(sites, spec.seed ?? 1, skin.blemishes ?? 0), whole = paintColour(base, tone, painted, mask, range, skin, lips, male);
+  const photo = spec.sheet && await photoColour(spec.sheet, base, tone, mask, skin, lips, male), beard = grows(spec.beard) || spec.sheet?.beard ? await belowBeard(library, spec.beard ?? {}, spec.sheet?.beard) : null;
+  if (beard?.bare) { // shaved: the skin painted for everybody shows again
+    const g = photo.getContext('2d');
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(beard.bare, 0, 0, photo.width, photo.width);
   }
-  await layer('lips', paint(skin.lips, .62), .8);
-  await layer('beard', skin.stubble?.color ?? hair.color ?? '#2b211c', (skin.stubble?.amount ?? 0) * .7, size);
-  await layer('scalp', scalp?.color ?? '#2b211c', scalp?.amount, size);
-  g.globalCompositeOperation = 'multiply';
-  g.drawImage(relief.shade, 0, 0);
+  // Make-up is mixed darker, as lips and lids face the light, to look like its swatch.
+  const paint = (hex, k) => hex && `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
 
+  /** Paints the whole sheet, `size` wide, or what fits on the canvas of it. */
+  const paintOn = async g => {
+    g.drawImage(whole, 0, 0, size, size);
+    if (photo) g.drawImage(photo, 0, 0, size * PART, size * PART);
+    paintBlemishes(g, flaws, colour, tone, size);
+
+    // spread: how far (pixels) the mask is smeared out to all sides
+    const layer = async (name, color, amount, hairs, spread = 0) => {
+      if (!color || !amount) return;
+      const shape = await stencil(library, name, hairs), top = canvas(shape.width);
+      top.fillStyle = color;
+      top.fillRect(0, 0, shape.width, shape.width);
+      top.globalCompositeOperation = 'destination-in';
+      top.drawImage(shape, 0, 0);
+      g.globalAlpha = Math.min(1, amount);
+      for (let i = 0, n = spread ? 8 : 1; i < n; i++) g.drawImage(top.canvas, spread * Math.cos(i * Math.PI / 4), spread * Math.sin(i * Math.PI / 4), size, size);
+      g.globalAlpha = 1;
+    };
+    await layer('lids', paint(skin.shadow, .75), .66);
+    if (skin.shadow) { // smudged around the eye, then a line along the lashes
+      for (const [wide, amount, deep] of [[7, .1, .6], [4.5, .1, .4], [2.4, .24, .14]]) await layer('rims', paint(skin.shadow, deep), amount, 0, wide * size / 2048);
+    }
+    await layer('lips', paint(skin.lips, .62), .8);
+    await layer('beard', skin.stubble?.color ?? hair.color ?? '#2b211c', (skin.stubble?.amount ?? 0) * .7, size);
+    await layer('scalp', scalp?.color ?? '#2b211c', scalp?.amount, size);
+    if (grows(spec.beard)) {
+      const {width} = beard.under, top = canvas(width), long = Math.max(spec.beard.length ?? 6, spec.beard.lip_length ?? 6);
+      top.fillStyle = paint(spec.beard.color ?? '#241c17', mix(.9, .5, step(1, 8, long)));
+      top.fillRect(0, 0, width, width);
+      top.globalCompositeOperation = 'destination-in';
+      top.drawImage(beard.under, 0, 0);
+      g.globalAlpha = mix(.3, .68, step(1, 9, long));
+      g.drawImage(top.canvas, 0, 0, size * PART, size * PART);
+      g.globalAlpha = 1;
+    }
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(relief.shade, 0, 0);
+    return g.canvas;
+  };
+  const sheet = await paintOn(canvas(size));
+  let head = null;
+  if (photo?.width > size * PART && !skin.oneSheet) { // a scan shows more than this sheet has room for: the head gets one of its own
+    const g = canvas(photo.width), much = photo.width / (size * PART);
+    g.scale(much, much);
+    head = texture(await paintOn(g), true);
+    head.userData.part = PART; // see parcel.js
+    head.repeat.setScalar(1 / PART);
+  }
+
+  // The larger and darker of the marks that a scan found stand out a little, as moles do.
+  const raised = (spec.sheet?.marks ?? []).filter(([, , r, much]) => r > .0024 && much > .12).map(([u, v, r, much]) => ({kind: 'mole', u: u * PART, v: v * PART, r: r * PART, strength: Math.min(.7, (much - .08) * 2.5)}));
   const gloss = skin.lip_shine || skin.shine ? await glossy(library, skin) : surface, rough = 2.2 ** (skin.texture ?? 0);
   const glow = new THREE.Color(...colour).lerp(new THREE.Color(1, .62, .5), .35);
   const material = new THREE.MeshPhysicalMaterial({
-    map: texture(g.canvas, true), normalMap: texture(flaws.length ? bumps(normals, flaws) : normals), normalScale: new THREE.Vector2(rough, -rough),
+    map: texture(sheet, true), normalMap: texture(flaws.length || raised.length ? bumps(normals, [...flaws, ...raised]) : normals), normalScale: new THREE.Vector2(rough, -rough),
     roughnessMap: gloss, roughness: 1, aoMap: gloss, aoMapIntensity: 1,
     ior: 1.42, sheen: .22, sheenRoughness: .45, sheenColor: glow
   });
+  const wide = head && Object.assign(material.clone(), {map: head});
   // Wet, but lips and cheeks leave little for it to mirror.
   const wet = {roughness: .5, specularIntensity: .15};
   return {
-    material,
+    material, ...(wide && {head: wide}),
     mouth: new THREE.MeshPhysicalMaterial({map: mouth, ...wet}),
     tongue: new THREE.MeshPhysicalMaterial({map: tongue, ...wet, roughness: .6})
   };

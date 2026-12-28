@@ -43,12 +43,12 @@ function readStrands(bitmap) {
   return {width, height, light, alpha};
 }
 
-/** Paints strands in any hair colour: richer in the shade, paler where they catch the light. */
-function dye({width, height, light, alpha}, color) {
+/** What a hair colour looks like in the shade, as chosen and where it catches the light (linear): {dark, base, pale, spread: how much strands differ}. */
+function shadesOf(color) {
   const base = new THREE.Color(color), hsl = base.getHSL({}, THREE.SRGBColorSpace);
   const warm = hsl.h > .04 && hsl.h < .2 && hsl.s > .08, grey = Math.max(0, 1 - hsl.s * 6);
   // In fair hair every strand shows, ash beside gold; in one even yellow it looks like plastic.
-  const fair = warm ? clamp((hsl.l - .4) / .25, 0, 1) : 0, spread = 1 + .6 * fair;
+  const fair = warm ? clamp((hsl.l - .4) / .25, 0, 1) : 0;
   const dark = new THREE.Color().setHSL(warm ? hsl.h * (.72 + .16 * fair) : hsl.h, Math.min(1, hsl.s * (1.12 - .42 * fair)), hsl.l * (.24 + .3 * hsl.l + .12 * grey * hsl.l), THREE.SRGBColorSpace);
   const pale = new THREE.Color().setHSL(hsl.h, hsl.s * (.86 - .14 * fair), Math.min(1, hsl.l * (1.25 - .2 * hsl.l) + .035), THREE.SRGBColorSpace);
   // The stage's tone mapping takes away a few percent of grey, which would turn dark browns orange.
@@ -56,6 +56,12 @@ function dye({width, height, light, alpha}, color) {
     const low = Math.min(c.r, c.g, c.b), veil = .7 * (low < .04 ? Math.sqrt(low / 6.25) - low : .04);
     c.r += veil; c.g += veil; c.b += veil;
   }
+  return {dark, base, pale, spread: 1 + .6 * fair};
+}
+
+/** Paints strands in any hair colour: richer in the shade, paler where they catch the light. */
+function dye({width, height, light, alpha}, color) {
+  const {dark, base, pale, spread} = shadesOf(color);
   // stored relative to the brightest shade, so dark hair keeps its fine steps
   const top = Math.min(1, Math.max(pale.r, pale.g, pale.b)), table = new Uint8Array(1024), c = new THREE.Color();
   for (let i = 0; i < 256; i++) {
@@ -74,6 +80,16 @@ function dye({width, height, light, alpha}, color) {
     magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true});
   map.userData.top = top;
   return map;
+}
+
+/** What growBeard() asks for the colour of a hair: (0 dark .. 1 pale, whether it is a grey one, out). */
+export function strandColours(color) {
+  const own = shadesOf(color), grey = shadesOf('#a29d96');
+  return (t, white, out) => {
+    const {dark, base, pale} = white ? grey : own, [a, b, k] = t < .5 ? [dark, base, t * 2] : [base, pale, t * 2 - 1];
+    out[0] = a.r + (b.r - a.r) * k; out[1] = a.g + (b.g - a.g) * k; out[2] = a.b + (b.b - a.b) * k;
+    return out;
+  };
 }
 
 /** Distance from the middle of the head to a surface, in every direction. */
@@ -206,7 +222,7 @@ export class Hair {
     this.mesh = new THREE.SkinnedMesh(geometry, this.paint());
     this.mesh.name = item.id;
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = meta.kind === 'hair';
+    this.mesh.castShadow = meta.kind === 'hair' || meta.grown && meta.long > 8;
     this.mesh.receiveShadow = true;
     this.mesh.bind(skeleton, new THREE.Matrix4());
   }
@@ -311,6 +327,10 @@ export class Hair {
 
   /** Materials, and shading per vertex: darker between locks and at the roots, lighter at the tips. */
   paint() {
+    if (this.item.pak.meta.grown) { // single hairs, which have their colours already
+      const {r, g, b} = new THREE.Color(this.item.color ?? '#000'), light = Math.min(1, 2 * (.3 * r + .6 * g + .1 * b));
+      return [new THREE.MeshPhysicalMaterial({vertexColors: true, side: THREE.DoubleSide, roughness: .52, ior: 1.6, specularIntensity: .5 - .25 * light})];
+    }
     const {geometry, item: {pak, maps, color}} = this, {tone} = pak.arrays, {groups} = pak.meta, n = geometry.attributes.position.count;
     // light hair shows less of the sky, which would turn its shaded side grey
     const {r, g, b} = new THREE.Color(color ?? '#000'), light = Math.min(1, 2 * (.3 * r + .6 * g + .1 * b)), sheen = 1 - .55 * light;

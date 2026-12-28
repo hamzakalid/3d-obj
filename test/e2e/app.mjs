@@ -692,7 +692,7 @@ try {
     page.on('request', r => { if (r.method() !== 'GET' || !/^(blob|data):/.test(r.url()) && new URL(r.url()).origin !== new URL(base).origin) sent.push(`${r.method()} ${r.url().slice(0, 80)}`); });
     const {room, button, choose, read} = await photos(page);
     await button('Build in 3D').click();
-    await room.getByText('A photo of the face from the front comes first.').waitFor();
+    await room.getByText('A view of the face from the front comes first.').waitFor();
     await choose({name: 'note.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture')});
     await room.getByText('This picture could not be opened.').waitFor();
     await choose({name: 'paper.png', mimeType: 'image/png', buffer: await page.locator('.first .box').screenshot()});
@@ -749,24 +749,88 @@ try {
     await page.context().close();
   });
 
-  await step('photo: on a phone the camera takes it, and stops when nobody needs it', async () => {
-    const page = await open(360, 740, {app: 'first'}), {room, button, read} = await photos(page);
+  await step('photo: on a phone the camera follows the head, and stops when nobody needs it', async () => {
+    const page = await open(360, 740, {app: 'first'}), {room, button} = await photos(page);
     const running = async () => { await page.waitForFunction(() => document.querySelector('dialog.photo video').videoWidth > 0); return page.evaluateHandle(() => document.querySelector('dialog.photo video').srcObject.getTracks()[0]); };
     const stopped = track => page.waitForFunction(t => t.readyState === 'ended', track, {timeout: 5000});
-    await button('Take a photo').click();
+    await button('Scan the head').click();
     let track = await running();
     assert.deepEqual(await tooWide(page), []);
+    await room.locator('.slot.there').first().waitFor(); // what this camera sees does not turn: the view from the front is all it gets
+    await room.locator('.prompt').getByText('Turn the head slowly this way.').waitFor();
     await picture(page, '33-photo-camera');
-    await button('Take it now').click();
-    await read();
+    await button('Use these views').click();
+    await room.getByText(/^One view was read\. Not there yet: half left/).waitFor();
     await stopped(track);
+    assert.equal(await room.locator('.slot.there').count(), 1);
     assert.deepEqual(await tooWide(page), []);
     await picture(page, '34-photo-phone');
-    await button('Take another').click();
+    await button('Scan again').click();
     track = await running();
     await button('Back').click();
     await room.waitFor({state: 'hidden'});
     await stopped(track);
+    await page.context().close();
+  });
+
+  await step('photo: a head from several sides becomes one skin, and its beard grows hair by hair', async () => {
+    // Somebody of the studio stands in for a person: their beard is known, so what is read from the pictures can be checked.
+    const beard = {lip: 1, chin: 1, jaw: 1, cheeks: .12, neck: .5, length: 14, lip_length: 8, curl: .3, grey: 0, color: '#2a1d14'};
+    const sitter = {seed: 3, gender: 1, age: 38, heightCm: 178, weight: 0, ancestry: {middle_eastern: 1}, features: 1, expression: {}, wear: [{id: 'tshirt'}], eyes: {color: 'brown'},
+      skin: {color: '#c99672'}, hair: [{id: 'cropped', color: '#2a1d14'}, {id: 'lashes-natural', color: '#241c17'}, {id: 'brows-natural', color: '#2a1d14'}], beard};
+    const studio = watch(await (await browser.newContext({viewport: {width: 540, height: 720}})).newPage()), sides = [[0, 0], [34, 0], [-34, 0], [-62, 0], [0, -21]], files = [];
+    await studio.goto(`${local}dev/bench.html`);
+    await studio.waitForFunction(() => document.title === 'ready', null, {timeout: PATIENCE});
+    await studio.evaluate(spec => window.bench.show(spec, {clip: 'idle-male', time: 1, look: 'head', span: .4}), sitter);
+    for (const [yaw, pitch] of sides) {
+      const url = await studio.evaluate(async ([yaw, pitch]) => {
+        const {stage, human, THREE} = window.bench, {camera, controls} = stage, head = human.rig.byName.get('head');
+        await new Promise(requestAnimationFrame);
+        head.updateWorldMatrix(true, false);
+        const p = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld), a = -yaw * Math.PI / 180, b = pitch * Math.PI / 180, d = .4 / 2 / Math.tan(camera.fov * Math.PI / 360);
+        p.y += .045;
+        controls.enableDamping = false;
+        controls.target.copy(p);
+        camera.position.set(p.x + Math.sin(a) * d * Math.cos(b), p.y + Math.sin(b) * d, p.z + Math.cos(a) * d * Math.cos(b));
+        for (let i = 0; i < 3; i++) stage.render();
+        const copy = Object.assign(document.createElement('canvas'), {width: 810, height: 1080});
+        copy.getContext('2d').drawImage(stage.renderer.domElement, 0, 0, copy.width, copy.height);
+        return copy.toDataURL('image/png');
+      }, [yaw, pitch]);
+      files.push({name: `head-${files.length}.png`, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64')});
+      writeFileSync(join(out, `35-photo-side-${files.length}.png`), files.at(-1).buffer);
+    }
+    await studio.context().close();
+
+    const page = await open(1280, 860, {app: 'first'}), {room, button, choose} = await photos(page);
+    await choose(files);
+    await page.waitForFunction(n => document.querySelectorAll('dialog.photo .slot.there').length === n, sides.length, {timeout: PATIENCE});
+    assert.deepEqual(await room.locator('.slot.there span:last-child').allTextContents(), ['Front', 'Half left', 'Half right', 'Right', 'Chin up']);
+    await picture(page, '36-photo-views');
+    await room.getByText('A man', {exact: true}).click();
+    await room.getByText('This is me, or an adult who agreed to it').click();
+    await button('Build in 3D').click();
+    await room.waitFor({state: 'hidden'});
+    await page.getByText(/^Here they are, from 5 views\. Taken over: .*the beard, hair by hair/).waitFor();
+    const {text, spec} = await current(page), grown = spec.beard;
+    assert.match(text, /^man, 30, .*beard/);
+    assert.ok(grown && grown.chin > .7 && grown.jaw > .6 && grown.lip > .6 && grown.length > 5 && grown.length < 30, JSON.stringify(grown));
+    assert.ok(!spec.hair.some(h => /beard|moustache|stubble|goatee/.test(h.id)), JSON.stringify(spec.hair));
+    await page.waitForTimeout(1500);
+    await picture(page, '37-photo-bearded');
+
+    // The beard can be changed like any other, and in a file it is the usual one that looks most like it.
+    await panel(page, 'Hair');
+    await page.locator('.panel').getByRole('radio', {name: 'Beard, moustache', exact: true}).check({force: true});
+    assert.ok(await page.getByRole('switch', {name: 'Every hair on its own'}).isChecked());
+    await picture(page, '38-photo-beard-panel');
+    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /^Web/}).check({force: true});
+    const [download] = await Promise.all([page.waitForEvent('download', {timeout: PATIENCE}), page.getByRole('button', {name: /^Save/}).click()]), at = join(out, 'photo-bearded.glb');
+    await download.saveAs(at);
+    const glb = readFileSync(at), {nodes} = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(nodes.some(o => /beard/i.test(o.name ?? '')), nodes.map(o => o.name).join());
+    await page.keyboard.press('Escape');
     await page.context().close();
   });
 

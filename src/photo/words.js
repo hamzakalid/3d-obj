@@ -1,5 +1,7 @@
 // What a photo shows, in the words somebody would have typed: they stand in the box, choose the clothes, and name the person.
 
+import {nearestBeard} from '../lib/beard-map.js';
+
 const HAIR = [['black', '#17120f'], ['dark brown', '#2e2018'], ['brown', '#54382a'], ['light brown', '#80603f'], ['blond', '#c4a068'], ['red', '#8f4022'], ['grey', '#8f8a85'], ['white', '#d8d4cf']];
 const CLOTH = [['white', '#f0ede6'], ['black', '#201f1f'], ['grey', '#85868a'], ['navy', '#232c46'], ['blue', '#3161a5'], ['light blue', '#9cc0de'], ['red', '#c02c30'], ['maroon', '#662430'], ['pink', '#ea9db2'], ['orange', '#dd7a33'], ['yellow', '#e9c04a'],
   ['beige', '#d3c3a4'], ['brown', '#68482f'], ['green', '#33754a'], ['olive', '#6a6a3c'], ['purple', '#694488'], ['teal', '#2f7f82']];
@@ -22,7 +24,7 @@ export function photoWords(got, {gender, age}, styles) {
   else if (covered) words.push(`${covered.colour ? `${clothName(covered.colour)} ` : ''}${covered.thing ? 'cap' : 'beanie'}`);
   else if (!style) words.push('bald');
   else words.push(`${style.length === 'buzz' ? '' : `${style.length} `}${style.texture === 'straight' ? '' : `${style.texture} `}${hair.colour ? `${hairName(hair.colour)} ` : ''}${style.length === 'buzz' ? 'buzz cut' : 'hair'}`);
-  if (beard.ids.length) words.push(styles.find(s => s.id === beard.ids[0])?.name.toLowerCase() ?? 'beard');
+  if (beard) words.push(styles.find(s => s.id === nearestBeard(beard).like[0])?.name.toLowerCase() ?? 'beard');
   words.push(`${eyes} eyes`);
   if (glasses) words.push(glasses.dark ? 'sunglasses' : 'glasses');
   if (top) words.push(`${clothName(top)} t-shirt`);

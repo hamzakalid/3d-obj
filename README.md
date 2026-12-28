@@ -12,9 +12,15 @@ behind it: a small reader turns your words into numbers, and your own computer d
 ## What you can do
 
 - **Find somebody.** The first visit shows a line-up of people. Pick one, or write whom you are looking for.
-- **Build somebody from a photo.** *Use a photo* takes one with the camera or opens one. Google's models read the face on your own
-  device, a 3D head is fitted to it, and skin, lips, eyebrows, eyes, hair, beard, glasses and the colour of the clothes are taken over.
-  You say what a photo cannot tell (woman or man, age, height, build). Everything can be changed afterwards.
+- **Build somebody from a scan of their head.** *Use a photo* opens the camera, which follows the head and says what to do: look straight,
+  turn the head slowly to one side, then to the other, then lift the chin. The sharpest picture of each of six views is kept. Photos from
+  several sides or a short film of the head turning work the same way, and one photo from the front is enough. Google's models read the face
+  on your own device, a 3D head is fitted to all views at once, and they are joined into one skin, with the small marks of the skin (moles,
+  freckles, spots) where they are. Lips, eyebrows, eyes, hair, glasses and the colour of the clothes are taken over. You say what photos
+  cannot tell (woman or man, age, height, build). Everything can be changed afterwards.
+- **Grow a beard hair by hair.** A moustache and a beard that a scan shows grow where it shows them, as single hairs on the skin, in their
+  own colour and length. Anybody else can have one too: *Hair*, *Beard, moustache*, *Every hair on its own* has eight beards to start from and
+  sliders for moustache, chin, jaw, cheeks and neck, for the lengths, the curl and the grey.
 - **See how your words were read.** Every word that counted is listed. A word with several meanings can be switched with one
   press: `black` may be the ancestry, the skin, the hair, the eyes or the clothes. A word can also be left out.
 - **Choose between six.** The same words give six different people on a contact sheet, and *Six more* gives six others.
@@ -80,8 +86,14 @@ spelling mistakes are repaired.
 - Only what is in the wardrobe can be worn. If something is missing, the nearest thing is taken and the page says so.
 - The face model knows four broad groups of ancestry. Many peoples are blends of these, and for some that is a rough guess.
 - Names of famous people are recognised and left out: nobody is looked up. Whoever is on a photo has to be an adult who agreed to it.
-- From a photo comes a likeness, not a scan. One photo from the front does not show the profile, so the nose and the chin seen from the side are a
-  guess; a second photo from the side helps. Hair and clothes are the nearest in the wardrobe. A calm face in even light works best.
+- From photos comes a likeness, not a measurement. One photo from the front does not show the profile, so the nose and the chin seen from
+  the side are a guess; views from the sides settle them. Hair and clothes are the nearest in the wardrobe. A calm face in even light works
+  best, and glasses, hair in the face and hard shadows end up in the skin.
+- A beard is read from how dark and how uneven the skin is where beards grow. Stubble, short and full beards and moustaches come out well;
+  a beard that is as light as the skin below it, or grey among dark hair, is read too thin or too dark, and the sliders put that right.
+- A beard of single hairs is for the studio and its pictures. Files get the usual beard that looks most like it, and the skin of the head as
+  sharp as one photo gives it.
+- Inside another app the camera may not be allowed to run in the page. Then the phone's own camera takes the photos or the film.
 - The skin taken from a photo stays in the browser it was made in. A link brings back the same person with a painted skin; files hold the real one.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.

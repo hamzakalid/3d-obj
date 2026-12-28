@@ -8,6 +8,7 @@ const LEAST_ERROR = 1.6, CUT = 2.5; // of 448 pixels: how well a point is known 
 const FACE = 3; // how much less likely a face at work is than another head
 const TOGETHER = 4; // neighbouring points err alike, so this many tell as much as one
 const STARTS = [0, 35, -35, 65, -65]; // degrees
+const FEW = 2, MANY = 120; // from more photos than this on, so many of the movements of the face have to do: whoever is filmed keeps a calm face
 const REACH = .5, CLOSEST = .32; // metres from a camera to the middle of a head: as far as an arm holds it, and as near as anybody does
 
 /** Rotation matrix (rows) for a turn vector. */
@@ -33,17 +34,15 @@ export function solve(A, b, n, m = 1) {
       A[at + j] = s / d;
     }
   }
-  for (let c = 0; c < m; c++) {
-    for (let i = 0; i < n; i++) {
-      let s = b[i * m + c];
-      for (let k = 0; k < i; k++) s -= A[i * n + k] * b[k * m + c];
-      b[i * m + c] = s / A[i * n + i];
-    }
-    for (let i = n - 1; i >= 0; i--) {
-      let s = b[i * m + c];
-      for (let k = i + 1; k < n; k++) s -= A[k * n + i] * b[k * m + c];
-      b[i * m + c] = s / A[i * n + i];
-    }
+  for (let i = 0; i < n; i++) { // whole rows of b at a time, which lie together
+    const at = i * m, d = A[i * n + i];
+    for (let k = 0; k < i; k++) { const x = A[i * n + k], from = k * m; if (x) for (let c = 0; c < m; c++) b[at + c] -= x * b[from + c]; }
+    for (let c = 0; c < m; c++) b[at + c] /= d;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const at = i * m, d = A[i * n + i];
+    for (let k = i + 1; k < n; k++) { const x = A[k * n + i], from = k * m; if (x) for (let c = 0; c < m; c++) b[at + c] -= x * b[from + c]; }
+    for (let c = 0; c < m; c++) b[at + c] /= d;
   }
   return b;
 }
@@ -55,6 +54,14 @@ export function basisOf({meta, arrays}) {
     head: {names: meta.head, D: grow(arrays.head, arrays.head_scale)}, face: {names: meta.face, D: grow(arrays.face, arrays.face_scale)}};
 }
 
+/** Those `count` directions that move the points most. */
+function largest({names, D}, n, count) {
+  const size = n * 3, far = names.map((name, k) => { let s = 0; for (let i = k * size; i < k * size + size; i++) s += D[i] * D[i]; return s; });
+  const best = names.map((name, k) => k).sort((a, b) => far[b] - far[a]).slice(0, count), out = new Float32Array(best.length * size);
+  best.forEach((k, i) => out.set(D.subarray(k * size, k * size + size), i * size));
+  return {names: best.map(k => names[k]), D: out};
+}
+
 /** The points of one photo that the basis knows: seen = {points (729 x 2, pixels), sigma (729, of 448), scale (pixels of the photo per pixel of 448), width, height, focal}. */
 function viewOf({slot, eye, n}, {points, sigma, scale, width, height, focal}) {
   const xy = new Float64Array(n * 2), w = new Float64Array(n);
@@ -64,6 +71,32 @@ function viewOf({slot, eye, n}, {points, sigma, scale, width, height, focal}) {
     w[i] = eye[i] ? 0 : 1 / (scale * Math.hypot(sigma[slot[i]], LEAST_ERROR)); // eyeballs turn by themselves
   }
   return {xy, w, focal: focal ?? USUAL_FOCAL * Math.hypot(width, height), near: focal ? CLOSEST : REACH, sure: focal ? .05 : .25};
+}
+
+/**
+ * Which way a head looks in a picture, at a glance: [to the side, up, tilted] in degrees. To the side counts towards the right of the picture,
+ * up towards its top. base: the average head's vertices (n x 3) for the points that the basis knows; points: 729 x 2, in pixels.
+ * A camera far away is assumed, which is a few degrees off for one at arm's length: enough to sort pictures, not to fit a head.
+ */
+export function poseOf({n, slot, eye}, base, points) {
+  const P = [0, 0, 0], p = [0, 0];
+  let count = 0;
+  for (let i = 0; i < n; i++) if (!eye[i]) { count++; for (let k = 0; k < 3; k++) P[k] += base[i * 3 + k]; p[0] += points[slot[i] * 2]; p[1] += points[slot[i] * 2 + 1]; }
+  for (let k = 0; k < 3; k++) P[k] /= count;
+  p[0] /= count; p[1] /= count;
+  const A = new Float64Array(9), b = [new Float64Array(3), new Float64Array(3)];
+  for (let i = 0; i < n; i++) if (!eye[i]) {
+    const q = [base[i * 3] - P[0], base[i * 3 + 1] - P[1], base[i * 3 + 2] - P[2]];
+    for (let j = 0; j < 3; j++) {
+      for (let k = 0; k < 3; k++) A[j * 3 + k] += q[j] * q[k];
+      b[0][j] += q[j] * (points[slot[i] * 2] - p[0]);
+      b[1][j] += q[j] * (points[slot[i] * 2 + 1] - p[1]);
+    }
+  }
+  const unit = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+  const r1 = unit([...solve(Float64Array.from(A), b[0], 3)]), raw = [...solve(Float64Array.from(A), b[1], 3)], along = r1[0] * raw[0] + r1[1] * raw[1] + r1[2] * raw[2];
+  const r2 = unit(raw.map((x, k) => x - along * r1[k])), r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]], deg = 180 / Math.PI;
+  return [Math.atan2(r1[2], -r3[2]) * deg, Math.asin(Math.max(-1, Math.min(1, -r2[2]))) * deg, Math.atan2(r1[1], -r2[1]) * deg];
 }
 
 /** Where the camera of a photo sees vertices: V (n x 3) -> [x, y] in pixels from its middle, and how far away. */
@@ -79,7 +112,7 @@ export function project({R, at, middle}, V, i) {
  * pause(): awaited between steps, so that the page can draw.
  */
 export async function fitHead(basis, base, seen, {pause = () => {}, steps = 9} = {}) {
-  const {n, head, face} = basis, H = head.names.length, E = face.names.length, middle = [0, 1, 2].map(k => { let s = 0; for (let i = 0; i < n; i++) s += base[i * 3 + k]; return s / n; });
+  const {n, head} = basis, face = seen.length > FEW ? largest(basis.face, n, MANY) : basis.face, H = head.names.length, E = face.names.length, middle = [0, 1, 2].map(k => { let s = 0; for (let i = 0; i < n; i++) s += base[i * 3 + k]; return s / n; });
   const views = seen.map(s => viewOf(basis, s)), h = new Float64Array(H), Q = Float64Array.from(base);
   const placeOf = (R, {xy, w, focal, near}) => { // from the size and the middle of the points
     let sw = 0, mx = 0, my = 0, qx = 0, qy = 0, a = 0, b = 0;
@@ -93,7 +126,7 @@ export async function fitHead(basis, base, seen, {pause = () => {}, steps = 9} =
 
   /** Errors and how they change: rows of `out` are pixels in units of what is expected. J: columns of the photo's own values, the head's, the movements'. */
   function look(view, e, whole) {
-    const {R, at, xy, w} = view, V = view.V ??= new Float64Array(n * 3), far = Math.exp(at[2]), f = Math.exp(at[3]), wide = whole ? N + H + E : N, J = new Float64Array(n * 2 * wide), r = new Float64Array(n * 2);
+    const {R, at, xy, w} = view, V = view.V ??= new Float64Array(n * 3), far = Math.exp(at[2]), f = Math.exp(at[3]), wide = whole ? N + H + E : N, J = new Float32Array(n * 2 * wide), r = new Float64Array(n * 2);
     V.set(Q);
     for (let k = 0; k < E; k++) if (e[k]) for (let i = 0, o = k * n * 3; i < n * 3; i++) V[i] += e[k] * face.D[o + i];
     let cost = 0, sum = 0, all = 0;
@@ -127,14 +160,14 @@ export async function fitHead(basis, base, seen, {pause = () => {}, steps = 9} =
   /** J'J and J'r, with the prior of the photo's own values; the lower half. */
   function normal({J, r, wide}, view, e) {
     const A = new Float64Array(wide * wide), b = new Float64Array(wide);
-    for (let q = 0; q < n * 2; q++) {
-      const row = J.subarray(q * wide, q * wide + wide), miss = r[q];
-      if (!view.w[q >> 1]) continue;
+    for (let from = 0; from < n * 2; from += 4) { // two points at a time: that touches A half as often
+      if (!view.w[from >> 1] && !view.w[(from >> 1) + 1]) continue;
+      const last = Math.min(from + 3, n * 2 - 1), p = from * wide, q = Math.min(from + 1, last) * wide, s = Math.min(from + 2, last) * wide, t = last * wide, some = last - from === 3 ? 1 : 0;
       for (let i = 0; i < wide; i++) {
-        const x = row[i], o = i * wide;
-        if (!x) continue;
-        b[i] -= x * miss;
-        for (let k = 0; k <= i; k++) A[o + k] += x * row[k];
+        const x = J[p + i], y = J[q + i], z = J[s + i] * some, u = J[t + i] * some, o = i * wide;
+        if (!x && !y && !z && !u) continue;
+        b[i] -= x * r[from] + y * r[from + 1] + (some ? z * r[from + 2] + u * r[from + 3] : 0);
+        for (let k = 0; k <= i; k++) A[o + k] += x * J[p + k] + y * J[q + k] + z * J[s + k] + u * J[t + k];
       }
     }
     if (wide > N) for (let k = 0, i = N + H; k < E; k++, i++) { A[i * wide + i] += FACE; b[i] -= FACE * e[k]; }
@@ -198,7 +231,7 @@ export async function fitHead(basis, base, seen, {pause = () => {}, steps = 9} =
       kept.push(X);
       await pause();
     }
-    if (last - cost < .002 * last && step > 2) break;
+    if (last - cost < (views.length > FEW ? .004 : .002) * last && step > 2) break;
     last = cost;
     const d = solve(S, t, H);
     for (let k = 0; k < H; k++) h[k] += d[k];

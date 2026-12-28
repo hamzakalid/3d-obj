@@ -56,9 +56,9 @@ export async function findFaces(run, picture, frame = whole(picture)) {
 }
 
 /** Google's 729 points of the head in `box`, looking closer until it sits right: {points (x, y in pixels), sigma (of 448), scale, box}. */
-export async function markPoints(run, picture, box) {
+export async function markPoints(run, picture, box, rounds = ROUNDS) {
   let last;
-  for (let round = 0; round < ROUNDS; round++) {
+  for (let round = 0; round < rounds; round++) {
     const {landmarks_pixel: P, landmarks_variances: S} = await run('points', cut(picture, box, EDGE)), scale = size(box) / EDGE;
     const points = Float32Array.from(P, (v, i) => box[i & 1] + v * scale), lo = [1e9, 1e9], hi = [-1e9, -1e9];
     points.forEach((v, i) => { lo[i & 1] = Math.min(lo[i & 1], v); hi[i & 1] = Math.max(hi[i & 1], v); });
@@ -68,6 +68,26 @@ export async function markPoints(run, picture, box) {
     box = next;
   }
   return last;
+}
+
+/**
+ * Follows a head from one picture of a film to the next, with one look where it was: box, from the picture before, or null to search for it.
+ * Resolves with {points, sigma, box: where to look next, sure: the middle one of its doubts, tall: pixels from chin to crown}, or null where no face is.
+ */
+export async function follow(run, picture, box = null) {
+  let rounds = 1;
+  if (!box) {
+    const [face] = await findFaces(run, picture);
+    if (!face) return null;
+    box = around((face.box[0] + face.box[2]) / 2, (face.box[1] + face.box[3]) / 2 - size(face.box) * .12, size(face.box) * 1.7);
+    rounds = 2;
+  }
+  const {points, sigma} = await markPoints(run, picture, box, rounds), sure = Float32Array.from(sigma).sort()[sigma.length >> 1];
+  if (sure > UNSURE) return null;
+  const lo = [1e9, 1e9], hi = [-1e9, -1e9];
+  points.forEach((v, i) => { lo[i & 1] = Math.min(lo[i & 1], v); hi[i & 1] = Math.max(hi[i & 1], v); });
+  const tall = Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+  return {points, sigma, sure, tall, box: around((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, tall * MARGIN)};
 }
 
 const SHARPER = 2; // than the model's own doubts, which are large even in the middle of a cheek
