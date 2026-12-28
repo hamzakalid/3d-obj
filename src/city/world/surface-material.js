@@ -91,7 +91,7 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
             much.assign(max(smoothstep(-.22, .16, land.path.add(grain.mul(.45))), smoothstep(-.02, .1, rim))); pool.assign(smoothstep(.16, .24, rim).mul(.4));
           })
           .ElseIf(is(SHOWS.hard), () => { much.assign(clamp(land.path.div(.03).add(.5), 0, 1)); })
-          .ElseIf(is(SHOWS.tide), () => { const y = positionWorld.y.sub(maps.sea).add(rag.mul(.16)); much.assign(smoothstep(.52, .2, y)); pool.assign(smoothstep(.16, .02, y).mul(.8)); })
+          .ElseIf(is(SHOWS.tide), () => { const y = positionWorld.y.sub(maps.sea).add(rag.mul(.16)); much.assign(smoothstep(.46, .14, y).mul(smoothstep(-.8, -.05, y).mul(.75).add(.25))); pool.assign(smoothstep(.17, .05, y).mul(smoothstep(-.08, .02, y)).mul(.4)); }) // under water it is pale again and shines no more: water.js does that
           .Else(() => { much.assign(smoothstep(.25, .8, wide.b.add(rag.mul(.5))).mul(.55)); });
         const mixed = clamp(much.add(c2.a.sub(skin.a).mul(much.mul(much.oneMinus()).mul(1.8))), 0, 1);
         skin.assign(mix(skin, c2, mixed)); bumps.assign(mix(bumps, r2, mixed));
@@ -186,7 +186,7 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
 
 /** Railings, painted lines, soft dark strips: blended, drawn after everything solid. */
 export function cutMaterial(maps) {
-  const m = new THREE.MeshStandardNodeMaterial({transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
+  const m = new THREE.MeshStandardNodeMaterial({transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetUnits: -12});
   const flat = varying(attribute('look', 'vec4').mul(255).add(.5), 'vLook').setInterpolation(THREE.InterpolationSamplingType.FLAT), uv = varying(attribute('uv', 'vec2'), 'vUv'), tint = varying(attribute('tint', 'vec4'), 'vTint');
   const rough = property('float', 'cutRough'), metal = property('float', 'cutMetal');
   m.colorNode = Fn(() => {

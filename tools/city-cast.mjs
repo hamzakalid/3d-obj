@@ -1,10 +1,11 @@
 // Bakes the passers-by of the city (src/city/people/cast.js) into public/city/people/cast.pak, in a browser, from the running development page of the game.
-//   node tools/city-cast.mjs URL FOLDER [number ...]    bakes whoever has no file in FOLDER yet (or the named ones again), and packs them all once everybody has one
+//   node tools/city-cast.mjs URL FOLDER               bakes whoever has no file in FOLDER yet, and then packs them all
+//   node tools/city-cast.mjs URL FOLDER number ...    bakes only the named ones, again if need be, and packs nothing: so several can work side by side
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {CAST} from '../src/city/people/cast.js';
 
-const [url, folder, ...again] = process.argv.slice(2), {chromium} = createRequire(import.meta.url)('playwright'), at = i => `${folder}/${i}.pak`, out = new URL('../public/city/people/cast.pak', import.meta.url);
+const [url, folder, ...named] = process.argv.slice(2), {chromium} = createRequire(import.meta.url)('playwright'), at = i => `${folder}/${i}.pak`, out = new URL('../public/city/people/cast.pak', import.meta.url);
 mkdirSync(folder, {recursive: true});
 const browser = await chromium.launch(), page = await browser.newPage();
 await page.goto(`${url}/city.html?parts=none`);
@@ -20,8 +21,9 @@ const bake = i => page.evaluate(async i => {
   for (let k = 0; k < bytes.length; k += 32768) text += String.fromCharCode(...bytes.subarray(k, k + 32768));
   return {pack: btoa(text), about: `${figure.triangles.join('/')} triangles, ${spec.wear.map(w => w.id).join(' ')} | ${spec.hair.map(h => h.id).join(' ')}`};
 }, i);
-for (const i of CAST.keys()) if (!existsSync(at(i)) || again.includes(String(i))) { const {pack, about} = await bake(i); writeFileSync(at(i), Buffer.from(pack, 'base64')); console.log(i, about); }
+for (const i of named.length ? named.map(Number) : [...CAST.keys()].filter(i => !existsSync(at(i)))) { const {pack, about} = await bake(i); writeFileSync(at(i), Buffer.from(pack, 'base64')); console.log(i, about); }
 
+if (named.length) { await browser.close(); process.exit(); }
 const packed = await page.evaluate(async list => {
   const {readPack, writePack} = await import('/src/city/people/pack.js'), all = await Promise.all(list.map(t => readPack(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer)));
   const bytes = await writePack(all.flatMap(p => p.figures), {of: 'passers-by', credits: [...new Set(all.flatMap(p => p.meta.credits))].sort()}); let text = '';

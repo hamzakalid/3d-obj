@@ -65,7 +65,7 @@ export function prepareGround(plan, triangles) {
   const kerbs = [...plan.islands.map(i => ({kerb: i.kerb, inner: inset(i.kerb, STONE)})), {kerb: [...ring].reverse(), inner: [...wide].reverse()}];
   return {
     islands: plan.islands.map((i, k) => ({id: i.id, box: i.box, inner: kerbs[k].inner})), kerbs,
-    blocks: plan.blocks.map(b => ({use: b.use, island: b.island, poly: b.poly, box: b.box, pieces: pieces(b.poly)})),
+    blocks: plan.blocks.map(b => { const poly = inset(right(b.poly), .1); return {use: b.use, island: b.island, poly, box: b.box, pieces: pieces(poly)}; }), // the pavement goes on under the fronts of the houses, or a green line shows along them
     ring: {poly: ring, pieces: pieces(wide)}, coast: right(plan.coast), sand: {pieces: pieces(sand), box: boxOf(sand), line: beach, ends: [beach[0], beach.at(-1)].map(([x]) => plan.coast.find(p => p[0] === x))},
     // Straight borders between promenade, harbour and the wild side.
     south: Math.min(ring.reduce((a, p) => (p[0] - p[1] < a[0] - a[1] ? p : a))[1], ring.reduce((a, p) => (p[0] + p[1] > a[0] + a[1] ? p : a))[1]) - 6, west: -380,

@@ -4,6 +4,8 @@ import {h, icon, iconButton} from '../parts.js';
 import {said, spanText, t} from '../words.js';
 import {sheet} from './sheet.js';
 
+const NAME = 110; // pixels that the name of a place needs beside its ring
+
 export function mapPanel(ui, {list = false} = {}) {
   const {city, paper, settings} = ui, {play, plan} = city, {node, body, close} = sheet({title: t('map'), kind: 'mapsheet', keys: ['KeyM', 'KeyG']});
   const canvas = h('canvas', {tabIndex: 0, role: 'application', 'aria-label': t('mapHelp')}), pins = h('div.pins'), field = h('div.map-field', canvas, pins), at = play.at, found = () => play.found ?? new Set(plan.places.map(p => p.id));
@@ -78,9 +80,12 @@ export function mapPanel(ui, {list = false} = {}) {
     const g = canvas.getContext('2d', {alpha: false});
     paper.draw(g, view, {ratio, night: ui.night}); paper.names(g, view, {ratio, night: ui.night, font: '"Atkinson Hyperlegible Next Variable", Alexandria, sans-serif'});
     pins.classList.toggle('few', view.scale < .55);
-    for (const {x, z, place, node: p} of places) { p.classList.toggle('found', found().has(place.id)); p.classList.toggle('on', selected === place.id); put(p, x, z); }
+    for (const {x, z, place, node: p} of places) {
+      p.classList.toggle('found', found().has(place.id)); p.classList.toggle('on', selected === place.id); put(p, x, z);
+      p.classList.toggle('left', places.some(o => o.x > x && (o.x - x) * view.scale < NAME && Math.abs(o.z - z) * view.scale < 22)); // its name would run into the next place
+    }
     const own = settings.mark; mark.hidden = drop.hidden = !own; if (own) put(mark, ...own);
-    const {task} = play; goal.hidden = !task?.at; if (task?.at) put(goal, ...task.at);
+    const next = ui.hud.goal; goal.hidden = !next; if (next) put(goal, ...next);
   }
   /** Every picture: who moves; the map itself only when it has changed. */
   function update() {

@@ -15,7 +15,7 @@ export class Things {
 
   async init() {
     const {city, world} = this, {plan, scene, level} = city;
-    const {models, maps} = await load(name => new URL(name, city.files).href, {side: level.id === 'low' ? 512 : 1024});
+    const {models, maps} = await load(name => new URL(name, city.files).href, {side: level.id === 'high' ? 1024 : 512});
     const placed = placeAll(plan, models, city.solids.ground), {kinds, pictures, numbers} = kindsOf(models, maps, world);
     for (const s of placed.solids) city.solids.add(s);
     for (const s of placed.seats) city.seats.add(s);

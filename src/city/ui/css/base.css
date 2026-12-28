@@ -73,6 +73,7 @@ h3 { font-size: var(--t16); font-weight: 650; }
 .button.enamel:lang(ar), :lang(ar) .button.enamel { font-weight: 600; }
 .button.enamel:hover { background: var(--enamel-deep); }
 .button.enamel:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.button.wide { width: 100%; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 9px; background: none; }
 .icon-button:hover { background: var(--tint); }
 .icon-button:active { background: var(--line); }

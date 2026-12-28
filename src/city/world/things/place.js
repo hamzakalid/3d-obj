@@ -1,10 +1,12 @@
 // From the plan to things that stand somewhere: which model, where exactly, how large, which way, in which colour; what one bumps into and
 // where one can sit. No graphics here, and the same for everybody who plays.
 import {mulberry32} from '../../../engine/body.js';
-import {along, far, Grid, inside, lengthOf, nearest, onLine, unit, inward} from '../../plan/flat.js';
+import {along, far, Grid, inside, lengthOf, mix, nearest, onLine, unit, inward} from '../../plan/flat.js';
 import {doorOf} from '../../plan/parcels.js';
+import {shoreAt} from '../shores.js';
 
 const GREEN = new Set(['flats', 'terrace', 'houses', 'park', 'sports', 'open']); // blocks with lawns, as in ground.js
+const BESIDE = new Set(['tree', 'olive', 'pine', 'bigtree', 'palm', 'bench', 'bush', 'rock']);
 const SIGHTS = new Set(['mosque', 'museum', 'wheel', 'lighthouse', 'pavilion', 'playground', 'pitch', 'fountain']); // built elsewhere
 const hex = c => parseInt(c.slice(1), 16);
 const flip = c => ((c & 255) << 16) | (c & 0xff00) | (c >> 16); // the shader wants red in the lowest byte
@@ -18,6 +20,13 @@ const PAINTS = {
 const GREENS = {
   street_lime: paints(['#ffffff', '#f3f5dc', '#e4eed8', '#fff3cf']), park_oak: paints(['#ffffff', '#f2f0d8', '#e6efe0']), olive: paints(['#ffffff', '#f4f2e4', '#e8efe6']), umbrella_pine: paints(['#ffffff', '#eef2dc', '#e6ece2']),
   cypress: paints(['#ffffff', '#f2f4e0']), date_palm: paints(['#ffffff', '#f7f3da', '#ecf2dc']), bush: paints(['#ffffff', '#eef3d4', '#dfeadb', '#f6efd0']), bougainvillea: paints(['#ffffff', '#ffe9f4', '#ffd9c4']), hedge: paints(['#ffffff', '#f0f3dc', '#e4ecdc'])
+};
+/**
+ * What is around a seat, for whoever is to rest on it and not to sit in it, measured on the models: back: metres behind its middle where the back begins; rests: arm rests, x metres to the left of
+ * its middle, line: their top from behind to the front end as [metres ahead, metres above the seat]. On the bench two have room between its arm rests, 1.31 m apart.
+ */
+const ARMREST = [[-.27, .16], [-.1, .2], [.06, .215], [.2, .2], [.235, .19], [.26, .095]], AROUND = {
+  bench: {seats: [[-.33, .465, -.02], [.33, .465, -.02]], back: .22, rests: i => [{x: i ? .35 : -.35, line: ARMREST}]}, cafe_chair: {back: .17}
 };
 /** Radius of the crown at size 1, to keep it out of the houses. */
 const CROWN = {street_lime: 2.75, park_oak: 6.4, olive: 2.6, umbrella_pine: 5, cypress: 1.1, date_palm: 3.3};
@@ -42,9 +51,9 @@ export function placeAll(plan, models, ground = plan.ground) {
   const solid = (item, h, [x0, z0, x1, z1], top, from = -.5) => solids.push({outline: plate(item.x, item.z, h, x0, z0, x1, z1), from: item.y + from, to: item.y + top, tag: 'thing'});
   const post = (item, r, top) => solids.push({at: [item.x, item.z], r, from: item.y - .5, to: item.y + top, tag: 'thing'});
   /** side: 0 when one sits looking ahead, 1 or -1 when one sits on the long side of it, looking to +x or -x. */
-  const sit = (thing, item, kind, first = 0, side = 0) => models[item.model].seats.forEach(([a, b, c], i) => {
-    const [x, y, z] = spin(item.turn, [side ? a * side : a, b, c]);
-    seats.push({id: `t${thing}-${first + i}`, at: [item.x + x, item.y + y, item.z + z], heading: Math.atan2(...facing(item.turn)) + side * Math.PI / 2, kind, front: .45});
+  const sit = (thing, item, kind, first = 0, side = 0) => (AROUND[item.model]?.seats ?? models[item.model].seats).forEach(([a, b, c], i) => {
+    const [x, y, z] = spin(item.turn, [side ? a * side : a, b, c]), {back = null, rests = () => []} = AROUND[item.model] ?? {};
+    seats.push({id: `t${thing}-${first + i}`, at: [item.x + x, item.y + y, item.z + z], heading: Math.atan2(...facing(item.turn)) + side * Math.PI / 2, kind, front: .45, back, rests: rests(i)});
   });
 
   /** Earth and a frame of stone around whatever grows in a paved place; a raised one with flowers around bushes and between the lanes. */
@@ -72,8 +81,26 @@ export function placeAll(plan, models, ground = plan.ground) {
     bedded(x, z, t.turn);
   };
 
-  for (const t of plan.things) {
-    if (SIGHTS.has(t.kind)) continue;
+  /** What the plan has put where people walk or look: palms on crossings between the lanes, boulders on the paved quay, planters before the wide doors of offices (in the middle of a front). */
+  const lobby = t => { const {plot, far: away, at} = wallAt(...t.at); return plot?.ground === 'lobby' && away < 4 && plot.poly.some((a, i) => plot.sides[i] === 'front' && far(at, mix(a, plot.poly[(i + 1) % plot.poly.length], .5)) < 3.2); };
+  const wrong = t => t.kind === 'planter' && lobby(t) || ['tree', 'palm', 'planter'].includes(t.kind) && plan.crossings.some(c => onLine(t.at, c.ends).far < c.wide / 2 + .6) || t.kind === 'rock' && shoreAt(plan, t.at) === 'quay' || t.kind === 'tree' && Math.hypot(t.at[0] - plan.spawn[0], t.at[1] - plan.spawn[1]) < 5; // and nothing that takes the sun from whoever has just come in
+  /** What the plan has put in the middle of a path of the park, the coast or the promenade stands beside it. */
+  const ways = new Grid(24); for (const e of plan.walks.edges) if (e.kind === 'path' || e.kind === 'promenade') for (let i = 1; i < e.line.length; i++) { const [a, b] = [e.line[i - 1], e.line[i]]; ways.add([Math.min(a[0], b[0]) - 1, Math.min(a[1], b[1]) - 1, Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1], {a, b, half: e.half}); }
+  /** The gate of the mosque is to be seen from the street: the olive before it stands aside, as far from it as the one on the other side. */
+  const mosque = plan.things.find(t => t.kind === 'mosque')?.at, aside = t => {
+    if (t.kind === 'olive' && mosque && Math.abs(t.at[0] - mosque[0]) < 3 && t.at[1] > mosque[1] && t.at[1] < mosque[1] + 30) return {...t, at: [mosque[0] + 8.8, t.at[1]]};
+    if (BESIDE.has(t.kind)) for (const {a, b, half} of ways.at(...t.at)) { const n = nearest(t.at, a, b), l = Math.hypot(b[0] - a[0], b[1] - a[1]), w = half + (t.kind === 'rock' ? 2.6 : .8); if (n.far < .8) return {...t, at: [n.at[0] - (b[1] - a[1]) / l * w, n.at[1] + (b[0] - a[0]) / l * w]}; }
+    return t;
+  };
+
+  /** An avenue of palms with benches leads from the street over the wide square to the big wheel. */
+  const wheel = plan.things.find(t => t.kind === 'wheel'), avenue = wheel ? [18, 26, 34].flatMap((w, i) => [-1, 1].flatMap(side => [['palm', w, 0], ['bench', w + 4, -side * Math.PI / 2]].map(([kind, far, turn], k) => {
+    const c = Math.cos(wheel.turn), e = Math.sin(wheel.turn); return {id: 9e4 + i * 4 + (side + 1) + k, kind, scale: 1, turn: wheel.turn + turn, at: [wheel.at[0] + c * side * 7 + e * far, wheel.at[1] - e * side * 7 + c * far]};
+  }))) : [];
+
+  for (const thing of [...plan.things, ...avenue]) {
+    if (SIGHTS.has(thing.kind) || wrong(thing)) continue;
+    const t = aside(thing);
     const rng = mulberry32(t.id * 7919 + 17), [x, z] = t.at, one = list => list[Math.floor(rng() * list.length)];
     if (['tree', 'palm', 'pine', 'olive', 'bigtree'].includes(t.kind)) tree(t, rng);
     else if (t.kind === 'bush') {

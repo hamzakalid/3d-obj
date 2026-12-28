@@ -1,4 +1,5 @@
 // What stays on the screen in the city: next to nothing. What one can do here, the small map, who is around, and for a while the keys.
+import {Aims} from './aims.js';
 import {Labels} from './labels.js';
 import {Mini} from './mini.js';
 import {streetAt} from './map-view.js';
@@ -7,17 +8,17 @@ import {said, spanText, t} from './words.js';
 
 const HINTS = [
   [['walk', ['W', 'A', 'S', 'D'], 'toWalk'], ['look', ['mouse'], 'toLook'], ['run', ['shift'], 'toRun'], ['jump', ['space'], 'jump']],
-  [['map', ['M'], 'toMap'], ['wave', ['1'], 'toWave'], ['talk', ['Enter'], 'toTalk']]
+  [['map', ['M'], 'toMap'], ['wave', ['1'], 'toWave'], ['gesture', ['Q'], 'gestures'], ['talk', ['Enter'], 'toTalk']]
 ];
 const STAY = 45; // seconds after which hints that nobody follows go away by themselves
 
 export class Hud {
   constructor(ui) {
     const {city} = ui;
-    Object.assign(this, {ui, city, mini: new Mini(city, ui.paper), labels: new Labels(city), wait: 0, streetFor: 0, hinted: 0});
+    Object.assign(this, {ui, city, mini: new Mini(city, ui.paper), labels: new Labels(city), aims: new Aims(city, ui.settings, () => this.task()), wait: 0, streetFor: 0, hinted: 0});
     this.build();
     this.stops = [
-      city.on('offer', () => this.offer()), city.on('state', () => { this.offer(); this.hands(); }), city.on('task', () => this.task()), city.on('took', () => this.used('act')),
+      city.on('offer', () => this.offer()), city.on('state', () => { this.offer(); this.hands(); this.task(); }), city.on('task', () => this.task()), city.on('took', () => this.used('act')),
       city.on('gesture', () => this.used('wave')), city.on('said', () => this.used('talk')), city.on('found', place => this.arrive(place, performance.now() - this.started > 9000)) // the first one is where everybody begins
     ];
   }
@@ -71,11 +72,15 @@ export class Hud {
     this.signFor = setTimeout(() => this.sign.classList.remove('on'), 4200);
   }
 
+  /** What the ring on the maps stands for: the next place of a task, or of a suggestion. */
+  get goal() { const {task} = this.city.play ?? {}; return task ? task.over ? null : task.at ?? null : this.aims.shown?.at ?? null; }
+
   task() {
-    const task = this.city.play?.task ?? null; this.taskBox.hidden = !task; if (!task) return;
+    const task = this.city.play?.task ?? null, aim = task ? null : this.aims.shown; this.taskBox.hidden = !task && !aim; this.taskBox.classList.toggle('aim', Boolean(aim)); if (this.taskBox.hidden) return;
+    this.left = h('span.left', {'aria-live': 'off'}); // it changes all the time
+    if (aim) { this.taskBox.replaceChildren(h('div', h('b', t(aim.done ? 'won' : aim.title)), h('p', t(aim.done ? aim.title : aim.text))), this.left, ...(aim.done ? [] : [iconButton(t('stopAims'), 'close', () => this.aims.stop())])); return; }
     const {title, step, done, of, over} = task;
-    this.left = h('span.left');
-    this.taskBox.replaceChildren(...[h('div', h('b', {dir: 'auto'}, over ? (over.won ? t(over.record ? 'record' : 'won') : t('notWon')) : said(title)), h('p', {dir: 'auto'}, over ? [said(title), over.time !== undefined && over.won ? ` ${spanText(over.time)}` : ''] : said(step))),
+    this.taskBox.replaceChildren(...[h('div', h('b', {dir: 'auto'}, over ? (over.won ? t(over.record ? 'record' : 'won') : t('notWon')) : said(title)), h('p', {dir: 'auto'}, over ? [said(step), over.time !== undefined && over.won ? ` ${spanText(over.time)}` : ''] : said(step))),
       of > 1 && !over && h('span.sum', `${done}/${of}`), this.left, !over && iconButton(t('stop'), 'close', () => this.city.play.tasks?.quit())].filter(Boolean));
   }
 
@@ -112,6 +117,7 @@ export class Hud {
     const {city, ui, node} = this, {play} = city; if (node.hidden || !play) return;
     this.labels.update(innerWidth, innerHeight);
     this.watch(play.keys, play);
+    this.aims.update(dt, !play.task && !ui.panel && play.state === 'walk');
     const out = play.mode?.out?.verb; if (out !== this.outWas) { this.outWas = out; this.offer(); } // nobody tells when one has sat down for good
     if (!this.speed.hidden) { const v = Math.round(Math.abs(play.mode?.car?.speed ?? 0) * 3.6); if (v !== this.fast) { this.fast = v; this.speedNumber.textContent = v; } }
     if ((this.wait -= dt) > 0) return;
@@ -119,10 +125,10 @@ export class Hud {
     const {at} = play, marks = [], {mark} = ui.settings, {task} = play;
     for (const m of city.traffic?.moving ?? []) if (Math.abs(m.x - at.x) < 170 && Math.abs(m.z - at.z) < 170) marks.push({x: m.x, z: m.z, turn: Math.atan2(m.dx, m.dz), kind: 'car'});
     for (const one of ui.others()) marks.push({x: one.x, z: one.z, kind: 'other'});
-    if (task?.at && !task.over) marks.push({x: task.at[0], z: task.at[1], kind: 'task'});
+    const {goal} = this; if (goal) marks.push({x: goal[0], z: goal[1], kind: 'task'});
     if (mark) { if (Math.hypot(mark[0] - at.x, mark[1] - at.z) < 5) ui.settings.set({mark: null}); else marks.push({x: mark[0], z: mark[1], kind: 'mark'}); }
     if (!node.classList.contains('bare')) this.mini.draw(marks, ui.night);
-    if (this.left && task) { const text = task.over ? '' : task.left !== null && task.left !== undefined ? spanText(task.left) : task.at ? t('away', Math.round(Math.hypot(task.at[0] - at.x, task.at[1] - at.z) / 5) * 5) : ''; if (this.left.textContent !== text) this.left.textContent = text; }
+    if (this.left) { const timed = task && !task.over && Number.isFinite(task.left), text = timed ? spanText(task.left) : goal ? t('away', Math.round(Math.hypot(goal[0] - at.x, goal[1] - at.z) / 5) * 5) : ''; if (this.left.textContent !== text) { this.left.textContent = text; this.left.classList.toggle('way', !timed); } }
     this.place(at);
   }
 
@@ -136,5 +142,5 @@ export class Hud {
     this.where.classList.remove('on'); void this.where.offsetWidth; this.where.classList.add('on');
   }
 
-  dispose() { this.stops.forEach(f => f()); this.labels.dispose(); this.node.remove(); }
+  dispose() { this.stops.forEach(f => f()); this.aims.dispose(); this.labels.dispose(); this.node.remove(); }
 }

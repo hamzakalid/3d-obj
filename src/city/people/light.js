@@ -1,6 +1,8 @@
 // Poses light people (22 bones) fast enough for hundreds: clips are unpacked once for everybody, and a pose is a few hundred numbers.
 import {AT, BONES, N, PARENTS} from './bones.js';
+import {steady} from './gaits.js';
 import {maskFor} from './mover.js';
+import {touch as keepClear} from './touch.js';
 
 const MASKS = Object.fromEntries(['left', 'right', 'both'].map(m => [m, maskFor(BONES, m)]));
 export const TEXELS = 72; // width of the picture that holds the bones: 22 times 3, then what belongs to the whole person
@@ -37,7 +39,7 @@ function turn(q, o, r, before) {
 export class Repertoire {
   constructor(library) { Object.assign(this, {library, clips: new Map(), waiting: new Map()}); this.need = id => { const c = this.clips.get(id); if (!c && !this.waiting.has(id)) this.load(id).catch(() => {}); return c; }; }
   load(id) {
-    if (!this.waiting.has(id)) this.waiting.set(id, Promise.all([this.library.clip(id), this.library.body()]).then(([clip, model]) => { const own = new LightClip(clip, model); this.clips.set(id, own); return own; }));
+    if (!this.waiting.has(id)) this.waiting.set(id, Promise.all([this.library.clip(id), this.library.body()]).then(([clip, model]) => { const own = new LightClip(steady(id, clip, {legs: false}), model); this.clips.set(id, own); return own; }));
     return this.waiting.get(id);
   }
   all(ids) { return Promise.all(ids.map(id => this.load(id))); }
@@ -47,9 +49,11 @@ const Q = new Float32Array(N * 4), W = new Float32Array(N * 4), P = new Float32A
 /**
  * Writes the bones of `figure` ({rest, soles, hip}), doing `tracks`, into `out` from number `at` on: 22 times the three upper rows of a matrix that takes a
  * vertex of the figure straight into the world. place: {x, y, z, heading, lean}; look: radians the head turns to its left, lift: metres to lift everything,
- * bench: height of a seat above the feet, or null: whoever sits is lifted or lowered onto it, and the feet stay on the ground.
+ * bench: height of a seat above the feet, or null: whoever sits is lifted or lowered onto it, and the feet stay on the ground;
+ * touch 0..1: how much arms keep out of the body and hands lie on the lap (see touch.js), for figures that have a `shape`; arms: ARMS numbers of this
+ * person, and dt: seconds since the last pose, so that nothing jumps.
  */
-export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0, bench = null}) {
+export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, heading = 0, lean = 0, look = 0, tilt = 0, lift = 0, bench = null, touch = 0, arms = null, dt = 0}) {
   const {rest, soles, hip} = figure;
   Q.fill(0); R.fill(0);
   let low = 0, total = 0, shift = 0;
@@ -114,7 +118,9 @@ export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, h
     const stretch = Math.cos(Math.asin(Math.max(-1, Math.min(1, (vy - up) / long)))) * long / flat, dx = vx * (stretch - 1), dz = vz * (stretch - 1), dy = -up;
     for (const j of [knee, foot, toe]) { P[j * 3] += dx; P[j * 3 + 1] += dy; P[j * 3 + 2] += dz; }
   }
-  const raise = low * h - least + lift + up, sh = Math.sin(heading), ch = Math.cos(heading), sl = Math.sin(lean), cl = Math.cos(lean);
+  const raise = low * h - least + lift + up;
+  if (touch && figure.shape) keepClear(W, P, figure.shape, touch, bench === null ? 0 : seated(tracks, clips, true), bench === null ? null : bench - raise, freeArm(tracks, AT.left_hand), freeArm(tracks, AT.right_hand), arms, dt);
+  const sh = Math.sin(heading), ch = Math.cos(heading), sl = Math.sin(lean), cl = Math.cos(lean);
   for (let j = 0, o = 0, p = 0; j < N; j++, o += 4, p += 3, at += 12) {
     const x = W[o], y = W[o + 1], z = W[o + 2], w = W[o + 3], rx = rest[p], ry = rest[p + 1], rz = rest[p + 2];
     const a00 = 1 - 2 * (y * y + z * z), a01 = 2 * (x * y - w * z), a02 = 2 * (x * z + w * y), a10 = 2 * (x * y + w * z), a11 = 1 - 2 * (x * x + z * z), a12 = 2 * (y * z - w * x), a20 = 2 * (x * z - w * y), a21 = 2 * (y * z + w * x), a22 = 1 - 2 * (x * x + y * y);
@@ -128,14 +134,16 @@ export function poseInto(out, at, figure, tracks, clips, {x: px, y: py, z: pz, h
 }
 const LEGS = ['left', 'right'].map(s => ['leg', 'knee', 'foot', 'toe_base'].map(b => AT[`${s}_${b}`]));
 export const UNDER = .1; // how far the seat lies below the joints of the hips, as a share of their height
-/** How much of these movements is sitting: 0..1. */
-function seated(tracks, clips) {
+/** How much of these movements is sitting: 0..1. idle: only as far as hands have nothing to do, which they have at a wheel. */
+function seated(tracks, clips, idle = false) {
   let sum = 0;
   for (const {id, time, weight, mask} of tracks) {
-    if (mask || !/^(sit|drive|stand-up)/.test(id) || id === 'sit-floor') continue;
+    if (mask || !/^(sit|drive|stand-up)/.test(id) || id === 'sit-floor' || idle && id === 'drive') continue;
     const part = Math.min(1, Math.max(0, (time / clips.get(id)?.duration - .3) / .4)) || 0;
     sum += weight * (id.startsWith('sit-down') ? part : id.startsWith('stand-up') ? 1 - part : 1);
   }
   return Math.min(1, sum);
 }
+/** How much of an arm is not taken by a gesture: 0..1. One that is only told to lie on the lap has nothing to do. */
+function freeArm(tracks, hand) { let free = 1; for (const {id, mask, weight} of tracks) if (mask && !id.startsWith('sit-')) free *= 1 - weight * MASKS[mask][hand]; return free; }
 const SOLE = [AT.left_foot, AT.left_toe_base, AT.left_toe_base, AT.right_foot, AT.right_toe_base, AT.right_toe_base];

@@ -1,18 +1,18 @@
 // The game as a whole: one object that all parts share, and the beat they move to.
 import * as THREE from 'three/webgpu';
-import {Library} from '../engine/library.js';
 import {Clock} from './core/clock.js';
 import {Events} from './core/events.js';
-import {below, cardName, guessLevel, LEVELS, Pace} from './core/level.js';
+import {below, cardName, guessLevel, LEAST, LEVELS, Pace, ratioFor} from './core/level.js';
 import {Seats} from './core/seats.js';
 import {Solids} from './core/solids.js';
+import {Wardrobe} from './core/wardrobe.js';
 import {makePlan} from './plan/plan.js';
 
 export class City extends Events {
   /** data, files: where the people's and the city's own files are. gl: 'webgpu' to try WebGPU; WebGL 2 is what everything was tested with. level: 'low' | 'middle' | 'high' | null for a guess. */
   constructor(canvas, {data = './data/', files = './city/', gl = null, level = null, hour = null} = {}) {
     super();
-    Object.assign(this, {canvas, data: new URL(data, document.baseURI).href, files: new URL(files, document.baseURI).href, gl, parts: [], running: false, chosen: Boolean(level), broken: new Set()});
+    Object.assign(this, {canvas, data: new URL(data, document.baseURI).href, files: new URL(files, document.baseURI).href, gl, parts: [], running: false, chosen: Boolean(level), broken: new Set(), fine: 1, steps: []}); // steps: what coarser() took away
     this.plan = makePlan(1);
     this.clock = new Clock();
     this.clock.fixed = hour;
@@ -20,7 +20,7 @@ export class City extends Events {
     this.seats = new Seats();
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, .12, 2600);
-    this.library = new Library(this.data);
+    this.library = new Wardrobe(this.data);
     this.wanted = level;
   }
 
@@ -30,32 +30,41 @@ export class City extends Events {
     await renderer.init();
     this.webgpu = Boolean(renderer.backend.isWebGPUBackend);
     this.level = LEVELS[this.wanted ?? guessLevel({card: this.webgpu ? '' : cardName(renderer.backend.gl)})];
-    this.library.skinSize = this.level.skins;
+    this.library.suit(this.level);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.pace = new Pace(() => !this.chosen && this.coarser());
+    this.pace = new Pace((way, fps) => !this.chosen && this[way](fps));
+    for (const what of ['entered', 'arrived', 'level']) this.on(what, () => this.pace.rest());
+    this.on('loading', what => { this.loading = what; this.pace.rest(6); });
     this.fit();
     new ResizeObserver(() => this.fit()).observe(canvas);
   }
 
   fit() {
     const {canvas, renderer, camera, level} = this, w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, level.ratio) * (this.fine ?? 1));
+    renderer.setPixelRatio(ratioFor(level, w, h, devicePixelRatio) * this.fine);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     this.tell('size', {w, h});
   }
 
-  /** Fewer pixels first, then a simpler picture. */
-  coarser() {
-    if ((this.fine ?? 1) > .75) { this.fine = .75; this.fit(); return; }
-    const next = below(this.level.id);
-    if (next) { this.fine = 1; this.setLevel(next); }
+  /** Fewer pixels first, then a simpler picture, but that only when it is really slow. fps: pictures a second now. Says whether there was anything to do. */
+  coarser(fps = 0) {
+    const {level: {id}, fine} = this, next = below(id), step = fine > .75 ? [id, .75] : fps >= LEAST ? null : next ? [next, 1] : fine > .6 ? [id, .6] : null;
+    if (!step) return false;
+    this.steps.push([id, fine]);
+    this.turn(...step);
+    return true;
   }
+  /** The last step back. */
+  finer() { const step = this.steps.pop(); if (step) this.turn(...step); return Boolean(step); }
+  turn(id, fine) { this.fine = fine; if (id === this.level.id) this.fit(); else this.setLevel(id); }
+
   setLevel(id, chosen = false) {
-    if (chosen) { this.chosen = true; this.fine = 1; }
+    if (chosen) { this.chosen = true; this.fine = 1; this.steps.length = 0; }
     this.level = LEVELS[id];
+    this.library.suit(this.level);
     this.fit();
     this.tell('level', this.level);
   }
@@ -71,7 +80,7 @@ export class City extends Events {
       if (!this.running) return;
       const real = (now - last) / 1000; last = now;
       if (real <= 0) return;
-      this.pace.add(real);
+      if (!this.loading) this.pace.add(real);
       this.step(Math.min(real, .1));
     });
   }

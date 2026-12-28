@@ -41,7 +41,7 @@ export class Flutter {
   /** places: of sound/places.js; floor(x, z): height of the ground; many: 1 at the middle level. */
   constructor(city, places, floor, many = 1) {
     const g = blade(), leaves = Math.round(30 * many), lights = Math.round(36 * many), most = leaves + lights, data = new Float32Array(most * A), buffer = new THREE.InstancedInterleavedBuffer(data, A, 1), take = (name, size, at) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, size, at));
-    buffer.setUsage(THREE.DynamicDrawUsage); take('spot', 4, 0); take('turn', 3, 4); take('fold', 2, 7); take('dye', 4, 9); // place and size | heading, pitch, roll | fold, is it a butterfly | colour, shine
+    buffer.setUsage(THREE.StreamDrawUsage); take('spot', 4, 0); take('turn', 3, 4); take('fold', 2, 7); take('dye', 4, 9); // place and size | heading, pitch, roll | fold, is it a butterfly | colour, shine
     this.mesh = Object.assign(new THREE.Mesh(g, material()), {name: 'flutter', frustumCulled: false, visible: false, receiveShadow: true});
     Object.assign(this, {city, places, floor, data, buffer, count: 0, leaves: Array.from({length: leaves}, () => ({life: 0, wait: Math.random() * 9})), flies: Array.from({length: 5}, () => ({})), lights: Array.from({length: lights}, () => ({}))});
   }

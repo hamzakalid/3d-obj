@@ -18,7 +18,8 @@ export class Chat {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); }
     }});
     this.field = h('div.field.say', {hidden: true}, this.box, h('button.button', {type: 'button', onclick: () => this.send()}, icon('chat'), t('send')));
-    this.node = h('div.chat', this.lines, this.field);
+    this.readers = h('p.readers', {id: 'readers', hidden: true}, t('sayWho')); this.box.setAttribute('aria-describedby', 'readers');
+    this.node = h('div.chat', this.lines, this.field, this.readers);
     old?.replaceWith(this.node); this.sync();
   }
   /** who: {id, name} or null for oneself. */
@@ -38,7 +39,7 @@ export class Chat {
     if (!this.open && shown.length) this.timer = setTimeout(() => this.sync(), Math.max(50, shown[0].at + SEEN - now));
   }
   start() {
-    this.open = true; this.node.classList.add('open'); this.field.hidden = false; this.sync(); this.box.focus();
+    this.open = true; this.node.classList.add('open'); this.field.hidden = this.readers.hidden = false; this.sync(); this.box.focus();
     this.away = e => { if (!this.node.contains(e.target)) this.close(); };
     setTimeout(() => this.open && addEventListener('pointerdown', this.away, true));
   }
@@ -49,7 +50,7 @@ export class Chat {
   }
   close() {
     if (!this.open) return;
-    this.open = false; this.node.classList.remove('open'); this.field.hidden = true; removeEventListener('pointerdown', this.away, true); this.sync();
+    this.open = false; this.node.classList.remove('open'); this.field.hidden = this.readers.hidden = true; removeEventListener('pointerdown', this.away, true); this.sync();
     this.ui.closed();
   }
 }

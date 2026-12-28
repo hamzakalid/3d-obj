@@ -3,6 +3,7 @@ import {Choose} from './modes/choose.js';
 import {Sit, seats} from './modes/sit.js';
 import {Walk} from './modes/walk.js';
 import {Wheel, boards} from './modes/wheel.js';
+import {Balls} from './balls.js';
 import {Company} from './company.js';
 import {GESTURES, gestureOf} from './gestures.js';
 import {Input} from './input.js';
@@ -22,6 +23,7 @@ export class Play {
       pace: 'walk', around: [], eyes: null, regarded: null, dark: null, toCamera: false, found: new Set((recall().found ?? []).filter(id => city.plan.places.some(p => p.id === id))), wait: 0, look: 0});
     this.photo = new Photos(this);
     this.company = new Company(this);
+    this.balls = new Balls(this);
     this.tasks = new Tasks(this);
   }
 
@@ -29,7 +31,7 @@ export class Play {
     const {spawn, places} = this.city.plan, [x, z] = spawn, look = places.find(p => p.id === 'fountain').look;
     this.walker.put(x, z, Math.atan2(look[0] - x, look[1] - z));
     this.input.on('press', name => this.press(name));
-    this.providers.add(seats(this)); this.providers.add(boards(this)); this.providers.add((at, heading) => this.company.offers(at, heading)); this.providers.add(at => this.tasks.offers(at));
+    this.providers.add(seats(this)); this.providers.add(boards(this)); this.providers.add((at, heading) => this.company.offers(at, heading)); this.providers.add(at => this.tasks.offers(at)); this.providers.add(at => this.balls.offers(at));
     this.go('choose');
   }
 
@@ -56,7 +58,7 @@ export class Play {
     if (next.may?.() === false) return false;
     if (this.under) this.unlay();
     this.mode?.leave?.(name);
-    this.mode = next; this.state = name;
+    this.mode = next; this.state = name; this.view.passing = true;
     next.enter?.(before);
     this.setOffer(null);
     this.city.tell('state', {state: name, before});
@@ -67,6 +69,7 @@ export class Play {
   unlay() { const {mode, under, state} = this; if (!under) return; this.under = null; Object.assign(this, under); mode.leave?.(under.state); this.city.tell('state', {state: this.state, before: state}); }
 
   press(name) {
+    if (name === 'close') { this.city.tell('key', name); return; } // a window is open, and there are only the buttons of a gamepad
     if (this.mode?.press?.(name)) return;
     if (name === 'act') { if (this.offer) this.take(this.offer); return; }
     if (name === 'photo') { this.photo.open(); return; }
@@ -80,15 +83,16 @@ export class Play {
   take(offer) { this.setOffer(null); this.wait = .4; offer.act(); this.city.tell('took', offer); }
   setOffer(offer) { if (offer?.id === this.offer?.id && offer?.verb === this.offer?.verb) { this.offer = offer; return; } this.offer = offer; this.city.tell('offer', offer); }
 
-  /** One of gestures.js, on foot, or with the arms while sitting. The same one again ends what would go on. */
-  gesture(id) {
+  /** One of gestures.js, on foot, or with the arms while sitting. The same one again ends what would go on. The first time it may have to be fetched, and begins when it is there. */
+  gesture(id, {late = false, since = null} = {}) {
     const g = gestureOf(id), {body, state, city: {clock}} = this, sits = state === 'sit' || state === 'wheel', {mover} = body ?? {};
     if (state === 'photo') { this.photo.set({gesture: this.photo.now.gesture === id ? null : id}); return true; }
     if (!g || !mover || state !== 'walk' && !(sits && g.over)) return false;
     if (g.stay && this.doing?.i === id) { this.rest(); return true; }
     const ok = g.over ? mover.gesture(g.over) : mover.act(g.clip, {once: !g.stay});
-    if (!ok) { body.learn([mover.name(g.clip)]); return false; }
-    this.doing = {i: id, t: clock.time, until: g.stay ? Infinity : clock.time + (mover.clip(g.clip)?.duration ?? 2), whole: !g.over};
+    if (!ok) { if (!late) { this.wish = id; body.learn([mover.name(g.clip)])?.then(() => { if (this.wish === id && !this.doing) this.gesture(id, {late: true, since}); }, () => {}); } return false; }
+    this.wish = null;
+    this.doing = {i: id, t: since ?? clock.time, until: g.stay ? Infinity : clock.time + (mover.clip(g.clip)?.duration ?? 2), whole: !g.over};
     this.city.tell('gesture', g);
     return true;
   }
@@ -133,7 +137,7 @@ export class Play {
     if (!this.mode?.still) view.look(keys.look, keys.zoom);
     this.mode?.update(dt, keys);
     view.clear();
-    this.tasks.update(dt); this.company.update(dt);
+    this.balls.update(dt); this.tasks.update(dt); this.company.update(dt);
     this.wait -= dt;
     if (this.wait <= 0) { this.wait = .12; this.setOffer(this.mode?.reaches ? this.best() : null); this.discover(); }
     const {doing, body} = this;
@@ -197,8 +201,8 @@ export class Play {
   /** What others hear of us, see net/wire.js. */
   report() {
     const {x, y, z} = this.at, own = this.mode?.tell?.() ?? {}, {doing} = this;
-    return {n: this.name, c: this.body?.code ?? null, p: [x, y, z], h: this.heading, m: 'walk', s: 0, ...(doing && {g: {i: doing.i, t: doing.t}}), ...(this.said && {y: this.said}), ...(this.left && {w: this.left}), ...own};
+    return {n: this.name, c: this.body?.code ?? null, p: [x, y, z], h: this.heading, m: 'walk', s: 0, ...(doing && {g: {i: doing.i, t: doing.t}}), ...(this.said && {y: this.said}), ...(this.left && {w: this.left}), ...this.balls.tell(), ...own};
   }
 
-  dispose() { this.mode?.leave?.(null); this.tasks.dispose(); this.input.dispose(); }
+  dispose() { this.mode?.leave?.(null); this.tasks.dispose(); this.balls.dispose(); this.input.dispose(); }
 }

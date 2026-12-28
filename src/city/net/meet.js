@@ -38,7 +38,7 @@ export class Meet extends Party {
     if (kind === 'socket') return live ? {en: `Together with everybody on ${where}`, ar: `مع كل من في ${where}`} : line.full ? {en: 'The city is full. Trying again …', ar: 'المدينة ممتلئة. تجري المحاولة مجددًا …'} : {en: 'Connection lost. Trying again …', ar: 'انقطع الاتصال. تجري المحاولة مجددًا …'};
     if (kind === 'room') return live ? {en: 'Together with everybody who has this page open', ar: 'مع كل من يفتح هذه الصفحة الآن'} : {en: 'Connection lost. It comes back by itself.', ar: 'انقطع الاتصال. سيعود تلقائيًا.'};
     if (kind === 'windows') return {en: 'Only you, and other windows of this browser', ar: 'أنت وحدك، ونوافذ أخرى لهذا المتصفح'};
-    return {en: 'You are alone in the city', ar: 'أنت وحدك في المدينة'};
+    return {en: 'No other players are here right now', ar: 'لا يوجد لاعبون آخرون الآن'};
   }
 
   update() {}

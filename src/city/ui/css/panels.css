@@ -15,6 +15,7 @@
 .sheet.menu .sheet-body > * { flex: none; }
 .entries { display: grid; margin: 0 -12px; }
 .entry { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 12px; border: 0; border-radius: 9px; background: none; font-size: 1.0625rem; text-align: start; text-decoration: none; }
+.entry kbd { margin-inline-start: auto; color: var(--soft); }
 .entry:hover { background: var(--tint); }
 .sheet-head > .icon-button:first-child { margin-inline-start: -14px; }
 .choice .seg { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-inline-start: -8px; }
@@ -36,6 +37,7 @@
 .tick .box { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 1.5px solid var(--rim); border-radius: 5px; background: var(--field); color: transparent; }
 .tick .box .icon { width: 18px; height: 18px; stroke-width: 2.6; }
 .tick input:checked + .box { color: var(--pencil); }
+.ticks { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .photo-bar .tick { min-height: 36px; font-size: var(--t14); }
 .keys-list > div { display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: center; min-height: 40px; padding: 4px 0; border-top: 1px solid var(--line); }
 .keys-list kbd { margin-inline-end: 3px; }
@@ -65,6 +67,7 @@
 .pin i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border: 3px solid var(--enamel); border-radius: 50%; background: #fffefb; }
 .pin i::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; } /* room for a finger */
 .pin span { position: absolute; left: 11px; top: -11px; padding: 0 5px; white-space: nowrap; line-height: 22px; text-shadow: 0 0 3px var(--sheet), 0 0 3px var(--sheet), 0 0 3px var(--sheet), 0 0 5px var(--sheet); }
+.pin.left span { left: auto; right: 11px; }
 .pin.found i { background: var(--enamel); box-shadow: 0 0 0 2px #fffefb; }
 .pin.on span, .pin:hover span, .pin:focus-visible span { border-radius: 5px; background: var(--enamel); color: #fff; text-shadow: none; }
 .pin:hover, .pin.on, .pin:focus-visible { z-index: 3; outline: 0; }
@@ -104,14 +107,14 @@
 .gesture kbd { color: var(--soft); }
 [data-hands='touch'] .gesture kbd { display: none; }
 .sheet.small { width: min(400px, 100vw - 32px); }
+.sheet.small .sheet-body > * + * { margin-top: 12px; }
 .others { display: grid; }
-.others:not(:empty) { margin-top: 12px; }
 .others li { display: flex; align-items: center; min-height: 52px; border-top: 1px solid var(--line); }
 .others li > span { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .others li.muted > span { color: var(--soft); text-decoration: line-through; }
 .sheet.print { width: min(860px, 100vw - 32px); max-width: none; }
 .print .sheet-body { display: grid; gap: 14px; }
-.print img { display: block; max-width: 100%; max-height: 62dvh; margin: 0 auto; border: 8px solid #fffefb; box-shadow: 0 1px 8px rgb(0 0 0 / .28); }
+.print img { display: block; max-width: 100%; max-height: min(62dvh, 100dvh - 204px); margin: 0 auto; border: 8px solid #fffefb; box-shadow: 0 1px 8px rgb(0 0 0 / .28); }
 .print .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .print .row .button { min-height: 48px; }
 .print .small:empty { display: none; }

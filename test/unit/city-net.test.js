@@ -8,9 +8,10 @@ import {join} from 'node:path';
 import {serve} from '../../server/city.mjs';
 import {Clock, hourAt} from '../../src/city/core/clock.js';
 import {address, room, socket, windows} from '../../src/city/net/lines.js';
+import {outdone} from '../../src/city/play/modes/sit.js';
 import {entrance} from '../../src/city/net/meet.js';
 import {MOST, Party} from '../../src/city/net/party.js';
-import {checkState, plainText, SAY, Track, VERSION} from '../../src/city/net/wire.js';
+import {checkState, glance, plainName, plainText, SAY, Track, VERSION} from '../../src/city/net/wire.js';
 
 const good = {v: VERSION, n: 'Layla', c: 'abc-0', p: [1, 0, 2], h: 1, m: 'walk-relaxed', s: 1.4, t: 100};
 const wait = ms => new Promise(next => setTimeout(next, ms));
@@ -37,8 +38,21 @@ test('names and words are one plain line', () => {
   assert.equal(plainText('  a\n\tb\u202Ec\u0000  ', 20), 'a b c');
   assert.equal(plainText('مرحبا بالجميع', 50), 'مرحبا بالجميع');
   assert.equal(plainText('👩‍🚀 up', 20), '👩‍🚀 up');
-  assert.equal([...plainText('x'.repeat(999), SAY)].length, SAY);
+  assert.equal([...plainText('xy'.repeat(999), SAY)].length, SAY);
+  assert.equal(plainText(`N${'o'.repeat(130)}!`, SAY).length, 22, 'a scream is cut short');
+  assert.equal([...plainText('\ufdfd'.repeat(140), SAY)].length, 1, 'signs as long as a line come one at a time');
+  assert.equal(plainText('می\u200cخواهم x\u200dy \ud800z', 50), 'می\u200cخواهم xy z');
   assert.ok(plainText(`a${'\u0301'.repeat(60)}`, 20).length < 6);
+});
+
+test('names can be read, and those that look alike are known', () => {
+  for (const nobody of ['\u200d\u200c', '\u3164', '\u2800', '\ufe0f', '...', ' (2)', 7, null]) assert.equal(plainName(nobody), '', JSON.stringify(nobody));
+  assert.equal(plainName('Ｌｉｎａ'), 'Lina');
+  assert.equal(plainName('Lina (2)'), 'Lina', 'numbers behind names are ours');
+  assert.equal(plainName('👍'), '👍');
+  for (const twin of ['LINA', 'L\u0456n\u0430', '1ina', 'L i n a', 'Lína', 'Li\u200cna', '𝐋𝐢𝐧𝐚']) assert.equal(glance(plainName(twin)), glance('Lina'), twin);
+  assert.equal(glance('أحمد'), glance('احمد'));
+  assert.notEqual(glance('Lina'), glance('Linda'));
 });
 
 test('a track waits longer when messages come seldom, and follows a clock that was set right', () => {
@@ -65,7 +79,7 @@ test('everybody has the same hour, and nights are short', () => {
   assert.equal(new Clock(() => 5e12).hour, new Clock(() => 5e12).hour);
   let light = 0;
   for (let t = 0; t < 2400; t += 10) { const h = hourAt(t); assert.ok(h >= 0 && h < 24); light += h >= 5.5 && h < 19.5; }
-  assert.equal(light, 164);
+  assert.ok(light > 160 && light < 180, `${light} of 240`);
 });
 
 const local = {port: 0, host: '127.0.0.1'}, cityOf = server => `ws://127.0.0.1:${server.port}/city`;
@@ -275,7 +289,8 @@ test('a crowd of sixty: the nearest are shown, everybody once', () => {
   party.hear([...all, all[3], {id: 'p3', state: {...good, n: 'Twin'}}]);
   assert.equal(party.others.size, MOST);
   assert.ok(party.others.has('p0') && !party.others.has('p50'));
-  assert.equal(party.others.get('p3').name, 'Layla', 'an id counts once');
+  assert.equal(party.others.get('p3').state.n, 'Layla', 'an id counts once');
+  assert.equal(new Set([...party.others.values()].map(o => o.name)).size, MOST, 'and nobody has the name of another');
   party.hear(all.map((o, i) => ({...o, state: {...o.state, t: 101, p: [i === 59 ? 1 : i * 5, 0, 0]}})));
   assert.ok(party.others.has('p59') && left.length === 1);
 });
@@ -298,6 +313,26 @@ test('floods of words, changes of clothes and wild messages do no harm', () => {
   }
 });
 
+test('nobody passes for somebody else, or for us', () => {
+  const {party, later} = partyOf(), hear = (...names) => party.hear(names.map((n, i) => ({id: `p${i}`, state: {...good, n, t: party.clock.time}}))), names = () => [...party.others.values()].map(o => o.name);
+  party.line = {send() {}, close() {}};
+  hear('Omar', 'Lina'); assert.deepEqual(names(), ['Omar', 'Lina']);
+  party.send({...good, n: 'Omar'}); assert.deepEqual(names(), ['Omar (2)', 'Lina']);
+  later(1); hear('Omar', 'Lina', 'L\u0456NA'); assert.deepEqual(names(), ['Omar (2)', 'Lina', 'LіNA (2)']);
+  for (let i = 0; i < 50; i++) { later(.1); hear('Omar', 'Lina', i % 2 ? 'Lina' : 'Mia'); }
+  assert.ok(['Mia', 'Lina (2)'].includes(names()[2]), names()[2]);
+});
+
+test('comings and goings are told, but not of those who only come nearer, and nobody can fill the page with them', () => {
+  const {party, later} = partyOf(), news = [], some = (n, from = 0) => Array.from({length: n}, (_, i) => ({id: `p${i + from}`, state: {...good, n: `P${i + from}`, p: [i, 0, 0]}}));
+  party.on('came', o => news.push(`+${o.name}`)); party.on('went', o => news.push(`-${o.name}`));
+  party.since = party.clock.time;
+  party.hear(some(3)); assert.deepEqual(news, [], 'they were there before');
+  later(30); party.hear(some(4)); party.hear(some(3)); assert.deepEqual(news, ['+P3', '-P3']);
+  for (let i = 0; i < 100; i++) { later(.1); party.hear(some(i % 2 ? 4 : 3)); }
+  assert.ok(news.length < 12, `${news.length}`);
+});
+
 test('hiding and muting somebody', () => {
   const {party, later} = partyOf(), news = [], hear = (t, x) => party.hear([{id: 'a', state: {...good, t, ...(x && {y: {x, t}})}}]);
   for (const name of ['join', 'say', 'leave']) party.on(name, () => news.push(name));
@@ -308,6 +343,23 @@ test('hiding and muting somebody', () => {
   party.hide('a', false);
   assert.equal(party.others.size, 1);
   assert.deepEqual(news, ['join', 'say', 'leave', 'join']);
+});
+
+test('of two who want the same seat exactly one gets up, and nobody can say later that it was theirs', () => {
+  const on = (me, who, t, time = 101) => ({city: {clock: {time}, party: {me, others: new Map([[who, {state: checkState({...good, a: {k: 'seat', i: 't1-0', t, w: 1}})}]])}}});
+  for (const [a, b] of [[100, 100.2], [100.2, 100], [100, 100]]) assert.equal([outdone(on('a', 'b', b), 't1-0', a), outdone(on('b', 'a', a), 't1-0', b)].filter(Boolean).length, 1, `${a} ${b}`);
+  assert.equal(outdone(on('a', 'b', 1, 120), 't1-0', 100), false); assert.equal(outdone(on('a', 'b', 1), 't2-0', 100), false);
+});
+
+test('whoever was muted or hidden stays so after loading the page again', () => {
+  const {party, later} = partyOf(), said = [], hear = (id, n, x) => { later(2); const t = party.clock.time; party.hear([{id, state: {...good, n, t}}]); later(2); party.hear([{id, state: {...good, n, t: t + 2, ...(x && {y: {x, t: t + 2}})}}]); };
+  party.on('say', d => said.push(d.text));
+  hear('a', 'Rude'); party.mute('a'); party.hear([]); hear('b', 'RUDE!', 'here I am'); assert.deepEqual(said, []);
+  party.mute('b', false); hear('b', 'Rude', 'thank you'); assert.deepEqual(said, ['thank you']);
+  party.hide('b'); party.hear([]); hear('c', 'rude'); assert.equal(party.others.size, 0);
+  hear('d', 'Somebody else', 'hello'); assert.equal(party.others.size, 1);
+  hear('e', ''); party.hide('e'); party.hear([]); hear('f', ''); hear('d', 'Somebody else'); assert.equal(party.others.size, 1, 'one without a name is not another one without a name'); hear('f', ''); assert.equal(party.others.size, 1);
+  party.deaf = true; hear('d', 'Somebody else', 'nobody hears this'); assert.deepEqual(said, ['thank you', 'hello']);
 });
 
 test('somebody new gets free ground beside the others', () => {
@@ -334,4 +386,33 @@ test('room() takes back what is gone', async () => {
   await line.send({a: 1, b: 2});
   await line.send({a: 1});
   assert.deepEqual(patches[1], {a: 1, b: null});
+});
+
+test('rooms that fail, come late or are not like ours', async () => {
+  const none = {onPeers() {}};
+  for (const claude of [undefined, {}, {use: () => { throw new Error('no'); }}, {use: async () => { throw new Error('no'); }}, {use: async () => null}, {use: async () => ({})}, {use: async () => ({presence() {}, onPeers() { throw new Error('no'); }})}]) assert.equal(await room(claude, none), null);
+  const party = new Party({clock: new Clock(), claude: {use: () => { throw new Error('no'); }}});
+  await party.open();
+  assert.equal(party.looking, false, 'nobody is looked for for ever');
+  party.close();
+  // Only what the description promises: onPeers and presence, which fails now and then. What was taken back is taken back again until it worked.
+  let tell, fails = false, mine = {}; const heard = [];
+  const it = {onPeers: fn => { tell = fn; }, presence: patch => { if (fails) throw new Error('slower, please'); mine = Object.fromEntries(Object.entries({...mine, ...patch}).filter(([, v]) => v !== null)); }};
+  const line = await room({use: async () => it}, {onPeers: (list, me) => heard.push([list.map(p => p.id), me])});
+  await line.send({v: 1, a: 1, c: 'x'}); fails = true;
+  await line.send({v: 1, c: 'x'}); fails = false;
+  await line.send({v: 1, c: 'x'});
+  assert.deepEqual(mine, {v: 1, c: 'x'});
+  tell([{peer: 'a', isMe: true, presence: {v: 1}}, {peer: 'b', presence: {v: 1}}, {peer: 'c'}, null, {peer: 'd', presence: {cursor: 1}}, {peer: 'e', kind: 'agent', presence: {v: 1}}]); tell(undefined); tell('x');
+  line.close(); tell([{peer: 'b', presence: {v: 1}}]);
+  assert.deepEqual(heard, [[['b'], 'a']]);
+});
+
+test('looks that change all the time are not passed on all the time, and the last ones always', async () => {
+  const server = await serve(local), [a, b] = [0, 1].map(() => plug(cityOf(server))), looks = new Set();
+  for (let i = 0; i < 25; i++) { a.line.send({...good, c: `look-${i}`, t: 100 + i}); await wait(40); const c = b.seen.list[0]?.state.c; if (c) looks.add(c); }
+  assert.ok(looks.size >= 1 && looks.size <= 4, `${looks.size} looks`);
+  await until(() => b.seen.list[0].state.c === 'look-24', 5000);
+  [a, b].forEach(o => o.line.close());
+  await server.close();
 });

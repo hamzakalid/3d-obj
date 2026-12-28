@@ -7,11 +7,12 @@ import {Drivers} from './drivers.js';
 import {Fleet} from './fleet.js';
 import {Flow} from './flow.js';
 import {dryLand} from './handling.js';
-import {makeOf, paintOf, parkedAs, sizesOf} from './kinds.js';
+import {makeOf, paintOf, parkedCars, sizesOf} from './kinds.js';
 import {loadModels} from './models.js';
 import {Shared} from './shared.js';
 
 const UNDER = .51, OVER = 1.71; // of somebody who drives, in hip heights: from the soles to the seat, and to the top of the hair
+const RIM = {r: .183, thick: .014, bus: 1.3}; // metres from the axle of a steering wheel to the middle of its rim, and how thick that is; a bus has a larger one, see fleet.js
 const TOP = {avenue: 25, street: 16.7, local: 11}, OPEN = 8.5; // metres a second that one can drive there
 const HOURS = [[0, .3], [5, .25], [7.5, .9], [9, 1], [16, .95], [18.5, 1], [22, .6], [24, .3]]; // how many of the town's cars are out
 const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), M = new THREE.Matrix4(), FRUSTUM = new THREE.Frustum(), BALL = new THREE.Sphere(), damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -27,14 +28,14 @@ export class Traffic {
   async init() {
     const {city} = this, {plan, level, play, scene, files} = city;
     if (play) { Object.assign(play.modes, {drive: Drive, ride: Ride}); this.offers = (at, heading) => this.offer(at, heading); play.providers.add(this.offers); }
-    const loaded = this.loaded = await loadModels(files, {side: level.id === 'high' ? 1024 : 512});
+    const loaded = this.loaded = await loadModels(files, {side: {low: 256, middle: 512, high: 1024}[level.id]});
     for (const m of loaded.models.values()) if (m.id === 'bicycle') m.slim = true;
-    this.fleet = new Fleet(loaded, {close: {low: 5, middle: 8, high: 12}[level.id], shade: level.id === 'low' ? 26 : 55, reach: level.drive});
+    this.fleet = new Fleet(loaded, {close: {low: 5, middle: 8, high: 12}[level.id], shade: level.id === 'low' ? 26 : 55, reach: level.drive, rings: Boolean(city.world?.shadows)});
     scene.add(this.fleet.group);
     this.dry = dryLand(plan, {inside, onLine});
     this.streets = new Grid(16);
     for (const s of plan.streets) this.streets.add(box(s.line).map((v, i) => v + (i < 2 ? -s.half : s.half)), s);
-    for (const p of plan.parked) this.park(p);
+    for (const p of parkedCars(plan)) this.park(p);
     this.shared = new Shared(id => this.cars.get(id)?.home);
     this.flow = new Flow(plan, {around: level.drive});
     this.make = makeOf(loaded.models);
@@ -42,6 +43,7 @@ export class Traffic {
     this.near = []; // those that are solid for now
     this.off = [city.on('arrived', at => this.flow.arrive(at))];
     this.ready = true;
+    city.world?.shadows?.touch(); // see `fresh` in fleet.js
   }
 
   /** A vehicle as fleet.js wants it. */
@@ -50,7 +52,7 @@ export class Traffic {
     return {id, model, kind: model, color, paint: m.paint ?? paintOf(color), ...sizesOf(m), at: [0, 0, 0], heading: 0, speed: 0, v: 0, steer: 0, brake: 0, parked: false, driver: null, spin: 0, y: 0, matrix: new THREE.Matrix4(), lamps: {front: 0, back: 0, turn: 0, reverse: 0}, sway: {pitch: 0, roll: 0, up: 0}, off: false, ...more};
   }
   park(p) {
-    const {model, color} = parkedAs(p), id = `p${p.id}`, car = this.vehicle(id, model, color, {parked: true, off: true, home: {p: [p.at[0], 0, p.at[1]], h: p.turn}});
+    const {model, color} = p, id = `p${p.id}`, car = this.vehicle(id, model, color, {parked: true, off: true, home: {p: [p.at[0], 0, p.at[1]], h: p.turn}});
     this.cars.set(id, car);
     this.stand(car, car.home.p, car.home.h);
   }
@@ -130,13 +132,13 @@ export class Traffic {
       this.lamps(car, night);
     }
 
-    // What one can bump into: cars that drive are solid only close to the player.
+    // What one can bump into: cars that drive are solid only close to the player. The player's own as well, so that nobody walks into its side; Drive takes that away before it moves on.
     const reach = mine ? 26 : 6;
     for (const car of this.near) if (car.driver) this.solid(car, false);
     this.near.length = moving.length = 0;
     for (const car of cars.values()) if (car.driver) {
       moving.push(car);
-      if (car !== mine && Math.hypot(car.x - me.x, car.z - me.z) < reach + car.long / 2) { this.solid(car, true); this.near.push(car); }
+      if (!(car.here < .5) && Math.hypot(car.x - me.x, car.z - me.z) < reach + car.long / 2) { this.solid(car, true); this.near.push(car); }
     }
     this.drivers.update(dt, flow.cars);
     this.fleet.show(cars.values(), camera, night, mine ?? ridden);
@@ -146,7 +148,7 @@ export class Traffic {
   onFoot(me) {
     const {people, play} = this.city, list = people?.passers ? [...people.passers.people] : [];
     if (me && play && play.state !== 'choose') list.push({x: me.x, z: me.z, dx: 0, dz: 0, speed: 0, me: true});
-    for (const {rides, like} of people?.seen?.values() ?? []) if (!rides && like?.person && !like.person.hidden) list.push({x: like.person.x, z: like.person.z, dx: 0, dz: 0, speed: 0});
+    for (const {rides, like} of people?.seen?.values() ?? []) { const p = like?.person; if (!rides && p && !p.hidden) list.push({x: p.x, z: p.z, dx: Math.sin(p.heading ?? 0), dz: Math.cos(p.heading ?? 0), speed: p.mover?.speed ?? 0}); }
     return list;
   }
 
@@ -158,7 +160,7 @@ export class Traffic {
 
   /** Cars that other players drive or have left. */
   players(dt, others, now, mine) {
-    const {shared, cars, city} = this, before = this.driven ?? new Set(), {lost, gone} = shared.hear(others, now);
+    const {shared, cars, city} = this, before = this.driven ?? new Set(), {lost, gone} = shared.hear(others, now, city.party?.me);
     this.driven = new Set(shared.drivers.keys());
     if (lost && mine) city.play.mode.outrun?.();
     for (const id of before) if (!shared.drivers.has(id) && !shared.left.has(id) && mine?.id !== id) this.stand(cars.get(id), [...cars.get(id).at], cars.get(id).heading); // they no longer say so: it stays there
@@ -184,13 +186,14 @@ export class Traffic {
   /**
    * Where the soles of somebody have to be who sits on seat n (0: the driver's) of a car. hip: how high their hips are when they stand; bend: how far the knees can come up when they sink into
    * the seat, for nobody has the head in the roof; least: how small the picture of them may be made for a low car (it is not to be seen from outside).
-   * Gives {x, y, z, heading, bench: height of the seat over the soles, scale}.
+   * Gives {x, y, z, heading, bench: height of the seat over the soles, scale, wheel: where the steering wheel is from there, for lap.js, or null for whoever only rides along}.
    */
   chair(car, n, {hip, bend = .2, least = 1}, out = {}) {
-    const {seats} = this.loaded.models.get(car.model), {at: [x, y, z], roof} = seats[Math.min(n, seats.length - 1)], tall = (OVER - UNDER) * hip, scale = Math.max(least, Math.min(1, (roof - .03 - (y - bend)) / tall));
+    const {seats, steering} = this.loaded.models.get(car.model), {at: [x, y, z], roof} = seats[Math.min(n, seats.length - 1)], tall = (OVER - UNDER) * hip, scale = Math.max(least, Math.min(1, (roof - .03 - (y - bend)) / tall));
     const high = Math.min(y, roof - .03 - tall * scale), knees = Math.min(bend, y - high), bench = UNDER * hip * scale - knees;
     V.set(x, high - bench, z + (n ? 0 : .1)).applyMatrix4(car.matrix);
-    return Object.assign(out, {x: V.x, y: V.y, z: V.z, heading: car.heading, bench: bench / scale, scale});
+    return Object.assign(out, {x: V.x, y: V.y, z: V.z, heading: car.heading, bench: bench / scale, scale,
+      wheel: n || !steering ? null : out.wheel ?? {at: [steering.at[0] - x, steering.at[1] - high + bench, steering.at[2] - z - .1].map(v => v / scale), tilt: steering.tilt * Math.PI / 180, r: RIM.r * (car.model === 'bus' ? RIM.bus : 1) / scale, thick: RIM.thick / scale}});
   }
   /** Puts another player on their seat, for people/; false: not to be seen in a car. */
   seat(id, {a, p}, person) {
@@ -210,17 +213,19 @@ export class Traffic {
     for (const car of this.cars.values()) {
       if (Math.abs(car.x - x) > 8 || Math.abs(car.z - z) > 8 || car.lane) continue;
       const name = NAMES[car.model];
-      if (!car.driver) { if (this.shared.free(car.id)) list.push({id: `drive ${car.id}`, at: this.door(car, 1), verb: DRIVE, name, reach: 1.9, act: () => this.city.play.go('drive', {car})}); }
+      if (!car.driver) { if (this.shared.free(car.id)) list.push({id: `drive ${car.id}`, at: this.door(car, this.side(car, x, z)), verb: DRIVE, name, reach: 1.9, act: () => this.city.play.go('drive', {car})}); }
       else if (Math.abs(car.speed) < 1.5 && this.free(car)) list.push({id: `ride ${car.id}`, at: this.door(car, -1), verb: RIDE, name, reach: 2.6, act: () => this.city.play.go('ride', {car})});
     }
     if (list.length && !this.taught) { this.taught = true; this.city.play.body?.learn?.(['drive']); } // so that whoever gets in is seen in there at once
     return list;
   }
+  /** By which front door one gets in who comes from there: the nearer one, for one can slide across; a bus has its door on the right. */
+  side(car, x, z) { return car.model === 'bus' || (z - car.z) * car.dx - (x - car.x) * car.dz > 0 ? -1 : 1; }
   /** Beside the front seat on the left (1) or on the right (-1). */
   door(car, side, off = .5) { const {seats} = this.loaded.models.get(car.model), a = side * (car.wide / 2 + off), f = seats[0].at[2] + .1; return [car.x + car.dx * f + car.dz * a, car.y, car.z + car.dz * f - car.dx * a]; }
   /** Where whoever had seat n can stand after getting out {x, y, z, heading}: on their side first; null where there is no room anywhere. */
   beside(car, n = 0) {
-    const {city: {solids, play: {walker}}} = this, {dx, dz, wide, long} = car, {seats} = this.loaded.models.get(car.model), [x0, , f0] = seats[Math.min(n, seats.length - 1)].at, own = x0 < -.1 ? -1 : 1, had = !!car.solid;
+    const {city: {solids, play: {walker}}} = this, {dx, dz, wide, long} = car, {seats} = this.loaded.models.get(car.model), [x0, , f0] = seats[Math.min(n, seats.length - 1)].at, own = car.model === 'bus' || x0 < -.1 ? -1 : 1, had = !!car.solid;
     this.solid(car, true);
     try {
       for (const [a, f] of [[own, f0], [own, f0 - 1.1], [own, f0 + 1.1], [-own, f0], [-own, f0 - 1.1], [-own, f0 + 1.1], [0, -1], [0, 1]]) {

@@ -41,7 +41,8 @@ function slide(m) {
 }
 function swings(m) {
   const {near} = m, u = -6, w0 = .5, w1 = 3.9, H = 2.35; m.paint(BLUE); for (const w of [w0, w1]) for (const s of [-1, 1]) { m.pipe([[u + s * .85, 0, w + (w === w0 ? -.15 : .15)], [u, H, w]], .05, near ? 12 : 5); m.post(u + s * .8, w, .09, 0, 1.6); } m.pipe([[u, H, w0 - .12], [u, H, w1 + .12]], .055, near ? 12 : 5);
-  for (const [w, lean] of [[1.35, .1], [3.05, -.06]]) { const y = .5, x = u + lean * (H - y); m.paint(LOOK.iron); for (const k of [-.24, .24]) m.beam([u, H, w + k], [x, y, w + k], .014, .014, false); m.paint(RED).box(x - .1, x + .1, y - .025, y + .015, w - .27, w + .27, ON | BOTTOM); m.bump(x - .12, x + .12, .35, y + .02, w - .27, w + .27); }
+  for (const [w, lean] of [[1.35, .1], [3.05, -.06]]) { const y = .5, x = u + lean * (H - y); m.paint(LOOK.iron); for (const k of [-.3, .3]) m.beam([u, H, w + k], [x, y, w + k], .014, .014, false); m.paint(RED).box(x - .1, x + .1, y - .025, y + .015, w - .33, w + .33, ON | BOTTOM); m.bump(x - .12, x + .12, .35, y + .02, w - .33, w + .33);
+    m.seat(x, y + .015, w, -Math.PI / 2, 'swing', {rests: [-.3, .3].map(k => ({x: k, thick: .007, line: [[0, 0], [lean * 1.2, 1.2]]}))}); } // hands hold the chains
 }
 /** Bars bent to half a ball: triangles, as in old playgrounds. */
 function dome(m) {

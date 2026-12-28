@@ -3,6 +3,7 @@
 MODELS: folder with plants/*.pak, street/*.pak, vehicles/bicycle.pak, tex/*.webp, slots.json, index.json; SURFACES: folder with surfaces.pak
 and index.json (the rock). OUT gets things.pak (all models in one vertex layout), skins.webp (colour layers one below the other),
 cutouts.webp (alpha of the two leaf layers), relief.webp (bumps of bark and rock) and credits.json.
+The trunk of the palm is painted by bark_palm.py, as the photograph looked like a net from a few steps away.
 The pictures of trees for the distance come from bake.mjs afterwards.
 
 A vertex: position (int16, scaled), normal with the texture layer as fourth number, uv, tone (colour times shade, last: how much it sways),
@@ -11,13 +12,15 @@ stuff (roughness, metalness, share of the paint, light group), see materials.js.
 import io
 import json
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[5] / 'pipeline'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'pipeline'))
 from pak import read_pak, write_pak  # noqa: E402
 
 MODELS, SURFACES, OUT = map(Path, sys.argv[1:4])
@@ -390,27 +393,20 @@ def surface(k, n):
     return Image.open(io.BytesIO(pack[4 + size + at:4 + size + at + long])).convert('RGB')
 
 
+with tempfile.TemporaryDirectory() as made:
+    files = [f'{made}/colour.webp', f'{made}/bumps.webp']
+    subprocess.run([sys.executable, '-I', Path(__file__).resolve().with_name('bark_palm.py'), *files], check=True)
+    PALM = [Image.open(f).convert('RGB') for f in files]
 skins, cutouts, relief = Image.new('RGB', (1024, 1024 * len(LAYERS))), Image.new('L', (1024, 2048)), Image.new('RGB', (512, 512 * len(RELIEF)), (128, 128, 255))
 for i, name in enumerate(LAYERS):
-    img = surface(stone['layer'], 0) if name == 'rock' else Image.open(MODELS / 'tex' / f'{name}.webp')
+    img = surface(stone['layer'], 0) if name == 'rock' else PALM[0] if name == 'bark_palm' else Image.open(MODELS / 'tex' / f'{name}.webp')
     if name.startswith('leaves'):
         img, alpha = spread(img)
         cutouts.paste(alpha, (0, 1024 * (i - LAYERS.index('leaves'))))
-    if name == 'bark_palm':  # softer: from a few steps away its pattern looked like a net
-        a = np.asarray(img.convert('RGB')).astype(np.float32)
-        img = Image.fromarray(np.clip((a * .42 + a.mean((0, 1)) * .58) * 1.4, 0, 255).astype(np.uint8))
     if name == 'signs':
         img = img.convert('RGB')
         img.paste((255, 255, 255), (0, 505, 1024, 625))  # number plates of the cars, not needed here
     skins.paste(img.convert('RGB').resize((1024, 1024), Image.LANCZOS), (0, 1024 * i))
-
-
-def bumps(img, strong):
-    """Slopes out of light and dark."""
-    h = np.asarray(img.convert('L').resize((512, 512), Image.LANCZOS)).astype(np.float32) / 255
-    x, y = np.roll(h, 1, 1) - np.roll(h, -1, 1), np.roll(h, 1, 0) - np.roll(h, -1, 0)
-    n = np.stack([x * strong, -y * strong, np.ones_like(h)], -1)
-    return Image.fromarray(((n / np.linalg.norm(n, axis=-1, keepdims=True) * .5 + .5) * 255).astype(np.uint8))
 
 
 for i, name in enumerate(RELIEF):
@@ -420,7 +416,7 @@ for i, name in enumerate(RELIEF):
         z = np.sqrt(np.clip(1 - (x / 127.5 - 1) ** 2 - (y / 127.5 - 1) ** 2, 0, 1)) * 127.5 + 127.5
         img = Image.fromarray(np.stack([x, y, z], -1).astype(np.uint8))
     elif name == 'bark_palm':
-        img = bumps(Image.open(MODELS / 'tex' / 'bark_palm.webp'), 3)
+        img = PALM[1]
     else:
         img = Image.open(MODELS / 'tex' / f'{name}_n.webp').convert('RGB').resize((512, 512), Image.LANCZOS)
     relief.paste(img, (0, 512 * i))

@@ -4,6 +4,7 @@ const FROM = 'fountain'; // where it begins
 
 export class Postcards {
   static id = 'postcards';
+  static anywhere = true;
   static title = {en: 'Postcards', ar: 'بطاقات بريدية'};
   static about = {en: 'Take a picture at five places of the town.', ar: 'التقط صورة في خمسة أماكن من المدينة.'};
   static starts(plan) { const {at, look} = plan.places.find(p => p.id === FROM), d = Math.hypot(at[0] - look[0], at[1] - look[1]); return [[at[0] + (at[1] - look[1]) / d * 4, at[1] - (at[0] - look[0]) / d * 4]]; }

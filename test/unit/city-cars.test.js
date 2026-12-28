@@ -35,7 +35,7 @@ test('nobody takes a car away by saying that they had it long ago', () => {
   assert.equal(s.hear(new Map([['a', {...drives('p1', 1), name: 'Omar'}]]), 170).lost, false);
   assert.equal(s.drivers.has('p1'), false);
   const late = page(); late.take('p1', 150, 'Me');
-  assert.equal(late.hear(new Map([['a', {...drives('p1', 1), name: 'Omar'}]]), 170).lost, true, 'who is new here cannot know: the older one is right');
+  assert.equal(late.hear(new Map([['a', {...drives('p1', 1), name: 'Omar'}]]), 170).lost, false, 'nor by turning up and saying it');
   s.hear(new Map([['a', parks('p2', 9e9)]]), 171); s.hear(new Map([['a', parks('p2', 9e9)], ['b', parks('p2', 200, [1, 0, 1])]]), 200);
   assert.deepEqual(s.left.get('p2').p, [1, 0, 1], 'a time that is still to come does not count for ever');
 });
@@ -80,6 +80,14 @@ test('riders are found with their driver, whoever that is', () => {
   const s = page(), ride = (o, q) => ({name: '', state: state({a: {k: 'ride', o, q}})});
   s.hear(new Map([['a', drives('p1', 1)], ['b', ride('a', 2)], ['c', ride('someone-else', 1)]]), 2);
   assert.deepEqual(s.riders.get('b'), {of: 'a', seat: 2}); assert.deepEqual(s.riders.get('c'), {of: 'me', seat: 1});
+});
+
+test('our own id decides, where the line knows it: nobody sits in our car by naming somebody who is not there', () => {
+  const s = page(), ride = o => ({name: '', state: state({a: {k: 'ride', o, q: 1}})}); s.take('p1', 100, 'k');
+  s.hear(new Map([['a', ride('k')], ['b', ride('nobody')], ['c', {...drives('p1', 100), name: 'Zoe'}]]), 101, 'k');
+  assert.equal(s.riders.get('a').of, 'me'); assert.equal(s.riders.get('b').of, 'nobody'); assert.equal(s.mine.id, 'p1');
+  const two = ['k', 'c'].map((me, i) => { const p = page(); p.take('p1', 100, me); return p.hear(new Map([[['c', 'k'][i], {...drives('p1', 100), name: 'Same name'}]]), 101, me).lost; });
+  assert.equal(two.filter(Boolean).length, 1, 'also with the same name');
 });
 
 test('what is sent while driving gets through the check of the messages', () => {

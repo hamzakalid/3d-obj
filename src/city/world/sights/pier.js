@@ -28,7 +28,7 @@ export function buildPier(m, {long, half, start}) {
   for (const u of [-5.8, 5.8]) telescope(m, u, long - 1);
   for (const s of [-1, 1]) for (const w of [head + 3.4, long - 3.4]) m.bench(s * 7, w, 2, s * Math.PI / 2, {leg: WHITE});
   // Light on the boards: the street lamps' own picture ends at the shore.
-  for (let w = 10; w < head; w += 30) for (const u of [-1.6, 1.6]) m.pool(u, .012, w, 4.6, .42);
+  for (let w = 10; w < head; w += 30) for (const u of [-1.6, 1.6]) m.pool(u, .012, w, 4.6, .42, half);
   // Rings to throw to somebody in the water.
   for (const [s, w] of [[1, 42], [-1, 88]]) m.within(s * (half - .2), .72, w, -s * Math.PI / 2, () => { m.paint(tinted(LOOK.steel, '#e2572f')); const n = near ? 22 : 8; m.pipe(Array.from({length: n}, (_, i) => { const a = i / n * Math.PI * 2; return [Math.sin(a) * .28, Math.cos(a) * .28, 0]; }), .06, near ? 8 : 4, true); m.paint(LOOK.white); for (let i = 0; i < 4; i++) { const a = (i + .5) / 4 * Math.PI * 2; m.pipe([[Math.sin(a - .16) * .28, Math.cos(a - .16) * .28, 0], [Math.sin(a + .16) * .28, Math.cos(a + .16) * .28, 0]], .066, near ? 8 : 4); } });
   // Two posts with lamps where it begins.

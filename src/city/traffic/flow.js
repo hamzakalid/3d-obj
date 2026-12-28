@@ -6,6 +6,7 @@ import {Path, randomOf} from '../people/passers.js';
 const LINE = 1.1; // metres nearer to a stop line than to another car
 const PULL = 1.7, BRAKE = 3, FULL = 8.5; // metres a second, a second: starting, usual braking, braking for somebody
 const LOOK = 60, NOWHERE = {gap: LOOK, speed: 99};
+const PATIENT = {block: 16, any: 60}, FADE = 1.4; // seconds that a car stands before a vehicle of a player, or for whatever reason, until it gives up and drives elsewhere; parts of it that go in a second then
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Things with x, z that can be asked for by place. */
@@ -40,7 +41,7 @@ export class Flow {
   resize(count, viewer, make, go, seen) {
     while (this.cars.length > count) { const i = this.away(viewer, seen); if (i < 0) break; const [car] = this.cars.splice(i, 1); this.leave(car); go(car); }
     while (this.cars.length < count) {
-      const car = Object.assign(make(this.rng), {id: `t${this.next++}`, s: 0, speed: 0, x: 0, z: 0, dx: 0, dz: 1, rx: 0, rz: 0, heading: 0, steer: 0, turn: 0, brake: 0, wait: 0, lane: null, turning: null, claim: null});
+      const car = Object.assign(make(this.rng), {id: `t${this.next++}`, s: 0, speed: 0, x: 0, z: 0, dx: 0, dz: 1, rx: 0, rz: 0, heading: 0, steer: 0, turn: 0, brake: 0, wait: 0, here: 1, lane: null, turning: null, claim: null});
       if (!this.place(car, viewer, seen ? .6 : .05, 60, seen)) return;
       this.cars.push(car);
     }
@@ -57,7 +58,7 @@ export class Flow {
       if (car.bus && lane.wide < 9 || d < this.around * from || d > this.around * 1.15 || seen?.(at.x, at.z) || lane.cars.some(c => Math.abs(c.s - s) < c.long / 2 + car.long / 2 + 7)) continue;
       let taken = false; const mid = lane.path.at(s - car.base / 2, B); this.blocks.each(mid.x, mid.z, car.long / 2 + 3, () => { taken = true; }); if (taken) continue;
       this.leave(car);
-      Object.assign(car, {s, speed: lane.speed * .6, wait: 0, fresh: true}); this.enter(car, lane);
+      Object.assign(car, {s, speed: lane.speed * .6, wait: 0, fresh: true, gives: false, here: 1}); this.enter(car, lane);
       const back = lane.path.at(s - car.base, B); car.rx = back.x; car.rz = back.z; this.stand(car);
       return true;
     }
@@ -71,14 +72,14 @@ export class Flow {
     let ways = lane.next; if (car.bus && lane.junction === undefined) { const ok = ways.filter(n => this.roomy(this.lanes[n], car)); if (ok.length) ways = ok; }
     car.turning = lane.junction === undefined ? this.lanes[ways[Math.floor(this.rng() * ways.length)]] : null;
   }
-  /** Whether a long vehicle gets round a corner without driving over the kerb. Notes on the way which other turns its rear comes close to (swept). */
+  /** Whether a long vehicle gets round a corner without driving over the kerb. Notes on the way which other turns its rear and its nose come close to (swept). */
   roomy(turn, car) {
     if (turn.roomy !== undefined) return turn.roomy;
-    turn.swept = [];
+    turn.swept = []; // the nose stands out before the front wheels and swings over the next lane
     const from = this.lanes[turn.from], to = this.lanes[turn.to], all = new Path([...from.line.slice(-3), ...turn.line.slice(1), ...to.line.slice(1, 4)]), p = {}; let r = null, ok = to.wide >= 5.5; const others = this.lanes.filter(l => l !== turn && l.junction === turn.junction && !turn.conflicts.includes(l.id));
     for (let s = 0; ok && s < all.length; s += .5) {
       all.at(s, p); r ??= {x: p.x - p.dx * car.base, z: p.z - p.dz * car.base}; const l = Math.hypot(p.x - r.x, p.z - r.z), dx = (p.x - r.x) / l, dz = (p.z - r.z) / l; r.x = p.x - dx * car.base; r.z = p.z - dz * car.base;
-      for (const l of others) if (!turn.swept.includes(l) && [0, .5, 1].some(k => { const x = p.x - dx * car.base * k, z = p.z - dz * car.base * k; for (let q = 0; q < l.length; q += 1) { l.path.at(q, A); if (Math.hypot(A.x - x, A.z - z) < car.wide / 2 + 1.2) return true; } return false; })) { turn.swept.push(l); (l.buses ??= []).push(turn); }
+      for (const l of others) if (!turn.swept.includes(l) && [-car.nose / car.base, 0, .5, 1].some(k => { const x = p.x - dx * car.base * k, z = p.z - dz * car.base * k; for (let q = 0; q < l.length; q += 1) { l.path.at(q, A); if (Math.hypot(A.x - x, A.z - z) < car.wide / 2 + 1.2) return true; } return false; })) { turn.swept.push(l); (l.buses ??= []).push(turn); }
       if (s > 8) for (const side of [1, -1]) for (const at of [0, -.5, -1]) if (!this.plan.onRoad(p.x + dx * at * car.base + dz * side * car.wide * .46, p.z + dz * at * car.base - dx * side * car.wide * .46)) ok = false;
     }
     return turn.roomy = ok;
@@ -101,7 +102,9 @@ export class Flow {
     for (const car of this.cars) this.drive(car, dt, time);
     for (const car of this.cars) {
       const far = Math.hypot(car.x - viewer.x, car.z - viewer.z);
-      if (far > this.around * 1.2 || car.wait > 40 && !seen?.(car.x, car.z) && far > 25) this.place(car, viewer, .7, 5, seen);
+      // Nobody is ever shut in for good: whoever stands too long goes away softly, also when somebody looks.
+      car.gives ||= car.wait > (car.held?.r ? PATIENT.block : PATIENT.any); car.here = Math.min(1, Math.max(0, car.here + (car.gives ? -dt : dt) * FADE));
+      if (far > this.around * 1.2 || car.wait > 40 && !seen?.(car.x, car.z) && far > 25 || !car.here) this.place(car, viewer, .7, car.here ? 5 : 60, seen);
     }
   }
   sign(junction, group, time) { let l = this.signals.get(junction); if (!l) { const j = this.junctions.get(junction); this.signals.set(junction, l = j.lights ? lights(j, time) : ['go', 'go']); } return l[group]; }
@@ -125,7 +128,7 @@ export class Flow {
   /** Whether a car may drive into the junction before it. Whoever may gets the way for itself until its rear is through. */
   mayGo(car, left, stops, time) {
     const {lane, turning} = car, sign = this.sign(lane.stop.junction, lane.stop.group, time);
-    if (sign === 'stop' || sign === 'soon' && left > stops && car.wait < 4) return false;
+    if (sign === 'stop' || sign === 'soon' && (left > stops && car.wait < 4 || lights(this.junctions.get(lane.stop.junction), time + left / Math.max(car.speed, 1))[lane.stop.group] === 'stop')) return false; // at yellow only who is over the line before red
     if (lane.cars.at(-1) !== car) return false; // somebody is still before it
     if (turning.conflicts.some(k => this.lanes[k].claims.size) || car.bus && turning.swept?.some(l => l.claims.size) || turning.buses?.some(l => [...l.claims].some(c => c.bus)) || this.cuts.get(turning).some(taken)) return false;
     const out = this.lanes[turning.next[0]]; let room = Infinity;
@@ -143,7 +146,7 @@ export class Flow {
     car.held = null;
     const line = lane.length - car.s - car.nose, stops = speed * speed / (2 * BRAKE);
     if (lane.stop && line < stops + 14) {
-      if (car.claim === car.turning && line > 0 && car.wait > 3) { car.claim.claims.delete(car); car.claim = null; } // cannot use it: others may
+      if (car.claim === car.turning && line > 0 && (car.wait > 3 || line > stops + 1 && this.sign(lane.stop.junction, lane.stop.group, time) !== 'go')) { car.claim.claims.delete(car); car.claim = null; } // cannot use it: others may; or it has turned red while there still was room to stop
       if (car.claim !== car.turning && line > -1.5 && !this.mayGo(car, line, stops, time)) halt(line + LINE);
       limit = Math.min(limit, Math.sqrt(car.turning.speed ** 2 + 4 * Math.max(0, line + car.nose)));
     }

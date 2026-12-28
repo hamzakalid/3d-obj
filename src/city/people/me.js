@@ -3,7 +3,7 @@ import {packLink} from '../../app/character.js';
 import {Body} from './body.js';
 
 export class Me extends Body {
-  constructor(city, repertoire) { super(city.library, repertoire); Object.assign(this, {city, code: null, spec: null, busy: 0}); }
+  constructor(city, repertoire) { super(city.library, repertoire); Object.assign(this, {city, code: null, spec: null, busy: 0, floor: (x, z, reach) => city.solids.floor(x, z, reach)}); }
 
   /** state: {text, seed, choices, spec} as app/reader.js makes them. The last one asked for wins. Resolves to true when that is who stands there now. */
   async wear(state) {

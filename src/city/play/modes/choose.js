@@ -1,4 +1,5 @@
-// Before the game: the person stands on the square and is looked at from the front, while somebody is chosen.
+// Before the game: the person stands on the square and is looked at from the front, while somebody is chosen. They have turned their back to the fountain: so the sun, which is in the south,
+// lights the face and the houses behind, and to go in they only turn round.
 const FRONT = 2.75;
 
 export class Choose {
@@ -8,7 +9,7 @@ export class Choose {
   enter() {
     const {play} = this, {walker, view} = play, [x, z] = play.city.plan.spawn;
     walker.put(x, z, walker.heading);
-    this.heading0 = walker.heading; this.spot = {...walker.at};
+    this.heading0 = walker.heading + Math.PI; this.spot = {...walker.at};
     view.cut();
   }
   get heading() { return this.heading0 + this.turn; }

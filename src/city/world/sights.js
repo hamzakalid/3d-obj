@@ -1,32 +1,36 @@
 // The buildings and places that exist only once: mosque, museum, Sky Tower, lighthouse, big wheel and others. Each is one mesh, simple from
 // far away and full of detail near by; a worker builds them. What moves or shines in its own way (wheel, beam, water) has a mesh of its own.
 import * as THREE from 'three/webgpu';
-import {uniform} from 'three/tsl';
-import {beamMaterial, haloMaterial, jetMaterial, paintMaterial, poolMaterial} from './sights/materials.js';
+import {basinMaterial} from './sights/basin.js';
+import {beamMaterial, haloMaterial, paintMaterial} from './sights/materials.js';
 import {Lifts} from './sights/lifts.js';
+import {Notices} from './sights/notice-text.js';
 import {layDeck, sitesOf} from './sights/plans.js';
+import {Telescopes} from './sights/telescopes.js';
 import {Moving} from './sights/turning.js';
+import {waterOf} from './sights/waterworks.js';
 import {meshOf} from './surface-material.js';
-import {MIRRORED} from './water.js';
+import {COURT, MIRRORED} from './water.js';
 
 const BLEND = .5; // seconds from simple to detailed
 
 export class Sights {
-  constructor(city, world) { Object.assign(this, {city, world, list: [], blending: new Set(), waiting: new Map(), asked: 0, busy: null, sun: uniform(1)}); this.root = new THREE.Group(); this.root.name = 'sights'; }
+  constructor(city, world) { Object.assign(this, {city, world, list: [], blending: new Set(), waiting: new Map(), asked: 0, busy: null}); this.root = new THREE.Group(); this.root.name = 'sights'; }
 
   async init() {
     const {city, world} = this, {maps, light, materials} = world, {scene, solids, seats, plan} = city;
-    this.look = {pool: poolMaterial(maps), paint: paintMaterial(maps, light), coats: paintMaterial(maps, light, ['#b8402c', '#1f6f7a', '#d9992e']), halo: haloMaterial(light), beam: beamMaterial(light), jet: jetMaterial(maps, light, this.sun)};
+    const water = waterOf(world);
+    this.look = {water, pool: basinMaterial(water), paint: paintMaterial(maps, light), coats: paintMaterial(maps, light, ['#b8402c', '#1f6f7a', '#d9992e']), halo: haloMaterial(light), beam: beamMaterial(light)};
     this.worker = new Worker(new URL('./sights/sight-worker.js', import.meta.url), {type: 'module', name: 'sights'});
     this.worker.addEventListener('message', ({data: {key, made, error}}) => { if (error) console.error('city: sights', error); this.waiting.get(key)?.(made ?? null); this.waiting.delete(key); });
     this.list = (await Promise.all(sitesOf(layDeck(plan)).map(async site => {
       const made = await this.build(site, false); if (!made) return null; // one that cannot be built must not stop the others
       const s = {site, made, far: null, near: null, fade: 1, way: 0, wants: false};
-      if (made.solid) { s.far = this.put(made.solid, materials.surface, `${site.id} far`); s.far.layers.enable(MIRRORED); }
+      if (made.solid) { s.far = this.put(made.solid, materials.surface, `${site.id} far`); for (const l of [MIRRORED, COURT]) s.far.layers.enable(l); }
       made.solids.forEach(o => solids.add({...o, tag: o.tag ?? site.id})); made.seats.forEach(o => seats.add(o)); made.glows.forEach(g => world.lamps.add(...g)); if (made.light) s.halo = this.put(made.light, this.look.halo, `${site.id} light`, {cast: false, receive: false, order: 3});
       return s;
     }))).filter(Boolean);
-    this.moving = new Moving(this); this.lifts = new Lifts(this);
+    this.moving = new Moving(this); this.lifts = new Lifts(this); this.notices = new Notices(this); this.scopes = new Telescopes(this);
     scene.add(this.root);
     world.shadows.touch();
   }
@@ -61,8 +65,7 @@ export class Sights {
       s.fade = Math.min(1, Math.max(0, s.fade + s.way * dt / BLEND)); s.near.solid.userData.fade = s.fade; s.far.userData.fade = -s.fade;
       if (s.fade === (s.way > 0 ? 1 : 0)) this.settle(s, world.materials);
     }
-    this.sun.value = Math.max(0, world.sky?.sun.intensity ?? 1);
-    this.moving?.update(city.clock.time, viewer);
+    this.moving?.update(city.clock.time, viewer); this.notices?.update(viewer);
   }
 
   /** Asks for a sight in full. */
@@ -100,5 +103,5 @@ export class Sights {
     for (const s of this.blending) { s.fade = s.way > 0 ? 1 : 0; this.settle(s, this.world.materials); }
   }
 
-  dispose() { this.lifts?.dispose(); this.worker?.terminate(); this.root.traverse(o => o.geometry?.dispose()); this.city.scene.remove(this.root); }
+  dispose() { this.moving?.dispose(); this.lifts?.dispose(); this.notices?.dispose(); this.scopes?.dispose(); this.worker?.terminate(); this.root.traverse(o => o.geometry?.dispose()); this.city.scene.remove(this.root); }
 }

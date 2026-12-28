@@ -61,6 +61,7 @@ test('what feet stand on', () => {
   let z = 352; while (plan.ground(38, z) > plan.sea - .1) z += .5; assert.equal(under(38, z), 'water', 'wading');
   const lawn = plan.things.find(t => t.kind === 'bigtree').at; assert.equal(under(...lawn), 'grass');
   assert.equal(under(...lawn, plan.ground(...lawn) + 2), 'stone', 'on top of something');
+  const [u, w] = plan.things.find(t => t.kind === 'pitch').at; assert.equal(under(u + 5, w, plan.ground(u + 5, w) + 1.4), 'grass', 'the turf of the pitch lies on a bank');
   assert.equal(new Places(plan, () => .5).under(38, .5, 352), 'sand', 'the ground that is drawn counts');
 });
 
@@ -94,4 +95,19 @@ test('the file of sounds is whole, and everything in it has an author and a lice
     const a = bytes[from + offset], b = bytes[from + offset + 1]; assert.ok(a === 0xff && (b & 0xe0) === 0xe0 || bytes.toString('latin1', from + offset, from + offset + 3) === 'ID3', `${id} is no mp3`); assert.ok(from + offset + size <= bytes.length);
     const c = credits.get(id); assert.ok(c?.author && /^(CC0|CC-BY|CC BY|MIT|Public domain|own)/i.test(c.licence), `${id}: ${c?.licence}`);
   }
+});
+
+test('a door opens once before one gets in and once before one gets out, and a ball is heard when it is touched, not as a drum roll', async () => {
+  globalThis.localStorage ??= {getItem: () => null, setItem() {}};
+  const {Sound} = await import('../../src/city/sound/sound.js'), play = {state: 'walk', mode: {}, at: {x: 0, y: 0, z: 0}}, sound = new Sound({play, solids: {ray: () => 1}}), heardOf = [], notes = []; sound.play = id => { heardOf.push(id); return {}; }; sound.note = f => notes.push(f); sound.sounds.set('car_door_open', {}); sound.sounds.set('step_grass_2', {});
+  const go = (state, mode, n = 5) => { Object.assign(play, {state, mode}); for (let i = 0; i < n; i++) sound.doors(); };
+  go('walk', {}); go('drive', {step: 'walk'}); assert.equal(heardOf.length, 0); go('drive', {step: 'walk', wait: .1}); assert.equal(heardOf.length, 1);
+  go('drive', {step: 'drive', asked: 0, car: {speed: 9}}); go('drive', {step: 'drive', asked: .1, car: {speed: 9}}); assert.equal(heardOf.length, 1, 'not while it still rolls'); go('drive', {step: 'drive', asked: .4, car: {speed: .5}}); assert.deepEqual(heardOf, ['car_door_open', 'car_door_open']);
+  sound.desk = {context: {currentTime: 1}}; for (let i = 0; i < 20; i++) { sound.desk.context.currentTime += .02; sound.single({id: 'ball', at: [1, 0, 1], volume: .7}); } assert.ok(notes.length >= 2 && notes.length <= 4, `${notes.length}`);
+  notes.length = 0; sound.desk.context.currentTime = 9; sound.single({id: 'ball', at: [90, 0, 1], volume: 1}); assert.equal(notes.length, 0, 'too far away');
+});
+
+test('a bus that comes to a stand lets out its air once', async () => {
+  const {Cars} = await import('../../src/city/sound/cars.js'), told = [], bus = {kind: 'bus', x: 5, y: 0, z: 0, speed: 9}, car = {kind: 'suv', x: 8, y: 0, z: 0, speed: 9}, cars = new Cars({play: () => null, behindWall: () => 0, echo: 0, single: s => told.push(s.id)}), go = (speed, n) => { bus.speed = car.speed = speed; for (let i = 0; i < n; i++) cars.update(.05, [bus, car], {x: 0, y: 1.6, z: 0, heading: 0}, null); };
+  go(9, 5); go(1, 5); assert.equal(told.length, 0); go(0, 40); assert.deepEqual(told, ['bus_door_air']); go(1, 3); go(0, 5); assert.equal(told.length, 1); go(5, 3); go(0, 3); assert.equal(told.length, 2);
 });

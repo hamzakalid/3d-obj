@@ -38,19 +38,19 @@ export class First {
     this.wordsMark = h('div.field.mark', this.box, this.dice, h('button.button', {type: 'button', onclick: () => this.describe()}, t('show')));
     this.code = h('input', {id: codeId, type: 'text', dir: 'ltr', spellcheck: false, autocomplete: 'off', placeholder: 'p-…', oninput: () => this.wrong(null), onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); this.bring(); } }});
     this.bringBox = h('div.bring', {hidden: true}, h('div', h('label.label', {htmlFor: codeId}, t('code')), h('div.field.mark', this.code, h('button.button', {type: 'button', onclick: () => this.bring()}, t('use')))), h('p.small.soft', t('codeHelp')));
-    const chance = h('button', {type: 'button', title: t('chance'), 'aria-label': t('chance'), onclick: () => { ui.tap(); this.pick({text: '', seed: newSeed()}); }}, h('span.mark', h('span.face.by', icon('dice'))));
-    const link = h('button', {type: 'button', title: t('bring'), 'aria-label': t('bring'), 'aria-expanded': false, onclick: () => { const open = this.bringBox.hidden; this.bringBox.hidden = !open; link.setAttribute('aria-expanded', open); if (open) { this.code.focus(); this.bringBox.scrollIntoView({block: 'nearest'}); } }}, h('span.face.by', icon('link')));
+    const chance = h('button', {type: 'button', title: t('chance'), 'aria-label': t('chance'), onclick: () => { ui.tap(); this.pick({text: '', seed: newSeed()}); }}, h('span.mark', h('span.face.by', icon('dice'), h('small', t('chanceShort')))));
+    const link = h('button', {type: 'button', title: t('bring'), 'aria-label': t('bring'), 'aria-expanded': 'false', onclick: () => { const open = this.bringBox.hidden; this.bringBox.hidden = !open; link.setAttribute('aria-expanded', open); if (open) { this.code.focus(); this.bringBox.scrollIntoView({block: 'nearest'}); } }}, h('span.face.by', icon('link'), h('small', t('bringShort'))));
     this.chance = chance;
     this.nameBox = h('input', {id: nameId, type: 'text', dir: 'auto', maxLength: NAME * 2, value: this.name, spellcheck: false, autocomplete: 'nickname', enterKeyHint: 'done', oninput: () => { this.name = this.nameBox.value; this.madeUp = false; }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.enter(); } }});
     this.button = h('button.button.enamel', {type: 'button', onclick: e => this.enter(e)}, t(inside ? 'done' : 'enter'));
     this.line = h('span'); this.bar = h('i'); this.state = h('div.state', {role: 'status'}, this.line, this.bar);
     this.heading = h('h1', {tabIndex: -1}, t(brief ? 'back' : 'who'));
     const other = Object.keys(LANGS).find(l => l !== lang());
-    this.panel = h(`section.panel${brief ? '.brief' : ''}`, {'aria-labelledby': this.heading.id = newId('title')}, this.heading,
+    this.panel = h(`section.panel${brief ? '.brief' : ''}`, {'aria-labelledby': this.heading.id = newId('title')}, !inside && h('p.about', t('about')), this.heading,
       h('div.pick',
         h('div.faces', {role: 'radiogroup', 'aria-label': t('ready')}, this.faces, chance, link), this.bringBox,
-        kept.length > 0 && h('div', h('span.label', t('kept')), h('div.faces.kept', {role: 'radiogroup', 'aria-label': t('kept')}, kept.map(p => radio({code: p.code}, p.name, p.picture ? h('span.face', h('img', {src: p.picture, alt: ''})) : h('span.face.by', icon('people')), false)))),
-        h('div.words', h('label.label', {htmlFor: id}, t('describe')), this.wordsMark, this.notes)),
+        h('div.words', h('label.label', {htmlFor: id}, t('describe')), this.wordsMark, this.notes),
+        kept.length > 0 && h('div', h('span.label', t('kept')), h('div.faces.kept', {role: 'radiogroup', 'aria-label': t('kept')}, kept.map(p => { const label = radio({code: p.code}, p.name, p.picture ? h('span.face', h('img', {src: p.picture, alt: ''})) : h('span.face.by', icon('people')), false); label.append(h('small', {dir: 'auto'}, p.name)); return label; })))),
       this.error,
       this.pair = h('div.pair', h('div', h('label.label', {htmlFor: nameId}, t('name')), h('div.field', this.nameBox, iconButton(t('other'), 'dice', () => { this.nameBox.value = this.name = madeUpName(); this.madeUp = true; }))),
         h('div.go', h('button.button.rather', {type: 'button', onclick: () => this.open()}, t('else')), this.button)),
@@ -112,12 +112,13 @@ export class First {
       if (who !== this.who) return;
       const told = who.text ? state.notes.map(n => (isArabic(who.text) && noteInArabic(n.text)) || n.text).slice(0, 2) : [];
       this.notes.textContent = told.join(' '); this.notes.hidden = !told.length;
-      if (await people.me.wear(state)) { this.shown = who; if (this.ui.waiting === this) this.enter(); }
+      if (await people.me.wear(state)) { this.shown = who; this.busy = null; this.progress(); if (this.ui.waiting === this) this.enter(); }
     } catch (error) {
       if (who !== this.who) return;
+      this.entering = false; if (this.ui.waiting === this) this.ui.waiting = null; // not in as somebody else
       if (error.message !== 'code') console.error('city: dressing', error);
       this.wrong(t(error.message === 'code' ? 'codeBad' : 'wearBad'), error.message === 'code' ? this.bringBox : null);
-      if (!this.shown && who.i === undefined) this.pick({i: 0}); // somebody has to stand there
+      if (this.shown) { this.who = this.shown; this.mark(); this.known(); } else if (who.i === undefined) this.pick({i: 0}); // somebody has to stand there
     } finally { if (this.busy === who) { this.busy = null; this.progress(); } }
   }
 
@@ -130,13 +131,13 @@ export class First {
     this.bar.style.setProperty('--part', built ? 1 : Math.max(.04, (n + .4) / (STEPS.length - 1)));
     this.bar.hidden = built;
     this.state.classList.toggle('idle', built && !this.busy);
-    this.button.setAttribute('aria-disabled', this.entering && !built);
+    this.button.setAttribute('aria-disabled', this.entering && (!built || Boolean(this.busy)));
   }
 
   /** Where the panel leaves room, for the camera and for the picture on the map. */
   arrange() {
     if (!this.node.isConnected) return;
-    const w = innerWidth, hi = innerHeight, box = this.panel.getBoundingClientRect(), below = box.width > w * .75, left = below ? 0 : box.left > w - box.right ? 0 : box.right, right = below ? w : box.left > w - box.right ? box.left : w, top = below ? 60 : 24, bottom = below ? box.top - 14 : hi - 24;
+    const w = innerWidth, hi = innerHeight, box = this.panel.getBoundingClientRect(), below = box.width > w * .75, left = below ? 0 : box.left > w - box.right ? 0 : box.right, right = below ? w : box.left > w - box.right ? box.left : w, top = below ? this.node.firstChild.getBoundingClientRect().bottom + 6 : 44, bottom = below ? box.top - 14 : hi - 24;
     const x = (left + right) / 2, y = (top + bottom) / 2, high = Math.max(.2, (bottom - top) / hi);
     this.city.play && (this.city.play.space = {x: x / w * 2 - 1, y: 1 - y / hi * 2, high});
     const person = hi * high / 1.16;
@@ -147,7 +148,7 @@ export class First {
     const {ui, city} = this;
     const name = plainText(this.nameBox.value, NAME) || madeUpName();
     this.name = this.nameBox.value = name;
-    if (!ui.ready || !city.people?.me?.spec) { this.entering = true; ui.waiting = this; this.progress(); return; }
+    if (!ui.ready || this.busy || !city.people?.me?.spec) { this.entering = true; ui.waiting = this; this.progress(); return; }
     ui.waiting = null;
     ui.settings.set({name, code: this.shown?.i !== undefined ? WHO[this.shown.i].code : city.people.me.code ?? ui.settings.code});
     ui.enter({name, inside: this.inside, click: Boolean(event?.isTrusted)});

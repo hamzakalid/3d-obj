@@ -25,7 +25,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
 
 /** The empty sheets a sight is drawn on. solid, cut: as for houses; paint: things that turn (their own material); water; light: soft glows added at night. */
-export const sheets = near => ({solid: new Shape(near ? 40000 : 4000), cut: new Shape(near ? 1500 : 64), water: new Shape(64), light: new Shape(64), solids: [], seats: [], glows: [], lifts: [], jets: [], parts: {}});
+export const sheets = near => ({solid: new Shape(near ? 40000 : 4000), cut: new Shape(near ? 1500 : 64), water: new Shape(64), light: new Shape(64), solids: [], seats: [], glows: [], lifts: [], scopes: [], parts: {}});
 
 /** The curve of a pointed arch from its left foot to its right one: [u, v] with the feet at v = 0. rise 0 gives a flat top, rise = half a round one. */
 export function archOf(half, rise, steps = 5) {
@@ -65,17 +65,21 @@ export class Mason {
   stand(points, v0, v1, tag = null) { this.out.solids.push({outline: points.map(([u, w]) => this.place(u, w)), from: this.frame.y + v0, to: this.frame.y + v1, tag}); return this; }
   bump(u0, u1, v0, v1, w0, w1) { return this.stand([[u0, w0], [u1, w0], [u1, w1], [u0, w1]], v0, v1); }
   post(u, w, r, v0, v1) { this.out.solids.push({at: this.place(u, w), r, from: this.frame.y + v0, to: this.frame.y + v1}); return this; }
-  seat(u, v, w, turn = 0, kind = 'bench') { const [x, z] = this.place(u, w); this.out.seats.push({id: `${this.id}-${this.out.seats.length}`, at: [x, this.frame.y + v, z], heading: this.frame.a + turn, kind}); return this; }
+  seat(u, v, w, turn = 0, kind = 'bench', around = {}) { const [x, z] = this.place(u, w); this.out.seats.push({id: `${this.id}-${this.out.seats.length}`, at: [x, this.frame.y + v, z], heading: this.frame.a + turn, kind, ...around}); return this; }
   /** Light on the ground, as from a street lamp. */
   lamp(u, w, reach, power = .8, colour = [1, .76, .46]) { this.out.glows.push([...this.place(u, w), reach, colour, power]); return this; }
   /** A door one goes through to somewhere else: where it is, and where one stands before it, looking away. */
   door(u, v, w, turn = 0, before = 1.1) { const y = this.frame.y + v, a = this.frame.a + turn, [x, z] = this.place(u, w); return {door: [x, y, z], at: [x + Math.sin(a) * before, y, z + Math.cos(a) * before], heading: a}; }
+  /** A telescope that one can look through: where one stands behind it, where the eye is when one looks through (beyond the railing) and where it points. */
+  scope(v, behind, before) { const {frame} = this, [x, z] = this.place(0, -behind), [a, b] = this.place(0, before); this.out.scopes.push({at: [x, frame.y, z], lens: [a, frame.y + v, b], heading: frame.a}); return this; }
   lift(below, above) { this.out.lifts.push({below, above}); return this; }
   /** A sheet of drawing for something that moves; make() draws on it round an origin of its own. */
   part(name, make) { const old = this.s, frame = this.frame; this.s = this.out.solid = this.out.parts[name] = new Shape(this.near ? 6000 : 800); this.frame = {x: 0, z: 0, a: 0, y: 0}; this.set(); this.sky(-1e3, 1); make(); this.out.solid = this.s = old; this.frame = frame; this.set(); return this; }
-  /** Light painted on a floor that no street lamp reaches: up on a roof. */
-  pool(u, v, w, r, power = .5) {
-    const l = this.out.light, mid = l.paint(0, [1, .78, .5]).put(u, v, w, 0, 1, 0, 0, power, 1), n = 14, ring = Array.from({length: n}, (_, i) => l.put(u + Math.sin(i / n * TAU) * r, v, w + Math.cos(i / n * TAU) * r, 0, 1, 0, 1, power, 1));
+  /** Light painted on a floor that no street lamp reaches: up on a roof, on a dock. half: how far that floor goes to both sides; light does not lie on the air beside it. */
+  pool(u, v, w, r, power = .5, half = Infinity) {
+    const l = this.out.light, n = 14, at = (x, z) => l.put(x, v, z, 0, 1, 0, Math.hypot(x - u, z - w) / r, power, 1);
+    l.paint(0, [1, .78, .5]);
+    const mid = at(u, w), ring = Array.from({length: n}, (_, i) => at(Math.max(-half, Math.min(half, u + Math.sin(i / n * TAU) * r)), w + Math.cos(i / n * TAU) * r));
     ring.forEach((p, i) => l.tri(mid, p, ring[(i + 1) % n])); return this;
   }
 

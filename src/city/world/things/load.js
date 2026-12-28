@@ -24,10 +24,11 @@ async function pixels(url, w, h) {
 
 function layered(data, side, srgb) {
   const t = Object.assign(new THREE.DataArrayTexture(data, side, side, data.length / side / side / 4), SHARP, {colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, anisotropy: 8, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping});
-  t.onUpdate = () => { t.image.data = null; }; // the graphics card has it now
-  return t;
+  return passed(t);
 }
-function flat(data, w, h, srgb) { return Object.assign(new THREE.DataTexture(data, w, h), SHARP, {colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, anisotropy: 4}); }
+const flat = (data, w, h, srgb) => passed(Object.assign(new THREE.DataTexture(data, w, h), SHARP, {colorSpace: srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace, anisotropy: 4}));
+/** The page forgets a picture as soon as the graphics card has it. */
+function passed(t) { t.onUpdate = () => { t.image.data = null; }; return t; }
 
 /** at(name): address of a file. side: pixels of one layer. */
 export async function load(at, {side = 1024} = {}) {

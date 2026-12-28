@@ -39,14 +39,14 @@ export function buildTower(m) {
 /** The hall at the foot: stone frames, tall glass, a roof over the door. */
 function hall(m) {
   const {near} = m, U = 30, B = -23; m.bump(-U, U, 0, HALL, B, FACE - .5);
-  const side = (a, b, w, n) => {
+  const side = (a, b, w, n, door = 0) => { // door: half the width of a gap in the plinth
     const step = (b - a) / n; m.window('lobby', DARK, 20).wall(a, .5, b, HALL - 1.3, w - .7, [0, .02, n * 1.5, .98]);
-    m.paint(STONE); m.box(a, b, HALL - 1.3, HALL, w - .7, w, FRONT | BOTTOM | LEFT | RIGHT); m.box(a, b, 0, .5, w - .7, w - .5, FRONT | TOP);
+    m.paint(STONE); m.box(a, b, HALL - 1.3, HALL, w - .7, w, FRONT | BOTTOM | LEFT | RIGHT); for (const [c, d] of door ? [[a, -door], [door, b]] : [[a, b]]) m.box(c, d, 0, .5, w - .7, w - .5, FRONT | TOP);
     for (let i = 0; i <= n; i++) { const u = a + i * step, k = i === 0 ? [0, .9] : i === n ? [-.9, 0] : [-.45, .45]; m.box(u + k[0], u + k[1], 0, HALL - 1.3, w - .7, w, FRONT | LEFT | RIGHT); }
     if (near) { m.paint(DARK); for (let i = 0; i < n; i++) { const u = a + (i + .5) * step; m.box(u - .04, u + .04, .5, HALL - 1.3, w - .7, w - .58, FRONT | LEFT | RIGHT); for (const v of [3.2, 5.8]) m.box(a + i * step + .4, a + (i + 1) * step - .4, v - .04, v + .04, w - .7, w - .6, FRONT | TOP | BOTTOM); } }
     if (near) { m.paint(LOOK.bronze).box(a, b, HALL - .32, HALL - .2, w, w + .05, FRONT | TOP | BOTTOM); }
   };
-  side(-U, U, FACE, 11); for (const s of [-1, 1]) { m.bump(s < 0 ? -U : 4, s < 0 ? -4 : U, 0, HALL, FACE - .8, FACE - .1); m.within(0, 0, 0, s * Math.PI / 2, () => side(s < 0 ? B : -FACE, s < 0 ? FACE : -B, U, 8)); } m.within(0, 0, 0, Math.PI, () => side(-U, U, -B, 11));
+  side(-U, U, FACE, 11, 2.3); for (const s of [-1, 1]) { m.bump(s < 0 ? -U : 4, s < 0 ? -4 : U, 0, HALL, FACE - .8, FACE - .1); m.within(0, 0, 0, s * Math.PI / 2, () => side(s < 0 ? B : -FACE, s < 0 ? FACE : -B, U, 8)); } m.within(0, 0, 0, Math.PI, () => side(-U, U, -B, 11));
   for (let i = 0; i <= 11; i++) { const u = -U + i * 60 / 11; m.bump(u - .5, u + .5, 0, HALL, FACE - .7, FACE); }
   // A garden on its roof.
   const edge = [[-U, B], [U, B], [U, FACE], [-U, FACE]]; m.sky(HALL - 5, 5).paint(LOOK.gravel).floor(edge, HALL); m.paint(STONE); for (const [a, b, c, d] of [[-U, U, FACE - .35, FACE], [-U, U, B, B + .35], [-U, -U + .35, B, FACE], [U - .35, U, B, FACE]]) m.box(a, b, HALL, HALL + .9, c, d, ON);
@@ -93,7 +93,7 @@ function terrace(m) {
 /** A telescope on a post, as on viewpoints everywhere, looking along w. */
 export function telescope(m, u, w) {
   m.within(u, 0, w, 0, () => {
-    m.post(0, 0, .2, 0, 1.4); if (!m.near) { m.paint(LOOK.steel).box(-.08, .08, 0, 1.2, -.08, .08, ON); m.box(-.12, .12, 1.15, 1.45, -.3, .3, ON | BOTTOM); return; }
+    m.post(0, 0, .2, 0, 1.4); m.scope(1.44, .75, 1.3); if (!m.near) { m.paint(LOOK.steel).box(-.08, .08, 0, 1.2, -.08, .08, ON); m.box(-.12, .12, 1.15, 1.45, -.3, .3, ON | BOTTOM); return; }
     m.paint(LOOK.iron).lathe(0, 0, [[.2, 0], [.2, .05], [.07, .1], [.06, 1.05], [.1, 1.1]], 14); m.paint(tinted(LOOK.steel, '#2f6f78')).box(-.05, .05, 1.08, 1.3, -.05, .05, ON);
     m.beam([0, 1.36, -.24], [0, 1.42, .22], .26, .2); m.paint(LOOK.chrome); for (const s of [-.07, .07]) { m.pipe([[s, 1.42, .2], [s, 1.43, .34]], .055, 12); m.pipe([[s, 1.35, -.24], [s, 1.345, -.32]], .035, 10); }
   });

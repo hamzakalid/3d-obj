@@ -57,14 +57,20 @@ export class Solids {
     return hit;
   }
 
-  /** How far one sees from a to b ({x, y, z}): 1 all the way, less when a wall is between. For the camera and for people who look. */
-  ray(a, b, wide = 0) {
+  /** How far one sees from a to b ({x, y, z}): 1 all the way, less when a wall is between. For the camera and for people who look. counts(solid): false for what does not matter. */
+  ray(a, b, wide = 0, counts = null) {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z; let first = 1;
     this.near(Math.min(a.x, b.x) - wide, Math.min(a.z, b.z) - wide, Math.max(a.x, b.x) + wide, Math.max(a.z, b.z) + wide, s => {
+      if (counts && !counts(s)) return;
       const t = s.p ? edge(s.p, a.x, a.z, dx, dz, first) : round(s, a.x, a.z, dx, dz, wide), y = a.y + dy * t; if (t < first && y > s.from && y < s.to) first = t;
-      else if (t < first && dy && (y >= s.to) !== (b.y >= s.to)) { const u = (s.to - a.y) / dy; if (u > t && u < first && has(s, a.x + dx * u, a.z + dz * u)) first = u; } // through the roof
+      const u = dy ? ((dy < 0 ? s.to : a.y < s.from - wide ? s.from - wide : s.from) - a.y) / dy : -1; if (u > 1e-6 && u < first && has(s, a.x + dx * u, a.z + dz * u)) first = u; // through the roof, or up through an awning
     });
-    if (dy < 0) for (let i = 1; i <= 8; i++) { const t = first * i / 8, y = a.y + dy * t - wide; if (this.ground(a.x + dx * t, a.z + dz * t) > y) { first = Math.max(0, t - first / 8); break; } }
+    const below = t => this.ground(a.x + dx * t, a.z + dz * t) > a.y + dy * t - wide;
+    if (dy < 0) for (let i = 1; i <= 8; i++) if (below(first * i / 8)) { // and there exactly, or the camera would go in jumps
+      let free = first * (i - 1) / 8, not = first * i / 8;
+      for (let n = 0; n < 6; n++) { const t = (free + not) / 2; if (below(t)) not = t; else free = t; }
+      return free;
+    }
     return first;
   }
 }

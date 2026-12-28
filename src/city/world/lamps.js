@@ -16,10 +16,12 @@ export class LampLight extends THREE.Light {
     this.map = new THREE.DataTexture(new Uint8Array(this.wide * this.high * 4), this.wide, this.high, THREE.RGBAFormat);
     Object.assign(this.map, {magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true});
     this.lamps = 0;
+    this.power = uniform(new THREE.Color(0, 0, 0)); // colour times intensity, for glow()
   }
 
   /** x, z, reach in metres, colour [r, g, b], power. */
   add(x, z, reach, color, power = 1) {
+    if (!this.sum) return; // the picture is done
     const {k, wide, high, sum, box} = this, cx = (x - box[0]) * k, cz = (z - box[1]) * k, r = reach * k; this.lamps++;
     for (let j = Math.max(0, Math.floor(cz - r)); j <= Math.min(high - 1, cz + r); j++) for (let i = Math.max(0, Math.floor(cx - r)); i <= Math.min(wide - 1, cx + r); i++) {
       const d = Math.hypot(i + .5 - cx, j + .5 - cz) / r; if (d >= 1) continue;
@@ -27,11 +29,17 @@ export class LampLight extends THREE.Light {
     }
   }
 
+  /** Node: the light of the lamps in the air at a place of the world, for what is no lit surface (rain). */
+  glow(place) {
+    const {box: [x0, z0], power} = this, m = texture(this.map, place.xz.sub(vec2(x0, z0)).div(vec2(this.wide / this.k, this.high / this.k))).level(0);
+    return m.rgb.mul(m.rgb).mul(4).mul(float(1).sub(smoothstep(2.5, 7, place.y.sub(m.a.mul(25.5).sub(4))))).mul(power);
+  }
+
   /** Puts what add() gathered in the picture. ground(x, z): height, so that lamps do not reach the roofs. */
   done(ground = () => 0) {
     const {sum, map, wide, high, k, box} = this, out = map.image.data;
     for (let i = 0, n = wide * high; i < n; i++) { for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.min(255, 128 * Math.sqrt(sum[i * 3 + c])); out[i * 4 + 3] = (ground(box[0] + (i % wide + .5) / k, box[1] + (Math.floor(i / wide) + .5) / k) + 4) * 10; }
-    map.needsUpdate = true;
+    map.needsUpdate = true; map.onUpdate = () => { map.image.data = null; }; this.sum = null; // 16 MB that nobody needs any more
   }
 }
 

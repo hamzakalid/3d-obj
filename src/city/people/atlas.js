@@ -1,7 +1,13 @@
 // One picture for a whole person: finds the pieces of the pictures that a light mesh really shows, scales them by how much each is
 // looked at, packs them onto a square page and gives the new texture coordinates. Works in a page and in a worker.
 const canvasOf = (w, h = w) => { const g = new OffscreenCanvas(w, h).getContext('2d', {willReadFrequently: true}); g.imageSmoothingQuality = 'high'; return g; };
-const PAD = 2; // pixels around every piece
+const PAD = 4; // pixels around every piece: on a page of half the size, and one step further away, there still has to be one, or hems and necklines get teeth of the next piece's colour
+/** The same picture `to` pixels wide instead of `from`, which is a multiple of it. */
+export function shrunk(pixels, from, to) {
+  const k = from / to, out = new Uint8Array(to * to * 4); if (k === 1) return pixels;
+  for (let y = 0; y < to; y++) for (let x = 0; x < to; x++) for (let c = 0; c < 4; c++) { let sum = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) sum += pixels[((y * k + j) * from + x * k + i) * 4 + c]; out[(y * to + x) * 4 + c] = sum / k / k + .5; }
+  return out;
+}
 /** Pixels per metre, compared with plain cloth. */
 const LOOK = {face: 3.4, skin: 1, eye: 5, mouth: .5, cloth: 1, hair: 1.15, object: 1};
 const shown = v => (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055);
@@ -37,6 +43,16 @@ function charts(mesh, {start, count}, whole) {
     }
   }
   return list;
+}
+
+const STREAKS = .34, FINE = .05; // how much darker the darkest strands are; the difference from one column to the next, of all light, at which a picture shows its strands by itself
+/** Strands run down the pictures of hair. Made small, those of light and of black hair are one even colour, and hair looks like a cap: then some columns get darker and some lighter. */
+function streaks(g, x, y, w, h) {
+  const all = g.getImageData(x, y, w, h), d = all.data; let light = 0, step = 0;
+  for (let i = 0; i < d.length; i += 4) { light += d[i + 1]; if (i / 4 % w) step += Math.abs(d[i + 1] - d[i - 3]); }
+  const much = STREAKS * Math.max(0, 1 - step / (light || 1) / FINE); if (!much) return;
+  for (let i = 0; i < d.length; i += 4) { const c = i / 4 % w, n = Math.sin((c >> 1) * 12.9898 + x) * 43758.5453, r = n - Math.floor(n); for (let k = 0; k < 3; k++) d[i + k] = d[i + k] * (1 - much * r) + (1 - r) * much * 26; }
+  g.putImageData(all, x, y);
 }
 
 /** Places boxes [w, h] on rows of a page; null if they do not fit. */
@@ -144,6 +160,7 @@ export function atlasOf(character, isHead, page = 512, {strands = null} = {}) {
       for (let a = Math.floor(box.u0 - .02); a < box.u1 + .02; a++) for (let b = Math.floor(box.v0 - .02); b < box.v1 + .02; b++) g.drawImage(small, left + a * W * sx, top + b * H * sy, W * sx, H * sy);
       g.restore();
     }
+    if (character.meshes[p.m].kind === 'hair' && material.kind === 'hair') streaks(colour, x, y, w, h);
     for (const {vertices, du, dv} of box.members) for (const v of vertices) {
       uvs[p.m][v * 2] = (x + PAD + (character.meshes[p.m].uvs[v * 2] - du - box.u0) * W * sx) / page;
       uvs[p.m][v * 2 + 1] = (y + PAD + (character.meshes[p.m].uvs[v * 2 + 1] - dv - box.v0) * H * sy) / page;

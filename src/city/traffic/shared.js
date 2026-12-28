@@ -20,22 +20,22 @@ export class Shared {
   free(id) { return this.mine?.id !== id && !this.drivers.has(id); }
 
   /**
-   * others: party.others, id -> {name, state}; now: shared seconds. Fills drivers (car -> {id, t}), left (car -> {p, h, t, who}) and riders (player -> {of, seat}).
+   * others: party.others, id -> {name, state}; now: shared seconds; me: our own id for the others, if the line knows it. Fills drivers (car -> {id, t}), left (car -> {p, h, t, who}) and riders (player -> {of, seat}).
    * Returns {lost: somebody was quicker than the player, gone: cars that go back to their place}.
    */
-  hear(others, now) {
+  hear(others, now, me = null) {
     const {drivers, left, since, riders, met, mine} = this, had = new Map(drivers); let lost = false;
     drivers.clear(); riders.clear();
     for (const [id, {name = '', state}] of others) {
       const {a} = state ?? {}; if (!met.has(id)) met.set(id, now);
       if (a?.k === 'car' && this.known(a.i)) {
         const key = `${id} ${a.i}`; if (!since.has(key)) since.set(key, Math.max(a.t ?? state.t ?? now, now - met.get(id) > LATE ? now - LATE : 0));
-        const claim = {id, who: name, t: Math.max(a.t ?? 0, since.get(key))}, other = drivers.get(a.i);
-        if (mine?.id === a.i) { if (before(mine, claim)) continue; lost = true; }
+        const claim = {id, who: me ? id : name, t: Math.max(a.t ?? 0, since.get(key))}, other = drivers.get(a.i);
+        if (mine?.id === a.i) { if (met.get(id) > mine.t + LATE || before(mine, claim)) continue; lost = true; } // whoever turns up later cannot throw us out, whatever they say
         if (!other || before(claim, other)) drivers.set(a.i, claim);
         left.delete(a.i);
       }
-      if (a?.k === 'ride') riders.set(id, {of: others.has(a.o) ? a.o : 'me', seat: a.q});
+      if (a?.k === 'ride') riders.set(id, {of: (me ? a.o === me : !others.has(a.o)) ? 'me' : a.o, seat: a.q});
     }
     for (const key of since.keys()) { const [id, car] = key.split(' '), a = others.get(id)?.state?.a; if (a?.k !== 'car' || a.i !== car) since.delete(key); }
     for (const id of met.keys()) if (!others.has(id)) met.delete(id);

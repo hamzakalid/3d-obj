@@ -15,7 +15,7 @@ export class Input extends Events {
   /** Tells 'press' with the name of what was pressed. */
   constructor(canvas) {
     super();
-    Object.assign(this, {canvas, held: new Set(), touch: new Map(), turn: [0, 0], zoom: 0, active: false, kind: 'keys', stick: null, buttons: [], sensitivity: 1, invert: false, since: 0, away: new AbortController()});
+    Object.assign(this, {canvas, held: new Set(), tapped: new Set(), touch: new Map(), turn: [0, 0], zoom: 0, active: false, kind: 'keys', stick: null, buttons: [], sensitivity: 1, invert: false, since: 0, away: new AbortController()});
     const {signal} = this.away, on = (target, name, fn, options = {}) => target.addEventListener(name, fn, {signal, ...options});
     const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
     on(window, 'keydown', e => {
@@ -26,7 +26,7 @@ export class Input extends Events {
       e.preventDefault();
       this.kind = 'keys';
       if (e.repeat) return;
-      this.held.add(name); this.tell('press', name);
+      this.held.add(name); this.tapped.add(name); this.tell('press', name);
       if (name === 'run') this.since = performance.now();
     });
     on(window, 'keyup', e => { const name = KEYS[e.code]; if (!name) return; this.held.delete(name); if (name === 'run' && this.active && performance.now() - this.since < TAP) this.tell('press', 'pace'); });
@@ -36,7 +36,7 @@ export class Input extends Events {
     on(canvas, 'pointerdown', e => {
       if (!this.active) return;
       canvas.focus({preventScroll: true});
-      if (e.pointerType === 'mouse') { this.kind = 'keys'; if (e.button === 0) this.lock(); this.drag = e.pointerId; canvas.setPointerCapture?.(e.pointerId); return; }
+      if (e.pointerType === 'mouse') { this.kind = 'keys'; if (document.pointerLockElement === canvas) return; /* held already: there is nothing to capture, and trying throws */ if (e.button === 0) this.lock(); this.drag = e.pointerId; canvas.setPointerCapture?.(e.pointerId); return; }
       this.kind = 'touch'; e.preventDefault();
       canvas.setPointerCapture?.(e.pointerId);
       const box = canvas.getBoundingClientRect(), left = e.clientX - box.left < box.width * .42 && ![...this.touch.values()].some(t => t.stick);
@@ -78,7 +78,7 @@ export class Input extends Events {
   release() { this.held.clear(); this.touch.clear(); this.drag = null; this.follow(); }
 
   /** Buttons on the screen: hold('run', true), press('jump'). */
-  hold(name, on) { if (on) this.held.add(name); else this.held.delete(name); }
+  hold(name, on) { if (on) { this.held.add(name); this.tapped.add(name); } else this.held.delete(name); }
   press(name) { this.tell('press', name); }
 
   /** The stick under the thumb, for whoever draws it: {x0, y0, x, y} in pixels of the page, or null. */
@@ -92,21 +92,21 @@ export class Input extends Events {
 
   pad() {
     const pad = navigator.getGamepads?.().find(p => p?.connected && p.mapping === 'standard'); if (!pad) return null;
-    pad.buttons.forEach((b, i) => { const was = this.buttons[i]; if (b.pressed && !was && PAD[i] && this.active) { this.kind = 'pad'; this.tell('press', PAD[i]); } this.buttons[i] = b.pressed; });
+    pad.buttons.forEach((b, i) => { const was = this.buttons[i]; if (b.pressed && !was && PAD[i]) { this.kind = 'pad'; if (this.active) this.tell('press', PAD[i]); else if (i === 1 || i === 9) this.tell('press', 'close'); } this.buttons[i] = b.pressed; });
     const [lx, ly, rx, ry] = pad.axes.map(dead); if (lx || ly || rx || ry) this.kind = 'pad';
     return {lx, ly, rx, ry, gas: pad.buttons[7]?.value ?? 0, brake: pad.buttons[6]?.value ?? 0, hand: pad.buttons[0]?.pressed, run: pad.buttons[10]?.pressed || pad.buttons[1]?.pressed, horn: pad.buttons[5]?.pressed};
   }
 
   /** Once a frame: {x, y: -1..1 (right, ahead), look: [around, up] radians, run, jump, horn, hand, gas, brake, zoom}. */
   read(dt) {
-    const has = n => (this.held.has(n) ? 1 : 0), pad = this.pad(), flip = this.invert ? -1 : 1;
+    const {tapped} = this, has = n => (this.held.has(n) || tapped.has(n) ? 1 : 0), pad = this.pad(), flip = this.invert ? -1 : 1;
     let x = has('right') - has('left'), y = has('ahead') - has('back');
     const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
     let run = Boolean(has('run')), gas = has('ahead'), brake = has('back');
     if (this.stick) { [x, y] = this.stick.way; y = -y; run ||= Math.hypot(x, y) > .92; gas = Math.max(0, y); brake = Math.max(0, -y); }
     if (pad) { if (pad.lx || pad.ly) { x = pad.lx; y = -pad.ly; } run ||= pad.run; gas = Math.max(gas, pad.gas); brake = Math.max(brake, pad.brake); this.turn[0] += pad.rx * dt * 2.6; this.turn[1] += pad.ry * dt * 1.7; }
     const look = this.active ? [this.turn[0] * this.sensitivity, this.turn[1] * this.sensitivity * flip] : [0, 0], {zoom} = this;
-    this.turn = [0, 0]; this.zoom = 0;
+    this.turn = [0, 0]; this.zoom = 0; this.tapped = new Set(); // pressed and let go between two pictures still counts
     if (!this.active) return {x: 0, y: 0, look, run: false, jump: false, horn: false, hand: false, gas: 0, brake: 0, zoom: 0};
     return {x, y, look, run, jump: Boolean(has('jump')), horn: Boolean(has('horn') || pad?.horn), hand: Boolean(has('jump') || pad?.hand), gas, brake, zoom};
   }

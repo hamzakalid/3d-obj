@@ -1,6 +1,6 @@
 // From the scene to the finished picture: soft contact darkness at half size, glow of lamps, tone mapping, smooth edges.
 import * as THREE from 'three/webgpu';
-import {Fn, convertToTexture, float, mix, pass, renderOutput, smoothstep, uniform, vec3, vec4} from 'three/tsl';
+import {Fn, convertToTexture, float, mix, pass, pow, renderOutput, uniform, vec3, vec4} from 'three/tsl';
 import {ao} from 'three/addons/tsl/display/GTAONode.js';
 import {bloom} from 'three/addons/tsl/display/BloomNode.js';
 import {boxBlur} from 'three/addons/tsl/display/boxBlur.js';
@@ -23,9 +23,9 @@ export class Picture {
       out = vec4(out.rgb.mul(mix(float(1), soft.r, this.contact.mul(.85))), 1);
     }
     if (glow) { this.bloom = bloom(this.scene.getTextureNode(), .05, .5, 1.4); out = out.add(this.bloom); }
-    const toned = renderOutput(out, THREE.AgXToneMapping, THREE.SRGBColorSpace);
-    // A little more contrast and colour than AgX gives by itself.
-    const graded = Fn(() => { const c = toned.rgb.toVar(), grey = c.dot(vec3(.2126, .7152, .0722)); c.assign(mix(vec3(grey), c, 1.26)); c.assign(mix(c, smoothstep(0, 1, c), .32)); return vec4(c.clamp(0, 1), 1); })();
+    // Half film (AgX with its contrast given back: the bright sky and white shirts keep their drawing), half the plain curve of the character app: skin and clothes keep the colour that was chosen.
+    const toned = (curve, much) => renderOutput(vec4(out.rgb.mul(much), 1), curve, THREE.SRGBColorSpace).rgb, film = toned(THREE.AgXToneMapping, 1.25), plain = toned(THREE.NeutralToneMapping, .85);
+    const graded = Fn(() => { const c = film.toVar(), grey = c.dot(vec3(.2126, .7152, .0722)); c.assign(pow(mix(vec3(grey), c, 1.4).clamp(0, 1), vec3(1.3))); return vec4(mix(c, plain.clamp(0, 1), .5), 1); })();
     this.flat = edges === 'msaa' ? null : convertToTexture(graded);
     this.pipeline.outputNode = edges === 'fxaa' ? fxaa(this.flat) : edges === 'smaa' ? this.smooth = smaa(this.flat) : graded;
   }

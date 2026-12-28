@@ -1,15 +1,15 @@
 // Behind the wheel: to the door, in, driving, and out again where there is room.
 import {Handling} from '../../traffic/handling.js';
 
-const OUT = {en: 'Get out', ar: 'انزل'}, FRAME = {far: 6, high: 1.45, side: 0, fov: 58, swing: 2.6}, soft = (k, dt) => 1 - Math.exp(-k * dt), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const OUT = {en: 'Get out', ar: 'انزل'}, FRAME = {far: 6, high: 1.7, side: 0, fov: 58, swing: 2.6}, BEHIND = {far: 3.4, high: 1}, soft = (k, dt) => 1 - Math.exp(-k * dt), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export const SMALL = {bend: .1, least: .84};
 /** Puts the player's person on a seat of a car; they are not to be seen before the movement for it is there. */
-export function seatIn(body, {x, y, z, heading, bench, scale}) {
+export function seatIn(body, {x, y, z, heading, bench, scale, wheel}) {
   if (body.mover.state !== 'sit') body.holder.visible = body.mover.sit('drive');
-  body.bench = bench; body.human.group.scale.setScalar(scale); body.place(x, y, z, heading); body.mover.go(0, 0);
+  body.bench = bench; if (wheel !== undefined && body.seat?.wheel !== wheel) body.seat = {wheel}; body.human.group.scale.setScalar(scale); body.place(x, y, z, heading); body.mover.go(0, 0);
 }
-export function getUp(body) { Object.assign(body, {bench: null, look: 0}); body.human.group.scale.setScalar(1); body.mover.stand({atOnce: true}); body.holder.visible = true; }
+export function getUp(body) { Object.assign(body, {bench: null, seat: null, look: 0}); body.human.group.scale.setScalar(1); body.mover.stand({atOnce: true}); body.holder.visible = true; }
 
 export class Drive {
   /** car: one of traffic.cars that nobody drives. */
@@ -22,7 +22,8 @@ export class Drive {
 
   enter() {
     const {play, vehicle: car, traffic} = this;
-    this.door = traffic.door(car, 1, .44);
+    this.hand = traffic.side(car, play.walker.at.x, play.walker.at.z);
+    this.door = traffic.door(car, this.hand, .44);
     play.body?.learn?.(['drive', play.body.mover.name('sit-down')]);
   }
 
@@ -36,7 +37,7 @@ export class Drive {
     const {play, door: [x, , z], vehicle: car} = this, {walker, body, view} = play, dx = x - walker.at.x, dz = z - walker.at.z, far = Math.hypot(dx, dz), there = far < .18 || this.time > 1.6;
     if (!this.traffic.shared.free(car.id)) { play.go('walk'); return; }
     if (there) this.wait = (this.wait ?? 0) + dt;
-    walker.update(dt, there ? car.heading + .5 : Math.atan2(dx, dz), there ? .06 : Math.min(1.7, .5 + far * 2.2));
+    walker.update(dt, there ? car.heading + this.hand * .5 : Math.atan2(dx, dz), there ? .06 : Math.min(1.7, .5 + far * 2.2));
     if (body?.mover) { body.mover.go(there ? 0 : walker.pace, walker.turning); body.look *= 1 - soft(6, dt); body.place(walker.at.x, walker.at.y, walker.at.z, walker.heading); }
     view.follow(walker.at, walker.heading, {far: 4, high: 1.45, side: .2, fov: 56, swing: 0}, dt);
     if (this.wait > .28) this.sit();
@@ -48,20 +49,21 @@ export class Drive {
     traffic.solid(car, false);
     Object.assign(car, {driver: 'me', parked: false, off: false, strayed: true});
     this.since = city.clock.time;
-    traffic.shared.take(car.id, this.since, play.name);
+    traffic.shared.take(car.id, this.since, city.party?.me ?? play.name);
     if (play.left?.i === car.id) play.left = null;
     this.handling = new Handling(city.solids, car, traffic.dry).put(car.x, car.y, car.z, car.heading);
-    this.place(0);
+    this.place(0); this.came = {...play.walker.at}; this.rode = 0;
     if (body?.mover) { body.mover.quiet(); body.mover.stop(); body.look = 0; }
-    view.around = view.around + wrap(car.heading - view.around) * .5; view.idle = 2;
-    city.tell('sound', {id: 'car_door_close', at: car.at, volume: .7});
+    view.idle = 2; // the camera comes round behind the car at once
+    city.tell('sound', {id: car.model === 'bus' ? 'bus_door_air' : 'car_door_close', at: car.at, volume: .7});
   }
 
   drive(dt, keys) {
     const {play, vehicle: car, traffic, handling: h} = this, {city, view} = play;
     if ((this.quiet -= dt) <= 0) { this.quiet = .25; this.top = traffic.top(car.x, car.z); }
     const leaving = this.asked > 0, hands = {gas: leaving ? 0 : keys.gas, brake: leaving ? 0 : keys.brake, x: keys.x, hand: leaving || keys.hand};
-    h.update(dt, hands, {top: this.top * (car.model === 'van' ? .85 : 1), people: this.about(traffic.walkers ?? [])});
+    if (car.solid) traffic.solid(car, false); // it was one for people on foot
+    h.update(dt, hands, {top: this.top * (car.way.top ?? 1), people: this.about(traffic.walkers ?? [])});
     Object.assign(car, {x: h.x, z: h.z, heading: h.heading, speed: h.speed, steer: h.steer, brake: hands.brake > .05 && h.speed > .3 || hands.hand || h.held ? 1 : 0, turn: 0});
     this.place(dt);
     traffic.rock(car, dt, h.pull, h.turning * h.speed);
@@ -69,10 +71,11 @@ export class Drive {
     Object.assign(this.car, {speed: h.speed, gas: hands.gas, brake: car.brake, slip: Math.min(1, Math.abs(h.side) / 6)});
     this.noises(keys, h, dt);
     // The camera comes round behind the car by itself and sees more ahead the faster it goes.
-    const fast = Math.min(1, Math.abs(h.speed) / 25), k = Math.max(0, car.high - 1.45), back = h.speed < -.6;
+    const fast = Math.min(1, Math.abs(h.speed) / 25), k = Math.max(0, car.high - 1.45), back = h.speed < -.6; this.back = (this.back ?? 0) + (back - (this.back ?? 0)) * soft(back ? 1.8 : 1.1, dt); // backwards from farther off and higher, for there one has to see what is behind the car
     if (view.kind === 'eyes') view.around += wrap(h.heading - (this.way ?? h.heading)); // one's own eyes turn with the car
     this.way = h.heading;
-    view.follow(this.spot, h.heading, {...FRAME, eyes: this.windscreen(), far: FRAME.far + (car.long - 4.4) * .9 + fast * 1.6 + k, high: FRAME.high + k * .9, fov: FRAME.fov + fast * 9, swing: back ? .15 : FRAME.swing + fast * 2.4}, dt);
+    const {came, spot} = this, near = (this.rode += dt) < .7 ? 1 - (this.rode / .7) ** 2 * (3 - 2 * this.rode / .7) : 0, at = near ? {x: spot.x + (came.x - spot.x) * near, y: spot.y, z: spot.z + (came.z - spot.z) * near} : spot; // from the door to the seat without a jump
+    view.follow(at, h.heading, {...FRAME, eyes: this.windscreen(), far: FRAME.far + (car.long - 4.4) * .9 + fast * 1.6 + k + this.back * BEHIND.far, high: FRAME.high + k * .9 + this.back * BEHIND.high, fov: FRAME.fov + fast * 9, swing: back ? .15 : (FRAME.swing + fast * 2.4) * Math.min(1, .3 + this.rode * .4)}, dt);
     if (leaving) { this.asked += dt; if (Math.abs(h.speed) < .35 || this.asked > 4) { this.asked = 0; this.exit = traffic.beside(car); if (this.exit) play.go('walk'); } }
   }
 
@@ -122,7 +125,7 @@ export class Drive {
     walker.put(spot.x, spot.z, spot.heading, spot.y + .3);
     if (body?.mover) { getUp(body); body.place(walker.at.x, walker.at.y, walker.at.z, walker.heading); }
     view.idle = 0;
-    city.tell('sound', {id: 'car_door_close', at: car.at, volume: .8});
+    city.tell('sound', {id: car.model === 'bus' ? 'bus_door_air' : 'car_door_close', at: car.at, volume: .8});
   }
 
   tell() {

@@ -1,5 +1,6 @@
 // The other players as one sees them: who they are, where their last messages have them, on which seat they sit, what they show, and the names over their heads.
 import {findCode, unpackLink} from '../../app/character.js';
+import {beat} from '../play/company.js';
 import {gestureOf} from '../play/gestures.js';
 import {wheelSeat} from '../play/modes/wheel.js';
 import {AT} from './bones.js';
@@ -9,6 +10,7 @@ import {TEXELS} from './light.js';
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), soft = (k, dt) => 1 - Math.exp(-k * dt);
 const HEAD = AT.head * 12, OVER = .34; // metres from the joint of the head to the name
 const LONGEST = 4, EACH = .06; // seconds that words stay over a head, and for each letter more
+const QUIET = 1.5; // seconds without a word after which nobody stays in the air: their window is hidden, or the line is gone
 const GLANCES = 3, LOOK = .25; // rays in one frame, seconds between two for the same person
 
 export class Strangers {
@@ -32,13 +34,13 @@ export class Strangers {
     return own;
   }
 
-  /** Who a code stands for, or null. The codes come from strangers: character.js and the reader let nothing through that is not a person. */
+  /** Who a code stands for, or null. The codes come from strangers: character.js and the reader let nothing through that is not a dressed adult. */
   specOf(code) {
     const {codes, people: {reader}} = this;
     if (!codes.has(code)) {
       if (codes.size > 200) codes.delete(codes.keys().next().value);
       const packed = code && findCode(code);
-      codes.set(code, packed ? unpackLink(packed).then(({spec}) => ({...reader.check(spec), animation: null, strands: null}), () => null) : Promise.resolve(null));
+      codes.set(code, packed ? unpackLink(packed).then(({spec}) => decent({...reader.check(spec), animation: null, strands: null}, reader.catalogues.wear)).catch(() => null) : Promise.resolve(null));
     }
     return codes.get(code);
   }
@@ -68,7 +70,7 @@ export class Strangers {
     if (own.code !== one.code) this.dress(own, one.code);
     const s = one.track.at(now), p = own.like.person;
     if (!s || !p) return;
-    const {state} = s, {mover} = p, {traffic} = this.city, {a} = state, before = p.heading;
+    const {state} = s, {mover} = p, {traffic} = this.city, {a} = state, before = p.heading, flies = state.m === 'air', air = flies && !(now - one.heard > QUIET);
     p.plain = Math.min(1, Math.max(0, p.plain + (own.like.done ? -dt * 1.3 : dt * 3)));
     p.here = Math.min(1, p.here + (own.reading ? 0 : dt * 1.8));
     own.far = Math.hypot(p.x - this.city.camera.position.x, p.z - this.city.camera.position.z);
@@ -79,15 +81,15 @@ export class Strangers {
       return;
     }
     if (own.rides) { own.rides = false; own.last = null; p.lift = 0; p.bench = null; if (mover.state === 'sit') mover.stand({atOnce: true}); }
-    this.sit(own, p, a?.k === 'seat' ? a.i : null, s);
+    this.sit(own, p, a?.k === 'seat' && !a.w ? a.i : null, s);
     const moving = own.seat && !own.seat.there && wheelSeat(this.city, own.seat.id); // in a cabin of the big wheel
     if (moving) { p.bench = moving.high; Object.assign(own.seat.spot, moving); }
-    const to = own.seat?.spot ?? {x: s.p[0], y: s.p[1], z: s.p[2], heading: s.h};
+    const to = own.seat?.spot ?? {x: s.p[0], y: flies && !air ? this.city.solids.floor(s.p[0], s.p[2], s.p[1] + .1) : s.p[1], z: s.p[2], heading: s.h};
     // What jumps by a step or two (a message that was late, the way from a seat) is caught up with softly; what jumps further was moved.
     const {last, slip} = own;
     if (last) {
       const dx = last.x - to.x, dy = last.y - to.y, dz = last.z - to.z, far = Math.hypot(dx, dy, dz);
-      if (far > 6) { slip.x = slip.y = slip.z = 0; p.here = Math.min(p.here, .1); } else if (!moving && (own.moved || far > (Math.abs(s.s) * 2 + 2) * dt + .04 && state.m !== 'air')) { slip.x += dx; slip.y += dy; slip.z += dz; }
+      if (far > 6) { slip.x = slip.y = slip.z = 0; p.here = Math.min(p.here, .1); } else if (own.moved || !moving && far > (Math.abs(s.s) * 2 + 2) * dt + .04 && !air) { slip.x += dx; slip.y += dy; slip.z += dz; }
     }
     own.moved = false;
     const k = 1 - soft(7, dt); slip.x *= k; slip.y *= k; slip.z *= k;
@@ -97,7 +99,6 @@ export class Strangers {
     p.x = x; p.y = y; p.z = z; p.heading = last ? before + wrap(to.heading - before) * soft(20, dt) : to.heading;
     p.hidden = false;
     if (mover.state === 'sit' || mover.state === 'rising') { mover.go(0, 0); this.show(own, state, mover, now); return; }
-    const air = state.m === 'air';
     if (air && mover.state !== 'air') mover.jump(own.up > 1 ? 5.2 : 0); else if (!air && mover.state === 'air') mover.land();
     if (air) mover.air(own.up);
     mover.go(air ? 0 : s.s, dt && !air ? wrap(p.heading - before) / dt : 0);
@@ -119,6 +120,7 @@ export class Strangers {
       if (there && there.by !== 'me') there.by = own.id;
     } else if (seat && mover.state === 'sit') {
       if (id === seat.id) { const off = wrap(s.h - (seat.there?.heading ?? s.h)); if (Math.abs(off) < 1.6) seat.spot.heading = (seat.there?.heading ?? s.h) + off; return; }
+      if (id && !seat.there && wheelSeat(this.city, id)) { seat.id = id; own.moved = true; return; } // moves up in the cabin
       this.free(own);
       const {spot} = seat; // they may be gone from the seat, or from the town, before they stand
       mover.onShift = far => { own.last = {x: spot.x + Math.sin(p.heading) * far, y: spot.y, z: spot.z + Math.cos(p.heading) * far}; own.moved = true; own.seat = null; p.bench = null; p.x = own.last.x; p.z = own.last.z; mover.onShift = () => {}; };
@@ -140,6 +142,7 @@ export class Strangers {
       const {gesture, until} = own.shows;
       if (gesture.over ? mover.gesture(gesture.over) : mover.act(gesture.clip, {once: !gesture.stay})) own.shows.done = true; else if (now > until) own.shows = null; // the movement may still be on its way
     }
+    if (g && own.shows?.done) beat(mover, g, now, .3);
     if (!g && own.shows?.done) { if (own.shows.gesture.stay) { if (own.shows.gesture.over) mover.quiet(); else mover.stop(); } own.shows = null; }
   }
 
@@ -161,4 +164,27 @@ export class Strangers {
     }
     return out.sort((a, b) => a.far - b.far);
   }
+}
+
+const TIGHT = /\b(underwear|leggings|tights|fitted|tight|bodysuit|wetsuit|camisole|tank top)\b/i;
+/** Colours that skin can have: something tight in one of them looks like nothing at all. */
+function bare(color) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255), high = Math.max(r, g, b), low = Math.min(r, g, b), span = high - low, hue = !span ? 0 : high === r ? 60 * ((g - b) / span) : 180;
+  return hue > 4 && hue < 46 && span / high > .12 && high > .2;
+}
+/** One coat, one shirt, one pair of shoes: sixteen things one over the other kept the worker busy for twenty seconds. */
+function once(wear, items) {
+  const had = {}, most = {under: 3, face: 2};
+  return wear.filter(w => { const {slot} = items.get(w.id) ?? {}, part = ['full', 'suit', 'dress'].includes(slot) ? 'whole' : slot; had[part] = (had[part] ?? 0) + 1; return had[part] <= (most[part] ?? 1); });
+}
+/** What strangers are shown in, whatever their code says, for children are about: more than underwear, and nothing that could be taken for bare skin. all: the catalogue of clothes. */
+export function decent(spec, all) {
+  const {gender = 0} = spec, items = new Map(all.map(i => [i.id, i])), wear = once(spec.wear, items).map(w => {
+    const item = items.get(w.id); if (!w.colors || item?.slot !== 'under' && !TIGHT.test([item?.name, ...(item?.keywords ?? [])].join(' '))) return w;
+    const colors = Object.fromEntries(Object.entries(w.colors).filter(([, c]) => !bare(c)));
+    return Object.keys(colors).length ? {id: w.id, colors} : {id: w.id};
+  });
+  const below = wear.some(w => ['full', 'suit', 'dress', 'bottom'].includes(items.get(w.id)?.slot) || ['leggings', 'cycling_shorts'].includes(w.id)), above = gender >= .5 || wear.some(w => { const i = items.get(w.id); return ['full', 'suit', 'dress', 'top'].includes(i?.slot) || i?.shirt || ['long_sleeves', 'vest'].includes(w.id); });
+  for (const [there, id] of [[below, 'shorts'], [above, 'tshirt']]) if (!there && items.has(id)) wear.push({id});
+  return {...spec, wear};
 }

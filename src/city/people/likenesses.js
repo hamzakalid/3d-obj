@@ -1,5 +1,5 @@
 // The looks of other players: from the spec of a person to somebody in the crowd, without a pause in the game. All work is done in one worker, one person
-// at a time, the nearest first.
+// at a time: whoever had the fewest turns, and of these the nearest.
 //   const one = likenesses.arrive({number, near: () => metres}); one.person: a figure of the cast at once, plain and without a face of its own;
 //   likenesses.dress(one, spec, number): himself or herself as soon as baked; likenesses.leave(one).
 import {Mover} from './mover.js';
@@ -14,7 +14,7 @@ export class Likenesses {
 
   /** number: the figure of the cast that stands in. */
   arrive({number, near = () => 0}) {
-    const one = {near, spec: null, person: null, key: null, stand: number, done: false}; // done: looks as well as it will
+    const one = {near, spec: null, person: null, key: null, stand: number, done: false, turns: 0}; // done: looks as well as it will; turns: how often the worker has made this one
     this.show(one, number);
     this.all.add(one);
     return one;
@@ -43,7 +43,7 @@ export class Likenesses {
 
   go() {
     if (this.busy || !this.waiting.length) return;
-    const job = this.busy = this.waiting.sort((a, b) => a.one.near() - b.one.near()).shift(), ready = this.known.get(job.key);
+    const job = this.busy = this.waiting.sort((a, b) => a.one.turns - b.one.turns || a.one.near() - b.one.near()).shift(), ready = this.known.get(job.key);
     clearTimeout(this.idle);
     if (ready) { this.done(job, ready.number); return; }
     if (this.bad.has(job.key) || !this.room(job.one)) { this.done(job, null); return; }
@@ -60,7 +60,7 @@ export class Likenesses {
         this.done(now, number);
       };
     }
-    Object.assign(job, {id: this.next++, from: performance.now()});
+    Object.assign(job, {id: this.next++, from: performance.now()}); job.one.turns++; // somebody who changes all the time does not keep the others waiting
     this.late = setTimeout(() => this.give(), PATIENCE);
     this.worker.postMessage({id: job.id, spec: job.spec, base: this.base, page: this.page, skin: this.skin});
   }

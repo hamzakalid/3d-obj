@@ -86,6 +86,6 @@ function causeway(m, {long, half, edge, off}) {
     const u0 = s * half, u1 = s * (half + .5), lo = Math.min(u0, u1), hi = Math.max(u0, u1); m.paint(LOOK.limestone, .95).box(lo, hi, -2.4, H - .1, 5.2, b - 2, ON & ~TOP); m.paint(LOOK.limestone).box(lo - .05, hi + .05, H - .1, H, 5.15, b - 1.95, ON | BOTTOM); m.bump(lo, hi, -3, 1.35, 5.2, b - 2);
     for (let w = 10; w < b - 6; w += 12.3) for (const k of [-.45, .45]) m.seat(s * (half + .2), H, w + k, -s * Math.PI / 2, 'ledge');
     const n = Math.round(long / (near ? 2.3 : 4.2)); for (let i = 0; i < n; i++) { const w = 8 + (b - 12) * (i + rng() * .8) / n, size = (near ? .75 : 1.3) + rng() * .9; m.paint(LOOK.rock, .72 + rng() * .36).rock(s * (half + 1.1 + rng() * 1.5), -1.95 + rng() * .5, w, size, i * 37 + s); }
-    for (let w = 16 + (s > 0 ? 12 : 0); w < b - 6; w += 24) { m.paint(LOOK.iron).lathe(s * (half + .25), w, [[.12, H], [.09, H + .1], [.045, H + .3], [.04, H + 2.9]], near ? 10 : 4); m.glow('#ffd9a0').lathe(s * (half + .25), w, [[.06, H + 2.9], [.15, H + 3.0], [.17, H + 3.24], [.05, H + 3.34]], near ? 12 : 5); m.pool(s * 2.4, .006, w, 5, .5); m.lamp(s * 2.4, w, 9, .7); }
+    for (let w = 16 + (s > 0 ? 12 : 0); w < b - 6; w += 24) { m.paint(LOOK.iron).lathe(s * (half + .25), w, [[.12, H], [.09, H + .1], [.045, H + .3], [.04, H + 2.9]], near ? 10 : 4); m.glow('#ffd9a0').lathe(s * (half + .25), w, [[.06, H + 2.9], [.15, H + 3.0], [.17, H + 3.24], [.05, H + 3.34]], near ? 12 : 5); m.pool(s * 2.4, .006, w, 5, .5, half); m.lamp(s * 2.4, w, 9, .7); }
   }
 }

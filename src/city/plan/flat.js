@@ -33,9 +33,10 @@ export function box(points) {
 
 export function inside([x, z], poly) {
   let is = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [ax, az] = poly[i], [bx, bz] = poly[j];
-    if (az > z !== bz > z && x < (bx - ax) * (z - az) / (bz - az) + ax) is = !is;
+  for (let i = 0, n = poly.length, b = poly[n - 1]; i < n; i++) { // asked so often that it must not leave garbage behind
+    const a = poly[i], az = a[1], bz = b[1];
+    if (az > z !== bz > z && x < (b[0] - a[0]) * (z - az) / (bz - az) + a[0]) is = !is;
+    b = a;
   }
   return is;
 }

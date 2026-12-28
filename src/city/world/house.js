@@ -256,7 +256,7 @@ function lobby(f, d, out, near, low, main) {
   const {solid: s} = out, L = f.w.long, G = d.groundHigh, bays = Math.max(1, Math.round((L - .8) / 3.2)), wide = (L - .8) / bays;
   s.paint(...d.base); s.wall(0, low, L, .12); s.wall(0, G - .75, L, G);
   for (let i = 0; i <= bays; i++) { const u = .4 + i * wide, a = i ? u - .15 : 0, b = i < bays ? u + .15 : L; s.box(a, b, 0, G - .75, -.35, .04, FACE); }
-  s.box(0, L, G - .78, G - .75, -.35, 0, BOTTOM);
+  s.box(0, L, G - .78, G - .75, -.35, 0, FRONT | BOTTOM);
   s.paint(d.base[0], d.base[1], KIND.pane, W.lobby, d.seed);
   for (let i = 0; i < bays; i++) s.wall(.4 + i * wide + .15, .12, .4 + (i + 1) * wide - .15, G - .75, -.33, [i + .05, .03, i + .95, .83]);
   if (main) {

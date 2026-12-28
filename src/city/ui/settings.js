@@ -6,8 +6,8 @@ import {NAME, plainText} from '../net/wire.js';
 import {LANGS} from './words.js';
 
 const KEY = 'anytown';
-export const QUALITIES = ['auto', 'low', 'middle', 'high'];
-const START = {lang: null, name: '', code: null, level: 'auto', hour: null, look: 1, invert: false, calm: false, hints: [], mark: null};
+export const QUALITIES = ['auto', 'low', 'middle', 'high'], WEATHER = {fair: 0, drizzle: .35, rain: .85}; // how much it rains
+const START = {lang: null, name: '', code: null, level: 'auto', hour: null, weather: 'fair', look: 1, invert: false, calm: false, deaf: false, hints: [], mark: null};
 const between = (v, low, high, other) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : other);
 
 /** Only what is known and in range gets through. */
@@ -19,9 +19,10 @@ export function checkSettings(raw) {
     code: typeof r.code === 'string' && r.code.length <= 8000 && findCode(r.code) ? r.code : null,
     level: QUALITIES.includes(r.level) ? r.level : START.level,
     hour: between(r.hour, 0, 23.75, null),
+    weather: typeof r.weather === 'string' && Object.hasOwn(WEATHER, r.weather) ? r.weather : START.weather,
     look: between(r.look, .3, 2.5, START.look),
-    invert: r.invert === true, calm: r.calm === true,
-    hints: (Array.isArray(r.hints) ? r.hints : []).filter(h => typeof h === 'string' && /^[a-z]{1,12}$/.test(h)).slice(0, 20),
+    invert: r.invert === true, calm: r.calm === true, deaf: r.deaf === true,
+    hints: (Array.isArray(r.hints) ? r.hints : []).filter(h => typeof h === 'string' && /^[a-z]{1,12}$/.test(h)).slice(0, 40),
     mark: mark && !mark.includes(null) ? mark : null
   };
 }

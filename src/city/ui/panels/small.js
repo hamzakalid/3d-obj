@@ -22,7 +22,7 @@ export function whoPanel(ui) {
   const fill = () => {
     const key = document.activeElement?.dataset?.key;
     line.textContent = said(party?.words) || t('lineAlone');
-    const button = (id, what, words, shape, job, on = null) => iconButton(words, shape, () => { job(); ui.chat.sync(); fill(); }, {'data-key': `${what}-${id}`, 'aria-pressed': on});
+    const button = (id, what, words, shape, job, on = null) => iconButton(words, shape, () => { job(); ui.chat.sync(); fill(); }, {'data-key': `${what}-${id}`, 'aria-pressed': on === null ? null : String(on)});
     list.replaceChildren(...[...party?.others.values() ?? []].map(({id, name}) => {
       const quiet = party.muted.has(id);
       return h(`li${quiet ? '.muted' : ''}`, h('span', h('bdi', name)), iconButton(t('goTo', name), 'pin', () => { close(); ui.travel(() => ui.goTo(id)); }, {'data-key': `go-${id}`}),
@@ -33,7 +33,7 @@ export function whoPanel(ui) {
     }));
     if (key) list.querySelector(`[data-key='${CSS.escape(key)}']`)?.focus();
   };
-  body.append(line, list); fill();
+  body.append(line, list, h('button.button.wide', {type: 'button', onclick: () => ui.open('invite')}, t('invite'))); fill();
   const stops = ['join', 'leave', 'line'].map(name => party?.on(name, fill));
   return {node, gone: () => stops.forEach(stop => stop?.())};
 }

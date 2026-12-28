@@ -74,7 +74,7 @@ export const SHADE_LAYER = 14;
 /** A mesh for up to `most` birds of a kind; write into `mesh.birds` (PER_BIRD numbers each), then call mesh.show(count). mesh.shade: what throws the shadow, for the same scene. */
 export function birdMesh(kind, most) {
   const g = birdGeometry(kind), data = new THREE.InstancedInterleavedBuffer(new Float32Array(most * PER_BIRD), PER_BIRD, 1);
-  data.setUsage(THREE.DynamicDrawUsage);
+  data.setUsage(THREE.StreamDrawUsage);
   ['place', 'pose', 'tilt'].forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(data, 4, i * 4)));
   const material = birdMaterial(kind), mesh = new THREE.Mesh(g, material), shade = new THREE.Mesh(g, material);
   Object.assign(shade, {name: `${kind} shade`, frustumCulled: false, castShadow: true}); shade.layers.set(SHADE_LAYER);

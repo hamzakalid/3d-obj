@@ -30,6 +30,7 @@ export class Cars {
       one.tyres ??= sound.play('tyre_roll', {gain: 0, from: Math.random()});
       one.tyres?.set({gain: h.gain * roll ** 1.3 * .8, pan: h.pan, dull: h.dull * (.35 + .65 * roll), rate: (.75 + v / 34) * nearer, echo: h.gain * roll * sound.echo * .3});
       if (one.tyres?.ended) one.tyres = null;
+      if (bus && v > 3) one.rolls = true; else if (one.rolls && v < .4) { one.rolls = false; sound.single({id: 'bus_door_air', at, volume: .8}); } // the brakes of a bus let their air out when it has come to a stand
       // The engine: one voice, standing or running.
       const id = bus ? 'bus_engine' : v < 1.2 ? 'engine_idle' : 'engine_run';
       if (i >= ENGINES || one.id !== id) { one.engine?.stop(.35); one.engine = null; one.id = null; }

@@ -2,13 +2,24 @@
 const FRAME = {far: 2.75, high: 1.08, side: .3, fov: 52, swing: 0}, GAP = .46; // metres in front of the seat where one stands
 const TURNS = [0, .8, -.8, 1.35, -1.35]; // when a table is in the way one sits down from the side
 const SWIVEL = 1.8; // radians a second, sitting
+const RACE = 3; // seconds in which somebody else may turn out to have been quicker
+const NEAR = .012, BACK = .05, AHEAD = .09, ASIDE = .1; // metres left between somebody and the back and arm rests; how far one moves on a seat for that
 const wrap = d => Math.atan2(Math.sin(d), Math.cos(d)), UP = {en: 'Get up', ar: 'انهض'};
 
 export class Sit {
-  constructor(play, {seat}) { Object.assign(this, {play, seat, reaches: false, phase: 'go', time: 0, twist: 0, push: 0, focus: null}); }
+  constructor(play, {seat}) { Object.assign(this, {play, seat, reaches: false, phase: 'go', time: 0, twist: 0, push: 0, focus: null, shift: [0, 0]}); }
 
   /** Where the seat is now: {x, y (of the ground before it), z, heading, high (of the seat above that)}. */
-  spot() { const {at: [x, y, z], heading} = this.seat; this.ground ??= this.play.city.solids.floor(x + Math.sin(heading) * .5, z + Math.cos(heading) * .5, y - .1); return {x, y: this.ground, z, heading, high: y - this.ground}; }
+  spot() { const {at: [x, y, z], heading} = this.seat, [u, w] = this.shift, c = Math.cos(heading), s = Math.sin(heading); this.ground ??= this.play.city.solids.floor(x + s * .5, z + c * .5, y - .1); return {x: x + u * c + w * s, y: this.ground, z: z - u * s + w * c, heading, high: y - this.ground}; }
+
+  /** People are not all as wide and as deep: one sits against the back, not in it, and clear of an arm rest. The hands look for the arm rest once that is done, and only when one looks straight ahead. */
+  fit(dt) {
+    const {seat: {back, rests}, play: {body: {strider}}} = this, room = strider?.room; if (!room) return;
+    const k = Math.min(1, dt * 4), to = [Math.max(-ASIDE, Math.min(ASIDE, rests.reduce((sum, {x}) => sum - Math.sign(x) * Math.max(0, room.wide + NEAR + .024 - Math.abs(x)), 0))), back ? Math.max(-BACK, Math.min(AHEAD, room.behind + NEAR - back)) : 0];
+    this.shift = this.shift.map((v, i) => (Math.abs(to[i] - v) < .0005 ? to[i] : v + (to[i] - v) * k));
+    const {body} = this.play, there = this.shift.every((v, i) => v === to[i]), ahead = Math.abs(this.twist) < .02;
+    if (!ahead) body.seat = null; else if (there && !body.seat) body.seat = {back, rests, shift: this.shift};
+  }
 
   may() { const {seat, play} = this; return Boolean(play.body?.mover && seat && free(play, seat)); }
   get out() { return this.phase === 'sit' ? {verb: UP} : null; }
@@ -18,11 +29,12 @@ export class Sit {
   enter() {
     const {play} = this, {walker} = play;
     if (this.seat) this.seat.by = 'me';
+    this.since = play.city.clock.time;
     this.here = {...walker.at, heading: walker.heading, speed: Math.max(0, walker.pace)};
     this.focus = {...walker.at};
     this.twist = this.side();
   }
-  leave() { const {body} = this.play; if (this.seat?.by === 'me') this.seat.by = null; body.bench = null; body.mover.onShift = () => {}; }
+  leave() { const {body} = this.play; if (this.seat?.by === 'me') this.seat.by = null; body.bench = body.seat = null; body.mover.onShift = () => {}; if (body.mover.state === 'sit') body.mover.stand({atOnce: true}); } // whoever travels from a seat stands up, too
 
   /** By how much one turns away from where the seat looks to find room for the legs. */
   side() {
@@ -33,8 +45,9 @@ export class Sit {
   press(name) { if (['act', 'jump', 'back out'].includes(name)) { this.rise(); return true; } return false; }
 
   update(dt, keys) {
-    const {play} = this, {body, view} = play, {mover} = body, s = this.spot();
-    this.time += dt;
+    const {play} = this, {body, view} = play, {mover} = body; if (this.phase === 'sit') this.fit(dt);
+    const s = this.spot(); this.time += dt;
+    if (this.seat && (this.beaten ||= outdone(play, this.seat.id, this.since))) this.rise();
     if (this.phase === 'go') this.walk(dt, s);
     if (this.phase === 'sit') {
       const goal = this.up !== undefined ? this.turned : this.time > .9 * this.down ? 0 : this.twist; // round to the table, and away from it to get up
@@ -86,7 +99,14 @@ export class Sit {
     play.go('walk', {aside: {x: x - walker.at.x, z: z - walker.at.z}});
   }
 
-  tell() { return this.phase === 'go' ? {m: 'walk', s: this.here.speed} : {m: 'sit', s: 0, a: {k: 'seat', i: this.seat.id}}; }
+  tell() { const a = {k: 'seat', i: this.seat.id, t: this.since}; return this.phase === 'go' ? {m: 'walk', s: this.here.speed, a: {...a, w: 1}} : {m: 'sit', s: 0, a}; }
+}
+
+/** Whether somebody else took the same seat a moment earlier: both were on their way and could not know of each other. Whoever has it for longer keeps it, whatever others say. */
+export function outdone({city: {party, clock}}, id, since) {
+  if (clock.time - since > RACE) return false;
+  for (const [who, {state}] of party?.others ?? []) { const {a} = state ?? {}; if (a?.k === 'seat' && a.i === id && a.t !== undefined && (a.t < since || a.t === since && who < party.me)) return true; }
+  return false;
 }
 
 /** Whether nobody sits there, as far as we know. */

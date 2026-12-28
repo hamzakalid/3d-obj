@@ -81,7 +81,7 @@ function front(m) {
   // Banners between the columns' shadows: shapes only.
   for (const [u, seed] of [[-7.6 + .15, 3], [7.6 - .15, 8]]) banner(m, u, FLOOR + 1.9, 1.5, 5.4, w + .3, seed);
   if (!near) return;
-  m.paint(TRIM).box(-W + .4, W - .4, FLOOR, FLOOR + .3, w, w + .1, FRONT | TOP);
+  m.paint(TRIM); for (const [a, b] of [[-W + .4, -2.02], [2.02, W - .4]]) m.box(a, b, FLOOR, FLOOR + .3, w, w + .1, FRONT | TOP); // not across the door
 }
 
 /** A hanging cloth with a picture of plain shapes, a little curved by the wind. */

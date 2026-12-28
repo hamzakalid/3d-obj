@@ -45,7 +45,7 @@ export class Walk {
     if (mover.state === 'air') { if (walker.standing) mover.land(); else mover.air(walker.speed.y); }
     mover.go(Math.max(0, walker.pace), turning);
     const {x, y, z} = walker.at, {aside} = this;
-    if (aside) { const k = Math.exp(-7 * dt); aside.x *= k; aside.z *= k; if (Math.hypot(aside.x, aside.z) < .003) this.aside = null; }
+    if (aside) { const far = Math.hypot(aside.x, aside.z), k = Math.max(0, 1 - (.7 + far) * dt / Math.max(far, .001)); aside.x *= k; aside.z *= k; if (!k) this.aside = null; } // a step to the side, not a slide
     body.place(x + (aside?.x ?? 0), y, z + (aside?.z ?? 0), walker.heading);
     // The head follows the camera a little, as far as a neck turns.
     play.gazeTo(dt, walker.heading, walker.pace < 2.5 && mover.state === 'move');

@@ -1,5 +1,5 @@
 // The whole city as data: what is where, without a single triangle. The same for everybody who plays.
-import {area, box, Grid, inside, middle, onLine, ring, rounded, far} from './flat.js';
+import {area, box, Grid, inside, middle, onLine, ring, rounded, far, nearest} from './flat.js';
 import {drawn, faces, makeNet, roads} from './graph.js';
 import {Land} from './height.js';
 import {COAST_PATH, PARK, PIERS, PLACES, QUARTERS, SEA, bend} from './layout.js';
@@ -58,8 +58,8 @@ export function makePlan(seed = 1) {
 
   const kerbs = new Grid(32);
   for (const island of islands) kerbs.add(island.box, island);
-  /** True on the carriageway of a street for cars. */
-  plan.onRoad = (x, z) => inside([x, z], plan.coastRing) && !kerbs.at(x, z).some(i => inside([x, z], i.kerb));
+  /** True on the carriageway of a street for cars. Asked hundreds of times a frame: squares that no kerb crosses answer at once. */
+  plan.onRoad = evenly(plan.box, [plan.coastRing, ...islands.map(i => i.kerb)], (x, z) => inside([x, z], plan.coastRing) && !kerbs.at(x, z).some(i => inside([x, z], i.kerb)));
   const piers = plan.piers.map(p => ({...p, box: box([p.from, p.to]).map((v, i) => v + (i < 2 ? -6 : 6))}));
   plan.onPier = (x, z) => piers.find(p => x > p.box[0] && z > p.box[1] && x < p.box[2] && z < p.box[3] && onLine([x, z], [p.from, p.to]).far < p.half);
   /** The height of what one stands on outside of houses. */
@@ -70,6 +70,21 @@ export function makePlan(seed = 1) {
   };
   Object.assign(plan, furnish(plan));
   return plan;
+}
+
+/** The same as is(x, z), which changes only on the lines of `rings`, but remembered for every square that none of them crosses. */
+function evenly([x0, z0, x1, z1], rings, is, side = 4) {
+  const wide = Math.ceil((x1 - x0) / side), high = Math.ceil((z1 - z0) / side), known = new Uint8Array(wide * high), near = side * Math.SQRT1_2 + 1e-6, UNKNOWN = 0, CROSSED = 3; // 1: no, 2: yes
+  for (const ring of rings) for (let k = 0; k < ring.length; k++) {
+    const a = ring[k], b = ring[(k + 1) % ring.length], from = (u, v, w) => Math.max(0, Math.floor((Math.min(u, v) - w) / side)), to = (u, v, w, most) => Math.min(most - 1, Math.floor((Math.max(u, v) - w) / side));
+    for (let j = from(a[1], b[1], z0); j <= to(a[1], b[1], z0, high); j++) for (let i = from(a[0], b[0], x0); i <= to(a[0], b[0], x0, wide); i++)
+      if (nearest([x0 + (i + .5) * side, z0 + (j + .5) * side], a, b).far <= near) known[j * wide + i] = CROSSED;
+  }
+  return (x, z) => {
+    const i = Math.floor((x - x0) / side), j = Math.floor((z - z0) / side); if (!(i >= 0 && j >= 0 && i < wide && j < high)) return is(x, z);
+    const at = j * wide + i; if (known[at] === UNKNOWN) known[at] = is(x0 + (i + .5) * side, z0 + (j + .5) * side) ? 2 : 1;
+    return known[at] === CROSSED ? is(x, z) : known[at] === 2;
+  };
 }
 
 const tidy = poly => poly.filter((p, i) => far(p, poly[(i + 1) % poly.length]) > .06);

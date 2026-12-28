@@ -108,7 +108,7 @@ export const COAST_PATH = [
 /** Things to find. at: where one stands, look: what to look at from there. */
 export const PLACES = [
   {id: 'fountain', name: 'Fountain Square', arabic: 'ساحة النافورة', at: [-95, 44], look: [-95, 20]},
-  {id: 'market', name: 'Old Market', arabic: 'السوق القديم', at: [-250, 14], look: [-268, -10]},
+  {id: 'market', name: 'Old Market', arabic: 'السوق القديم', at: [-247, 18.7], look: [-272, 12]},
   {id: 'mosque', name: 'Old Mosque', arabic: 'المسجد القديم', at: [-313, 31], look: [-313, 0]},
   {id: 'lighthouse', name: 'Lighthouse', arabic: 'المنارة', at: [-506, 352], look: [-524, 366]},
   {id: 'harbour', name: 'Harbour', arabic: 'الميناء', at: [-436, 60], look: [-480, 60]},

@@ -106,3 +106,17 @@ test('the crowd is quick to think', () => {
   const t = performance.now(); for (let i = 100; i < 400; i++) live(passers, i / 30, viewer, {count: 150, bodies: [viewer]});
   const ms = (performance.now() - t) / 300; console.log(`150 people: ${ms.toFixed(2)} ms a frame`); assert.ok(ms < 8, `${ms}`);
 });
+
+test('people pass each other without zigzags and without walking through each other', () => {
+  const {passers} = town(), viewer = {...spawn}; passers.arrive(viewer, () => 90);
+  const last = new Map(); let walked = 0, turns = 0, through = 0;
+  for (let i = 0; i < 2400; i++) {
+    live(passers, i / 30, viewer, {count: 90});
+    for (const p of passers.people) {
+      if (!['walk', 'jog'].includes(p.doing) || p.speed < .2) continue;
+      walked += 1 / 30; const way = p.turning > .35 ? 1 : p.turning < -.35 ? -1 : 0; if (way && last.get(p.id) === -way) turns++; if (way) last.set(p.id, way);
+      if (i > 60) for (const o of passers.people) if (o !== p && o.doing !== 'sit' && Math.hypot(o.x - p.x, o.z - p.z) < .33) through += 1 / 30;
+    }
+  }
+  assert.ok(turns / walked * 60 < 17, `${turns / walked * 60} changes of direction in a minute`); assert.ok(through / walked < .0005, `${through} of ${walked} seconds`);
+});

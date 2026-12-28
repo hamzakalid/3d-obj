@@ -2,20 +2,19 @@
 //
 // The rear axle runs where the car points, the front one where the wheels point; what is left of sideways speed is rubbed off by the tyres,
 // quickly as a rule and slowly while the hand brake holds the rear wheels: that is the slide.
-const GAS = 5.4, STOP = 9.5, HAND = 6.5, BACK = 5.5, REVERSE = 3.4; // metres a second, a second; BACK: fastest backwards, metres a second
+const USUAL = {gas: 5.4, stop: 9.5, aside: 7.2, lock: .62, quick: 1}; // of a car that says nothing else, see WAYS in kinds.js
+const HAND = 6.5, BACK = 5.5, REVERSE = 3.4; // metres a second, a second; BACK: fastest backwards, metres a second
 const GRIP = 9, SLIDE = 1.9; // how fast sideways speed goes
-const ASIDE = 7.2; // most sideways push in curves
-const TURN = .62; // radians that the front wheels turn at most
 const BUMP = .12, RUB = .2, SPIN = 2.2, STEP = .3, ROOM = .35; // how much a wall gives back, and how much it slows down who slides along it; radians a second that a bump turns the car at most; heights a wheel climbs; radius of the corners of a car
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Handling {
   /**
-   * solids: core/solids.js; size: {long, wide, high, front, base} of kinds.js; dry(x, z): whether a wheel may be there.
+   * solids: core/solids.js; size: {long, wide, high, front, base, way} of kinds.js; dry(x, z): whether a wheel may be there.
    * Put it somewhere with put().
    */
   constructor(solids, size, dry = () => true) {
-    Object.assign(this, {solids, size, dry, x: 0, z: 0, y: 0, heading: 0, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, hit: 0, held: false, stuck: 0, glide: null});
+    Object.assign(this, {solids, size, dry, way: {...USUAL, ...size.way}, x: 0, z: 0, y: 0, heading: 0, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, hit: 0, held: false, stuck: 0, glide: null});
     const {long, wide} = size, hx = wide / 2 - ROOM, hz = long / 2 - ROOM, r = wide / 2, rows = Math.max(1, Math.ceil((long - wide) / (wide * .7)));
     // The car as round pieces: one at each corner, and big ones along its middle. [aside, ahead, radius]
     this.pieces = [[hx, hz, ROOM], [-hx, hz, ROOM], [hx, -hz, ROOM], [-hx, -hz, ROOM], ...Array.from({length: rows + 1}, (_, i) => [0, (long / 2 - r) * (1 - 2 * i / rows), r])];
@@ -24,7 +23,7 @@ export class Handling {
   put(x, y, z, heading) { Object.assign(this, {x, y, z, heading, speed: 0, side: 0, spin: 0, steer: 0, turning: 0, pull: 0, stuck: 0, glide: null, good: {x, z, heading}}); return this; }
 
   /** Metres that the car needs to stand. */
-  get stops() { return this.speed * this.speed / (2 * STOP); }
+  get stops() { return this.speed * this.speed / (2 * this.way.stop); }
 
   /**
    * hands: {gas: 0..1, brake: 0..1, x: -1..1 (right), hand: bool}; top: metres a second that the ground allows; people: [{x, z, dx, dz, speed}] near by, whom the car never touches.
@@ -48,28 +47,28 @@ export class Handling {
 
   /** What engine, brakes and the steering wheel do. */
   wheels(s, gas, brake, x, hand, top) {
-    let {speed} = this; const {base} = this.size, v = Math.abs(speed), slow = d => { speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - d * s); };
-    if (gas > .02 && speed > -.2) { if (speed < top * gas ** .5) speed += GAS * gas * (1 - (Math.max(0, speed) / top) ** 2 * .85) * s; } else if (gas > .02) slow(STOP * gas);
-    if (brake > .02 && speed > .2) slow(STOP * brake); else if (brake > .02 && !hand && gas < .02) speed = Math.max(Math.min(speed, -BACK * brake), speed - REVERSE * brake * s);
+    let {speed} = this; const {size: {base}, way} = this, v = Math.abs(speed), slow = d => { speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - d * s); };
+    if (gas > .02 && speed > -.2) { if (speed < top * gas ** .5) speed += way.gas * gas * (1 - (Math.max(0, speed) / top) ** 2 * .85) * s; } else if (gas > .02) slow(way.stop * gas);
+    if (brake > .02 && speed > .2) slow(way.stop * brake); else if (brake > .02 && !hand && gas < .02) speed = Math.max(Math.min(speed, -BACK * brake), speed - REVERSE * brake * s);
     if (hand) slow(HAND);
     if (gas < .02 && brake < .02) slow(1.1 + .0022 * v * v);
     if (speed > top) speed = Math.max(top, speed - 4.5 * s); // grass, or a narrow street
     this.speed = speed;
-    const most = Math.min(TURN, Math.atan(base * ASIDE / Math.max(1, v * v))), goal = -x * most, quick = (2.6 - 1.5 * Math.min(1, v / 22)) * (Math.abs(goal) < Math.abs(this.steer) ? 1.7 : 1);
+    const most = Math.min(way.lock, Math.atan(base * way.aside / Math.max(1, v * v))), goal = -x * most, quick = way.quick * (2.6 - 1.5 * Math.min(1, v / 22)) * (Math.abs(goal) < Math.abs(this.steer) ? 1.7 : 1);
     this.steer += clamp(goal - this.steer, -quick * s, quick * s);
   }
 
   /** Slows down for whoever is where the car is about to be. */
   guard(s, people) {
     if (!people.length || Math.abs(this.speed) < .05) return;
-    const {size: {long, wide}, rear, speed} = this, ahead = speed > 0 ? 1 : -1, dx = Math.sin(this.heading), dz = Math.cos(this.heading), rx = this.x + dx * rear, rz = this.z + dz * rear, bend = Math.tan(this.steer) / this.size.base, nose = ahead > 0 ? long / 2 - rear : long / 2 + rear;
+    const {size: {long, wide}, way: {stop}, rear, speed} = this, ahead = speed > 0 ? 1 : -1, dx = Math.sin(this.heading), dz = Math.cos(this.heading), rx = this.x + dx * rear, rz = this.z + dz * rear, bend = Math.tan(this.steer) / this.size.base, nose = ahead > 0 ? long / 2 - rear : long / 2 + rear;
     let most = Infinity;
     for (const p of people) for (const later of [0, .45]) {
       const px = p.x + (p.dx ?? 0) * (p.speed ?? 0) * later - rx, pz = p.z + (p.dz ?? 0) * (p.speed ?? 0) * later - rz, f = (px * dx + pz * dz) * ahead, o = px * dz - pz * dx, d = f - nose;
       if (d < -.6 || d > this.stops + 5 || Math.abs(o - bend * f * f / 2) > wide / 2 + .6) continue;
-      most = Math.min(most, Math.sqrt(2 * STOP * Math.max(0, d - .9)));
+      most = Math.min(most, Math.sqrt(2 * stop * Math.max(0, d - .9)));
     }
-    if (Math.abs(speed) > most) { this.speed = ahead * Math.max(most, Math.abs(speed) - STOP * 1.7 * s); this.held = true; }
+    if (Math.abs(speed) > most) { this.speed = ahead * Math.max(most, Math.abs(speed) - stop * 1.7 * s); this.held = true; }
   }
 
   /** Moves the car on and out of whatever it ran into. */

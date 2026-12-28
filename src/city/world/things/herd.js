@@ -4,15 +4,21 @@ import * as THREE from 'three/webgpu';
 import {MIRRORED} from '../water.js';
 import {FADE} from './materials.js';
 
-const CELL = 48, WORDS = 12, GONE = 0, NEAR = 1, MID = 2, FAR = 3, LONG_AGO = 1, PLAIN = 30; // metres from which on a tree throws the shadow of its picture
+const CELL = 48, WORDS = 12, GONE = 0, NEAR = 1, MID = 2, FAR = 3, LONG_AGO = 1, PLAIN = 30, FINE = 10; // metres from which on a tree throws the shadow of its picture, and a hedge that of its simplest form
 const NAMES = [null, 'near', 'mid', 'low'];
 const SHADE_LAYER = 10; // and the ones after it, one for each ring of shadows
+
+/** A plain body as large as a model: among gardens hundreds of hedges throw shadows into the wide rings, where nobody can tell leaves. */
+function block([w, h, d]) {
+  const g = new THREE.BoxGeometry(w * .92, h * .94, d * .86).translate(0, h * .47, 0), n = g.attributes.position.count, zeros = k => new THREE.BufferAttribute(new Float32Array(n * k), k);
+  return {attributes: {position: g.attributes.position, normal: g.attributes.normal, spot: zeros(3), tone: zeros(4)}, solid: g.index};
+}
 
 /** One model at one level, standing in many places. */
 export class Flock {
   constructor(geometry, index, material, capacity, name) {
     const g = new THREE.InstancedBufferGeometry(), buffer = this.buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * WORDS), WORDS, 1);
-    buffer.setUsage(THREE.DynamicDrawUsage);
+    buffer.setUsage(THREE.StreamDrawUsage); // not DynamicDrawUsage: three.js sends those again whole for every picture and shadow
     for (const [key, a] of Object.entries(geometry)) g.setAttribute(key, a);
     ['at', 'turned', 'own'].forEach((key, i) => g.setAttribute(key, new THREE.InterleavedBufferAttribute(buffer, 4, i * 4)));
     g.setIndex(index); g.instanceCount = 0;
@@ -68,7 +74,7 @@ export class Herd {
     const {pictures} = this, kind = this.kinds[model], name = NAMES[level];
     if (level === FAR && kind.picture) f = pictures && new Flock(pictures.geometry.attributes, pictures.geometry.index, ring < 0 ? pictures.material : pictures.shade, this.items.length, 'trees far away');
     else {
-      const levels = this.models[model].levels, shape = levels[name] ?? levels.near, capacity = this.counts[this.names.indexOf(model)];
+      const {levels, size} = this.models[model], shape = ring > 0 && kind.low ? block(size) : levels[name] ?? levels.near, capacity = this.counts[this.names.indexOf(model)];
       f = new Flock(shape.attributes, shape.solid, ring < 0 ? kind.material(name) : kind.shade(name), capacity, model);
       if (ring < 0 && shape.glass) { // panes stand where their house stands: the same list
         const glass = f.glass = new THREE.Mesh(new THREE.InstancedBufferGeometry(), kind.glass);
@@ -152,7 +158,7 @@ export class Herd {
         if (kind.shade === null || last && !(kind.picture && this.pictures) && !kind.large) continue;
         const half = kind.high * t.size / 2, x = t.x - at.x, y = t.y + half - at.y, z = t.z - at.z, w = wide + Math.max(half, kind.wide * t.size);
         if (Math.abs(x * a.x + y * a.y + z * a.z) > w || Math.abs(x * b.x + y * b.y + z * b.z) > w) continue;
-        const flat = kind.picture && this.pictures && (last || Math.hypot(x, z) > PLAIN), level = flat || kind.low && r ? FAR : kind.low || r || this.level[i] !== NEAR ? MID : NEAR;
+        const flat = kind.picture && this.pictures && (last || Math.hypot(x, z) > PLAIN), level = flat || kind.low && (r || Math.hypot(x, z) > FINE) ? FAR : kind.low || r || this.level[i] !== NEAR ? MID : NEAR;
         this.flock(t.model, level, r)?.add(flat ? this.flat : this.data, i * WORDS, LONG_AGO);
       }
       for (const [key, f] of this.flocks) if (f && key.startsWith(`${r}/`)) f.done();

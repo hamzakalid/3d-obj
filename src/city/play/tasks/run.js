@@ -32,9 +32,9 @@ export class Run {
   get left() { return Math.max(0, this.goal - this.time); }
 
   update(dt) {
-    const {tasks: {play: {at}}, rings} = this, [x, z] = this.at;
+    const {tasks: {play: {at, state}}, rings} = this, [x, z] = this.at;
     this.time += dt;
-    if (Math.hypot(at.x - x, at.z - z) < WIDE) {
+    if (state === 'walk' && Math.hypot(at.x - x, at.z - z) < WIDE) {
       this.done++;
       if (this.done === rings.length) { this.tasks.finish(this.time <= this.goal, this.time, this.time <= this.goal ? {en: 'There! What a view.', ar: 'وصلت! يا له من منظر.'} : {en: 'There! A little faster next time.', ar: 'وصلت! أسرع قليلا في المرة القادمة.'}); return; }
       this.turn();

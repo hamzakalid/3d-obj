@@ -7,15 +7,15 @@ import {shareOf} from './bones.js';
 
 /** left: when in the loop the left foot comes down, measured with tools/gaits.mjs on the engine's own bodies. */
 const LEFT = {'walk-female': .345, 'walk-male': .759, 'stroll-female': .382, 'stroll-male': .789, 'walk-relaxed': .075, 'walk-happy': .12, 'walk-texting': .05, 'walk-carry': .979, 'walk-catwalk': .545,
-  'walk-backwards': .458, jog: .55, run: .036, sprint: .05};
-/** from, to: between which shares of its true speed a gait is shown alone; in between two are mixed. */
-const GAITS = [{id: 'walk', from: .85, to: 1.5}, {id: 'jog', from: .9, to: 1.08}, {id: 'run', from: .96, to: 1.12}, {id: 'sprint', from: .93, to: 9}];
+  'walk-backwards': .458, jog: .48, run: .036, sprint: .05};
+/** from, to: between which shares of its true speed a gait is shown alone; in between two are mixed. The run alone leaps like a deer, 1.7 steps a second: people run by jogging with a longer step. */
+const GAITS = [{id: 'walk', from: .85, to: 1.5}, {id: 'jog', from: .9, to: 1.1}, {id: 'run', from: 1.5, to: 1.5}, {id: 'sprint', from: 1.1, to: 9}];
 /** Movements that each sex has of its own. */
 const BOTH = new Set(['idle', 'look-around', 'yawn', 'walk', 'stroll', 'sit', 'sit-table', 'sit-down', 'stand-up', 'talk', 'listen', 'wave', 'phone-call', 'phone-text', 'read', 'drink', 'knock', 'work-table']);
 /** What can be done while walking. mask: which part of the body; once: seconds of the clip to play, else until quiet(). */
 export const GESTURES = {
   wave: {clip: 'wave', mask: 'right', once: true}, phone: {clip: 'phone-call', mask: 'right'}, text: {clip: 'phone-text', mask: 'both'}, clap: {clip: 'clap', mask: 'both', once: true},
-  point: {clip: 'point', mask: 'left', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'left', once: true}
+  point: {clip: 'point', mask: 'left', once: true}, cheer: {clip: 'cheer-fist', mask: 'right', once: true}, talk: {clip: 'talk', mask: 'both'}, 'rest-left': {clip: 'sit', mask: 'left'}, 'rest-right': {clip: 'sit', mask: 'right'}, drink: {clip: 'drink', mask: 'right', once: true}, thumbs: {clip: 'thumbs-up', mask: 'left', once: true}
 };
 /** The jump clip in seconds: bent knees, off the ground, on the ground, up again. */
 const JUMP = {bend: 9 / 24, off: 11.5 / 24, land: 32 / 24, up: 41 / 24};
@@ -118,7 +118,8 @@ export class Mover {
     const g = GESTURES[name], c = g && this.clip(g.clip);
     if (!c) return false;
     this.quiet();
-    this.over.push({id: g.clip, mask: g.mask, time: 0, weight: 0, goal: 1, once: g.once, fade: .28});
+    const mask = name === 'text' && this.state === 'sit' ? 'right' : g.mask; // the other hand stays on the lap: this was made for standing
+    this.over.push({id: g.clip, mask, time: 0, weight: 0, goal: 1, once: g.once, fade: .28});
     return true;
   }
   quiet() { for (const o of this.over) { o.goal = 0; o.fade = .35; } }
@@ -152,7 +153,8 @@ export class Mover {
     // How far one cycle goes: every gait by its share. The clock then runs as fast as the ground passes by.
     let cycle = 0, natural = 0, sum = 0;
     for (const [id, w] of walks) { const c = this.clip(id); if (!c) continue; cycle += w * Math.abs(c.travel) * this.hip * c.duration; natural += w / c.duration; sum += w; }
-    const rate = Math.abs(this.speed) > .05 && cycle ? Math.min(Math.abs(this.speed) / cycle, 2.4) : sum ? natural / sum : 0;
+    // Whoever turns on the spot hardly gets on and steps as often as they turn.
+    const spins = sum ? natural / sum * clamp(Math.abs(this.turn) / 3, 0, 1.6) * (1 - clamp(Math.abs(this.speed) / 1.1, 0, 1)) : 0, rate = Math.max(spins, Math.abs(this.speed) > .05 && cycle ? Math.min(Math.abs(this.speed) / cycle, 2.4) : 0);
     if (sum) this.clock = frac(this.clock + rate * dt);
     this.lean = damp(this.lean, clamp(this.speed * this.turn / 9.8 * .55, -.2, .2), 8, dt);
 

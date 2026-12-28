@@ -6,6 +6,7 @@ import {makePlan} from '../../src/city/plan/plan.js';
 import {Walker} from '../../src/city/play/walker.js';
 import {softShores} from '../../src/city/world/shores.js';
 import {buildSight} from '../../src/city/world/sights/build.js';
+import {PANEL, buildNotices, noticesOf} from '../../src/city/world/sights/notices.js';
 import {layDeck, sitesOf} from '../../src/city/world/sights/plans.js';
 import {COUNT, PERIOD, wheelAt} from '../../src/city/world/sights/wheel.js';
 
@@ -101,5 +102,27 @@ test('nobody gets into the closed buildings, off the roof or out of the gallery,
       const from = {...w.at}; let most = 0; for (let k = 0; k < 8; k++) { const t = new Walker(solids, {water}); t.put(from.x, from.z, k / 8 * 6.283, from.y + .2); for (let i = 0; i < 90; i++) t.update(1 / 60, k / 8 * 6.283, 3, i === 20); most = Math.max(most, Math.hypot(t.at.x - from.x, t.at.z - from.z)); }
       assert.ok(most > 1, `${site.id}: stuck at ${from.x.toFixed(1)}, ${from.z.toFixed(1)}`);
     }
+  }
+});
+
+test('every place has a board: in two languages, on the ground, beside the way, with room to stand and read', () => {
+  const list = noticesOf(plan, sites, (x, z) => solids.floor(x, z, plan.ground(x, z) + .5)), {solid, solids: posts} = buildNotices(list);
+  assert.equal(list.length, plan.places.length + 1); assert.equal(posts.length, list.length); assert.ok(solid.indices.length > 0 && solid.indices.length < 9e3);
+  for (const {name, text, x, y, z, heading} of list) {
+    for (const t of [name.en, text.en]) assert.match(t, /^[A-Z][ -~]+$/);
+    for (const t of [name.ar, text.ar]) { assert.match(t, /^[\u0600-\u06ff0-9 .:]+$/, t); assert.doesNotMatch(t, /[\ufb50-\ufeff\u200e\u200f]/); } // letters as one writes them: the browser joins them and turns the line
+    assert.ok(text.en.length < 125 && text.ar.length < 125, name.en);
+    assert.ok(Math.abs(y - plan.ground(x, z)) < .3, name.en); assert.ok(!plan.onRoad(x, z), name.en);
+    const c = Math.cos(heading), s = Math.sin(heading); for (const [u, w] of [[-PANEL.wide / 2, 0], [PANEL.wide / 2, 0], [0, 1.2], [.4, 1.8], [-.4, 1.8]]) assert.ok(free(x + c * u + s * w, z - s * u + c * w, y), `${name.en}: something is in the way at ${u}, ${w}`);
+    for (const e of plan.walks.edges) for (let i = 1; i < e.line.length; i++) { const [a, b] = [e.line[i - 1], e.line[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / l / l)); assert.ok(Math.hypot(x - a[0] - (b[0] - a[0]) * t, z - a[1] - (b[1] - a[1]) * t) > Math.min(e.half, 2) + .35, `${name.en} stands on a ${e.kind}`); }
+  }
+});
+
+test('telescopes: there is room to stand behind them, and nothing right before the lens', () => {
+  const all = ['tower', 'pier'].flatMap(id => made.get(id).scopes); assert.equal(all.length, 10);
+  for (const {at: [x, y, z], lens: [a, h, b], heading} of all) {
+    assert.ok(Math.abs(solids.floor(x, z, y + .5) - y) < .12, 'one stands on the floor there'); assert.ok(free(x, z, y, .28), `something is in the way at ${x.toFixed(1)} ${z.toFixed(1)}`);
+    assert.ok(Math.abs(Math.atan2(a - x, b - z) - Math.atan2(Math.sin(heading), Math.cos(heading))) < .01);
+    assert.ok(solids.ray({x: a, y: h, z: b}, {x: a + Math.sin(heading) * 60, y: h + 2, z: b + Math.cos(heading) * 60}, 0, s => s.to > y + 2.5) === 1, 'a wall before the lens'); // railings are guarded higher than they look
   }
 });

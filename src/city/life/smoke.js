@@ -21,7 +21,7 @@ export const burns = (plot, hour) => { const luck = plot.seed % 97 / 97; return 
 export class Smoke {
   constructor(city, most = 5) {
     const {plan} = city, g = new THREE.InstancedBufferGeometry(), flat = new THREE.PlaneGeometry(1, 1), data = new Float32Array(most * PUFFS * 8), buffer = new THREE.InstancedInterleavedBuffer(data, 8, 1);
-    g.setIndex(flat.index); g.setAttribute('position', flat.attributes.position); g.setAttribute('normal', flat.attributes.normal); g.setAttribute('uv', flat.attributes.uv); buffer.setUsage(THREE.DynamicDrawUsage);
+    g.setIndex(flat.index); g.setAttribute('position', flat.attributes.position); g.setAttribute('normal', flat.attributes.normal); g.setAttribute('uv', flat.attributes.uv); buffer.setUsage(THREE.StreamDrawUsage);
     g.setAttribute('spot', new THREE.InterleavedBufferAttribute(buffer, 4, 0)); g.setAttribute('puff', new THREE.InterleavedBufferAttribute(buffer, 2, 4));
     const m = new THREE.MeshLambertNodeMaterial({transparent: true, depthWrite: false}), spot = attribute('spot', 'vec4'), puff = varying(attribute('puff', 'vec2')), side = (x, y) => cameraWorldMatrix.mul(vec4(x, y, 0, 0)).xyz;
     m.positionNode = spot.xyz.add(side(positionGeometry.x, positionGeometry.y).mul(spot.w)); // always turned to the viewer

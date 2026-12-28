@@ -10,6 +10,7 @@ const OF = 3, NEAR = 28, FAR = 150, APART = 22; // people, metres of their bench
 const PACE = 1.9, SPARE = 26; // metres a second and seconds that the coffee stays warm for
 const CARRY = [2.2, 2.5]; // seconds of the drinking movement in which the cup is before the chest
 const GIVE = {en: 'Give the coffee', ar: 'قدّم القهوة'};
+const DONE = [{en: 'Thank you!', ar: 'شكرًا جزيلًا!'}, {en: 'Just what I needed!', ar: 'هذا ما أحتاجه!'}, {en: 'Still hot! Thank you.', ar: 'ما زالت ساخنة! شكرًا.'}], HERE = {en: 'Over here!', ar: 'هنا!'}; // what they say
 const THANKS = [{en: 'Thank you! Two more are waiting.', ar: 'شكرا! اثنان ما زالا ينتظران.'}, {en: 'Just what I needed! One more.', ar: 'هذا ما أحتاجه! بقي واحد.'}];
 /** Where a cup lies in the right hand of a light person, from the wrist: measured on the player's own hand. */
 const HELD = {p: new THREE.Vector3(-.029, -.094, .04), q: new THREE.Quaternion(.5302, -.3384, -.1334, .7659)};
@@ -19,6 +20,7 @@ export class Coffee {
   static id = 'coffee';
   static title = {en: 'Coffee round', ar: 'جولة القهوة'};
   static about = {en: 'Bring three coffees from the kiosk to the benches while they are hot.', ar: 'أوصل ثلاث قهوات من الكشك إلى المقاعد وهي ساخنة.'};
+  static none = {en: 'Nobody waits for coffee just now. Try again in a moment.', ar: 'لا أحد ينتظر القهوة الآن. حاول بعد قليل.'};
   static starts(plan) { return plan.things.filter(t => t.kind === 'kiosk').map(({at: [x, z], turn}) => [x + Math.sin(turn) * 2.5, z + Math.cos(turn) * 2.5]); }
 
   constructor(tasks, from) {
@@ -65,7 +67,7 @@ export class Coffee {
 
   give(guest) {
     const {tasks, tasks: {play}} = this;
-    guest.had = true; guest.time = 0; play.regard(guest.person, 2.4);
+    guest.had = true; guest.time = 0; play.regard(guest.person, 2.4); play.company?.speak(guest.person, DONE[this.done]);
     this.done++;
     if (this.done === OF) { this.drop(); tasks.finish(true, this.time, {en: 'All three are happy. Thank you!', ar: 'الثلاثة سعداء. شكرا لك!'}); return; }
     this.step = THANKS[this.done - 1];
@@ -99,7 +101,7 @@ export class Coffee {
       const d = Math.atan2(at.x - person.x, at.z - person.z) - person.heading, to = Math.atan2(Math.sin(d), Math.cos(d)), far = Math.hypot(at.x - person.x, at.z - person.z);
       person.look += ((far < 14 && Math.abs(to) < 1.9 && !(g.had && g.time > 2.5) ? Math.max(-1.1, Math.min(1.1, to)) : 0) - person.look) * (1 - Math.exp(-4 * dt));
       person.mover.go(0, 0);
-      if (!g.had) { if (g === this.guest && far < 16 && !g.waved && Math.abs(to) < 1.4) g.waved = person.mover.gesture('wave'); continue; }
+      if (!g.had) { if (g === this.guest && far < 16 && !g.waved && Math.abs(to) < 1.4 && (g.waved = person.mover.gesture('wave'))) this.tasks.play.company?.speak(person, HERE); continue; }
       g.time += dt;
       if (g.time > .5 && !person.mover.over.some(o => o.id === 'drink') && person.mover.gesture('drink')) g.cup ??= this.cup();
       if (g.cup) this.hold(g);
@@ -109,7 +111,7 @@ export class Coffee {
   /** The bones of light people stand in the picture that the crowd draws from. */
   hold({cup, person}) {
     const {data} = this.tasks.play.city.people.crowd, {rest} = person.figure, o = person.row * TEXELS * 4 + AT.right_hand * 12, r = AT.right_hand * 3;
-    cup.visible = person.seen && person.level === 0;
+    cup.visible = person.seen && person.level <= 1;
     M.set(data[o], data[o + 1], data[o + 2], data[o + 3], data[o + 4], data[o + 5], data[o + 6], data[o + 7], data[o + 8], data[o + 9], data[o + 10], data[o + 11], 0, 0, 0, 1);
     cup.matrix.copy(M).multiply(T.makeTranslation(rest[r], rest[r + 1], rest[r + 2])).multiply(T.compose(HELD.p, HELD.q, ONE));
     cup.matrixWorldNeedsUpdate = true;

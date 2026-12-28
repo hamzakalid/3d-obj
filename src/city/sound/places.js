@@ -28,7 +28,7 @@ export class Places {
     for (const b of plan.blocks) this.blocks.add(b.box, b);
     this.market = plan.blocks.find(b => b.use === 'market'); this.square = plan.blocks.find(b => b.use === 'square');
     this.fountain = plan.things.find(t => t.kind === 'fountain')?.at ?? null;
-    this.promenade = plan.walks.coast.promenade;
+    this.promenade = plan.walks.coast.promenade; this.pitch = plan.things.find(t => t.kind === 'pitch')?.at ?? null;
   }
 
   block(x, z) { return this.blocks.at(x, z).find(b => inside([x, z], b.poly)) ?? null; }
@@ -83,6 +83,7 @@ export class Places {
   /** What feet and tyres touch: 'stone' | 'grass' | 'sand' | 'wood' | 'water'. y: height of the feet. */
   under(x, y, z) {
     const {plan} = this, pier = plan.onPier(x, z), ground = this.ground(x, z);
+    if (this.pitch && Math.abs(x - this.pitch[0]) < 28 && Math.abs(z - this.pitch[1]) < 16) return 'grass'; // the turf lies higher than the hill
     if (y > ground + .3) return 'stone'; // steps, walls, roofs
     if (pier) return pier.wood ? 'wood' : 'stone';
     if (y < plan.sea + .04 || y < plan.land.lakeLevel + .04 && plan.land.toLake(x, z) > 0) return 'water';

@@ -2,9 +2,9 @@
 import {Mason, sheets} from './mason.js';
 import {BUILDERS} from './plans.js';
 
-/** {solid, cut, water, light, parts: {name: arrays}, solids, seats, glows, lifts, jets, ms}. What one bumps into and what moves come from the near form, whichever is asked for. */
+/** {solid, cut, water, light, parts: {name: arrays}, solids, seats, glows, lifts, scopes, ms}. What one bumps into and what moves come from the near form, whichever is asked for. */
 export function buildSight(site, near) {
-  const t = performance.now(), draw = full => { const out = sheets(full); BUILDERS[site.id](new Mason(site, full, out), site); return out; }, out = draw(near), {solids, seats, glows, lifts, jets, parts} = near ? out : draw(true), made = {solids, seats, glows, lifts, jets, parts: {}};
+  const t = performance.now(), draw = full => { const out = sheets(full); BUILDERS[site.id](new Mason(site, full, out), site); return out; }, out = draw(near), {solids, seats, glows, lifts, scopes, parts} = near ? out : draw(true), made = {solids, seats, glows, lifts, scopes, parts: {}};
   for (const k of ['solid', 'cut', 'water', 'light']) made[k] = out[k].done();
   for (const [k, shape] of Object.entries(parts)) made.parts[k] = shape.done();
   return Object.assign(made, {ms: performance.now() - t});

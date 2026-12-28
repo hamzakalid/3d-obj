@@ -13,6 +13,7 @@ const settings = new Settings(), given = {level: ask.get('level'), hour: ask.has
 const city = globalThis.city = new City(canvas, {gl: ask.get('gl'), level, hour: given.hour ?? settings.hour});
 const test = ask.has('walk') || ask.has('test'); // slow test computers draw nothing before everything is there
 Object.assign(city, {settings, asked: {...given, who: ask.get('who') ?? (test ? WHO : null)}, server: ask.get('server')});
+if (wanted.includes('people')) { const {library} = city; for (const job of [library.body(), ...['wear', 'hair', 'anim'].map(n => library.index(n))]) job.catch(() => {}); } // 7 MB without which nobody stands there: they come while the graphics start; whoever needs them asks again and hears of trouble
 if (test) wanted.splice(wanted.indexOf('ui') >>> 0, ask.has('ui') ? 0 : 1); // tests see the town without the interface unless they ask for it
 
 const trouble = []; // what went wrong before anybody could listen
@@ -36,10 +37,10 @@ async function bring() {
   city.parts.sort((a, b) => (a.name === 'ui') - (b.name === 'ui')); // moves last, after everything it shows
   await wake('play');
   city.tell('loading', 'catalogues');
-  await wake('people');
-  if (city.people?.reader && (test || !city.ui)) await city.people.me.wear(city.people.reader.fresh(city.asked.who ?? WHO, 3, null));
+  // Side by side: people wait for the line, the town for the computer.
+  const dressed = wake('people').then(() => (city.people?.reader && (test || !city.ui) ? city.people.me.wear(city.people.reader.fresh(city.asked.who ?? WHO, 3, null)) : null)).catch(error => failed('dressing', error));
   wake('party');
-  await wake('world');
+  await Promise.all([dressed, wake('world')]);
   if (!test) city.start();
   city.tell('loading', 'life');
   await Promise.all([city.people?.fill().catch(error => failed('passers', error)), wake('traffic'), wake('sound')]);

@@ -9,11 +9,13 @@ import {Hud} from './hud.js';
 import {MapPaper} from './map-paint.js';
 import {Chat} from './panels/chat.js';
 import {mapPanel} from './panels/map.js';
+import {invitePanel} from './panels/invite.js';
 import {menuPanel} from './panels/menu.js';
 import {photoBar, printPanel} from './panels/photo.js';
 import {gesturePanel, whoPanel} from './panels/small.js';
 import {closeButton, h} from './parts.js';
-import {Settings} from './settings.js';
+import {PadKeys} from './pad.js';
+import {Settings, WEATHER} from './settings.js';
 import {Touch} from './touch.js';
 import {WHO} from './who.js';
 import {guessLang, lang, setLang, t} from './words.js';
@@ -21,7 +23,7 @@ import {guessLang, lang, setLang, t} from './words.js';
 const root = document.documentElement, coarse = matchMedia('(pointer: coarse)');
 const NEEDED = new Set(['play', 'people', 'world']); // without these there is no game
 const LOST = {traffic: 'brokenTraffic', sound: 'brokenSound', party: 'brokenParty'};
-const PANELS = {map: mapPanel, places: ui => mapPanel(ui, {list: true}), menu: menuPanel, gestures: gesturePanel, who: whoPanel, print: printPanel};
+const PANELS = {map: mapPanel, places: ui => mapPanel(ui, {list: true}), menu: menuPanel, gestures: gesturePanel, who: whoPanel, invite: invitePanel, print: printPanel};
 
 export class Ui {
   constructor(city) { Object.assign(this, {city, settings: city.settings ?? new Settings(), ready: false, frames: 0, first: null, panel: null, waiting: null, later: [], stops: [], away: new AbortController()}); }
@@ -33,7 +35,7 @@ export class Ui {
     this.hourly(true); this.apply({calm: settings.calm});
     this.paper = new MapPaper(city.plan);
     this.alarm = h('div.alarms', {role: 'alert'}); this.veil = h('div.veil', {hidden: true, role: 'status'});
-    this.chat = new Chat(this); this.touch = new Touch(this); this.hud = new Hud(this); this.over = h('div.over', this.hud.node, this.touch.node, this.chat.node, this.alarm, this.veil);
+    this.pad = new PadKeys(this); this.chat = new Chat(this); this.touch = new Touch(this); this.hud = new Hud(this); this.over = h('div.over', this.hud.node, this.touch.node, this.chat.node, this.alarm, this.veil);
     this.chat.node.hidden = true;
     document.body.append(this.over);
     // Who one was the last time stands there again.
@@ -44,10 +46,10 @@ export class Ui {
 
     on('loading', what => { this.step = what ?? 'life'; this.first?.progress(this.step); });
     on('awake', name => this.awake(name));
-    on('broken', ({name}) => (NEEDED.has(name) && !this.ready ? this.blocked('noTown', 'noTownHelp', true) : this.tell(t(LOST[name] ?? 'brokenPart'))));
+    on('broken', ({name}) => (NEEDED.has(name) && !city.parts.some(p => p.name === name && p.awake) ? this.blocked('noTown', 'noTownHelp', true) : this.tell(t(LOST[name] ?? 'brokenPart'))));
     on('dead', () => this.blocked('noGraphics', 'noGraphicsHelp')); on('lost', () => this.blocked('lost', 'lostHelp', true));
     on('dressing', () => this.first?.progress());
-    on('key', name => (name === 'photo' ? this.photo() : PANELS[name] || name === 'chat' ? this.open(name) : null));
+    on('key', name => (name === 'close' ? this.panel ? this.panel.node.close() : this.chat.close() : name === 'photo' ? this.photo() : PANELS[name] || name === 'chat' ? this.open(name) : null));
     on('state', ({state, before}) => this.state(state, before));
     on('shot', shot => this.open('print', shot));
     on('travel', going => { clearTimeout(this.veilFor); if (going) { this.veil.textContent = t('travelling'); this.veil.hidden = false; this.veil.classList.remove('going'); } else { this.veil.classList.add('going'); this.veilFor = setTimeout(() => { this.veil.hidden = true; }, 500); } });
@@ -66,8 +68,11 @@ export class Ui {
     const {city} = this, {party} = city;
     if (name === 'play') { this.apply(this.settings.all); this.first?.arrange(); }
     if (name === 'people') this.first?.wear();
+    if (name === 'world') this.apply({weather: this.settings.weather});
+    if (name === 'party' && party) this.apply({deaf: this.settings.deaf});
     if (name === 'party' && party) this.stops.push(
-      party.on('join', one => { this.hud.people(); if (this.inside) this.chat.note(t('joined', one.name)); }), party.on('leave', one => { this.hud.people(); if (this.inside && !party.hidden.has(one.id)) this.chat.note(t('left', one.name)); }),
+      party.on('join', () => this.hud.people()), party.on('leave', () => this.hud.people()), // shown, or too far away to be shown
+      party.on('came', one => { if (this.inside) this.chat.note(t('joined', one.name)); }), party.on('went', one => { if (this.inside) this.chat.note(t('left', one.name)); }),
       party.on('line', () => this.hud.people()), party.on('say', ({who, text}) => this.chat.add(who, text)));
   }
 
@@ -112,7 +117,7 @@ export class Ui {
 
   open(name, detail) {
     const {city: {play}} = this; if (!this.inside) return;
-    play.input.set(false); this.tap();
+    play.input.set(false); this.tap(); if (name === 'gestures' || name === 'map') this.hud.used(name === 'map' ? 'map' : 'gesture');
     if (name === 'chat') { this.panel?.node.close(); this.chat.start(); return; }
     this.chat.close();
     const panel = PANELS[name](this, detail), before = this.panel; panel.name = name; this.panel = panel;
@@ -177,6 +182,8 @@ export class Ui {
     if ('look' in patch && input) input.sensitivity = settings.look;
     if ('invert' in patch && input) input.invert = settings.invert;
     if ('hour' in patch && (city.asked?.hour ?? null) === null) city.clock.fixed = settings.hour;
+    if ('deaf' in patch && city.party) city.party.deaf = settings.deaf;
+    if ('weather' in patch) city.world?.weather?.(WEATHER[settings.weather]);
     if ('level' in patch && city.level && !city.asked?.level) { if (settings.level === 'auto') city.chosen = false; else if (city.level.id !== settings.level || !city.chosen) city.setLevel(settings.level, true); }
   }
   with(hands) {
@@ -194,8 +201,9 @@ export class Ui {
 
   update(dt) {
     this.hourly();
-    if (!this.ready && this.city.world?.ready && ++this.frames > 2) { this.ready = true; this.draft?.leave(); this.draft = null; this.first?.progress(); if (this.waiting) this.waiting.enter(); }
-    this.touch.update(); this.hud.update(dt); this.panel?.update?.(dt); this.bar?.update();
+    if (!this.ready && this.city.world?.ready && ++this.frames > 2) { this.ready = true; this.first?.progress(); if (this.waiting) this.waiting.enter(); }
+    if (this.draft && this.ready && this.city.people?.me?.spec) { this.draft.leave(); this.draft = null; } // somebody stands there now
+    this.pad.update(dt); this.touch.update(); this.hud.update(dt); this.panel?.update?.(dt); this.bar?.update();
   }
 
   dispose() { this.stops.forEach(f => f()); this.away.abort(); this.hud.dispose(); this.panel?.node.remove(); this.over.remove(); this.first?.leave(); this.draft?.node.remove(); }

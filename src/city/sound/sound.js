@@ -6,10 +6,10 @@ import {Feet} from './feet.js';
 import {Places, wind} from './places.js';
 
 /** Loudness of each bed at its fullest; all loops in the file are equally loud. */
-const BEDS = {city_day: .5, city_night: .36, crickets: .09, sea: .72, wind_leaves: .34, market_murmur: .45, fountain: .7, rain: .7};
+const BEDS = {city_day: .38, city_night: .36, crickets: .09, sea: .56, wind_leaves: .34, market_murmur: .4, fountain: .7, rain: .7};
 const STEPS = {stone: ['step_stone', 5, .4], grass: ['step_grass', 3, .3], sand: ['step_sand', 5, .3], wood: ['step_wood', 5, .5], water: ['step_water', 4, .5]};
 /** Single sounds that anybody can ask for with city.tell('sound', {id, at, volume}): loudness, metres at full strength, metres to where it ends. */
-const SINGLE = {horn: [.75, 5, 140], car_door_open: [.5, 2, 30], car_door_close: [.6, 2, 40], bus_door_air: [.45, 3, 40], door: [.5, 2, 30], bicycle_bell: [.35, 3, 50], bump: [.8, 3, 60], skid: [.4, 4, 90], ship_horn: [.5, 260, 1600], chime_found: [.4, 3, 40], wings: [.5, 2.5, 35], gull: [.45, 9, 170], bird: [.32, 7, 60]};
+const SINGLE = {horn: [.75, 5, 140], car_door_open: [.5, 2, 30], car_door_close: [.6, 2, 40], bus_door_air: [.45, 3, 40], door: [.5, 2, 30], bicycle_bell: [.35, 3, 50], bump: [.8, 3, 60], skid: [.4, 4, 90], ship_horn: [.5, 260, 1600], chime_found: [.4, 3, 40], wings: [.5, 2.5, 35], gull: [.45, 9, 170], bird: [.32, 7, 60], ball: [.3, 3, 45]};
 const MOST_BEDS = 5, KEY = 'anytown.sound', any = n => Math.floor(Math.random() * n), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Sound {
@@ -35,7 +35,7 @@ export class Sound {
     listen(window, 'pagehide', () => this.desk?.context.suspend().catch(() => {}));
     this.off.push(city.on('sound', s => this.single(s)), city.on('took', () => this.tap()), city.on('found', () => this.single({id: 'chime_found'})), city.on('task', t => { if (t?.over?.won) this.single({id: 'chime_found', rate: 1.12}); }));
     city.party?.on?.('say', () => { this.note(740, {gain: .035}); this.note(988, {gain: .03, at: .09, long: .24}); });
-    city.party?.on?.('join', () => { this.note(523, {gain: .025, long: .3}); this.note(784, {gain: .022, at: .12, long: .4}); });
+    city.party?.on?.('came', () => { this.note(523, {gain: .025, long: .3}); this.note(784, {gain: .022, at: .12, long: .4}); });
   }
 
   /** The first touch: opens the way for sound, then reads the files. again: somebody only switched it on or louder, which counts when they have touched the page before. */
@@ -59,7 +59,7 @@ export class Sound {
     try { localStorage.setItem(KEY, JSON.stringify({volume: this.#volume, muted: this.#muted})); } catch { /* not allowed here */ }
     const {desk} = this; if (!desk) return;
     const {context} = desk, on = !document.hidden && !this.#muted && this.#volume > 0;
-    desk.setVolume(on ? this.#volume ** 1.6 * 1.2 : 0);
+    desk.setVolume(on ? this.#volume ** 1.6 * 1.45 : 0);
     clearTimeout(this.rest);
     if (on) context.resume().catch(() => {}); else this.rest = setTimeout(() => context.suspend().catch(() => {}), document.hidden ? 60 : 500);
   }
@@ -73,9 +73,18 @@ export class Sound {
   /** id of SINGLE; at: [x, y, z], {x, y, z} or nothing for here; volume: 1 as usual. Several of a kind (gull_1, gull_2 ...) take turns. */
   single({id, at = null, volume = 1, rate = 1} = {}) {
     const [gain, near, reach] = SINGLE[id] ?? [], {ear, sounds} = this; if (!gain) return null;
+    if (id === 'ball') return this.ball(at, volume);
     let name = id; if (!sounds.has(id)) { let n = 0; while (sounds.has(`${id}_${n + 1}`)) n++; if (!n) return null; let k = any(n); if (k === this.last[id]) k = (k + 1) % n; this.last[id] = k; name = `${id}_${k + 1}`; }
     const p = at ? Array.isArray(at) ? {x: at[0], y: at[1], z: at.at(-1)} : at : {x: ear.x, y: ear.y, z: ear.z}, h = heard(p, ear, {near, reach, wall: at && reach < 200 ? this.behindWall(ear, p) : 0}), loud = gain * h.gain * clamp(Number(volume) || 0, 0, 1.5);
     return loud > .003 ? this.play(name, {gain: loud, pan: h.pan, dull: h.dull, rate, echo: loud * this.echo * .5}) : null;
+  }
+
+  /** A football that is kicked or comes down: a dull knock made on the spot, with a little grass. Not more often than one can tell apart. */
+  ball(at, volume) {
+    const {desk, sounds} = this, [gain, near, reach] = SINGLE.ball, now = desk?.context.currentTime ?? 0, h = heard({x: at[0], y: at[1], z: at[2]}, this.ear, {near, reach}), loud = gain * h.gain * volume;
+    if (loud < .008 || now - (this.last.ball ?? -1) < .13) return null;
+    this.last.ball = now; this.note(310, {gain: loud, long: .06, bend: .4});
+    return sounds.size ? this.play('step_grass_2', {gain: loud, pan: h.pan, dull: 2600, rate: .8}) : null;
   }
 
   /** 0..1: does a house stand between? */
@@ -94,7 +103,7 @@ export class Sound {
     const {city: {people, play}, feet, ear} = this, {me} = people ?? {}, read = mover => { let f = feet.get(mover); if (!f) feet.set(mover, f = new Feet()); return f.read(mover); };
     if (me?.mover && play && play.state !== 'choose' && !this.riding) { const s = read(me.mover); if (s) this.step(s, play.at, true); }
     for (const p of people?.crowd?.people ?? []) {
-      if (p.hidden || p.there < .5 || p.level > 1 || Math.abs(p.x - ear.x) > 15 || Math.abs(p.z - ear.z) > 15) continue;
+      if (p.hidden || p.there < .5 || p.level > 2 || Math.abs(p.x - ear.x) > 15 || Math.abs(p.z - ear.z) > 15) continue;
       const s = read(p.mover); if (s) this.step(s, p, false);
     }
   }
@@ -109,8 +118,9 @@ export class Sound {
     loudest.forEach(({id, gain}, i) => {
       let pair = beds.get(id); const on = i < MOST_BEDS && gain > (pair ? .004 : .009);
       if (!on) { if (pair) { pair.forEach(v => v.stop(2.5)); beds.delete(id); } return; }
-      if (!pair) { // the same loop twice, half a round apart and never in step: wide, and without an audible round
-        pair = [-1, 1].map((side, k) => desk.play(this.sounds.get(id), {gain: 0, pan: side * .8, bus: 'beds', from: k / 2, rate: k ? .983 : 1})).filter(Boolean);
+      if (!pair) { // the same loop twice, from anywhere and never in step: wide, and nobody hears the same bird every ten seconds
+        const from = Math.random();
+        pair = [-1, 1].map((side, k) => desk.play(this.sounds.get(id), {gain: 0, pan: side * .8, bus: 'beds', from: (from + k * .38) % 1, rate: k ? .93 : 1})).filter(Boolean);
         if (pair.length < 2) { pair.forEach(v => v.stop(.1)); return; }
         beds.set(id, pair);
       }
@@ -138,12 +148,18 @@ export class Sound {
     if (desk?.context.state !== 'running' || !this.sounds.size) return;
     const {position: p, matrixWorld: {elements: m}} = city.camera, {play, traffic} = city;
     ear.x = p.x; ear.y = p.y; ear.z = p.z; ear.heading = Math.atan2(-m[8], -m[10]);
-    this.walks();
+    this.walks(); this.doors();
     if ((this.slow -= dt) <= 0) { this.around(.25 - this.slow); this.slow = .25; }
     if ((this.wait += dt) < .045) return;
     const {mode} = play ?? {}, own = this.riding ? {speed: mode.car?.speed ?? this.pace(play.at, this.wait), gas: mode.car?.gas, slip: mode.car?.slip, kind: mode.car?.kind, at: play.at} : null;
     this.cars.update(this.wait, traffic?.moving ?? [], ear, own);
     this.wait = 0;
+  }
+  /** The door of a car opens before one gets in and out; that it closes is told by modes/drive.js and ride.js. */
+  doors() {
+    const {state, mode, at} = this.city.play ?? {}, open = state === 'drive' && mode.step === 'walk' ? mode.wait > 0 : (state === 'drive' || state === 'ride') && mode.asked > 0 && Math.abs(mode.car?.speed ?? 0) < 2;
+    if (open && !this.open) this.single({id: (mode.vehicle ?? mode.ridden)?.model === 'bus' ? 'bus_door_air' : 'car_door_open', at: {x: at.x, y: at.y + 1, z: at.z}, volume: .8});
+    this.open = open;
   }
   /** In a car, and not still on the way to its door. */
   get riding() { const {state, mode} = this.city.play ?? {}; return (state === 'drive' || state === 'ride') && mode?.step !== 'walk'; }

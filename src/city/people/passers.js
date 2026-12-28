@@ -29,7 +29,7 @@ const FIT = {
 /** Shares of those who do not walk. */
 const SITS = .26, STANDS = .22, JOGS = .06;
 const TALK = ['talk', 'talk', 'explain'], WAIT = ['look-around', 'arms-crossed', 'hand-on-hip', null];
-const WIDE = .74, REACH = 3.4; // metres that two bodies keep between their middles; how far ahead people see each other coming
+const WIDE = .74, TOUCH = .46, REACH = 3.4; // metres that two bodies keep between their middles, and have at least; how far ahead people see each other coming
 const GAP = .46; // metres in front of a seat where one turns round
 const FAR = 34; // metres from which on half the pace of thinking is enough
 
@@ -98,7 +98,7 @@ export class Passers {
     for (const p of this.people) if (p.doing in has) has[p.doing]++;
     const want = (kind, share) => has[kind] < count * share * (1 - this.night * (kind === 'jog' ? 1 : .4));
     if (want('sit', SITS) && this.sitting(viewer, room) || want('stand', STANDS) && this.standing(viewer, room)) return;
-    const q = this.pick(); if (!q || !this.secret(q.x, q.z, viewer)) return;
+    const q = this.pick(); if (!q || ![0, 2, -2].every(o => this.secret(q.x - q.dz * o, q.z + q.dx * o, viewer)) || this.people.some(o => Math.hypot(o.x - q.x, o.z - q.z) < 2.2)) return;
     const jog = want('jog', JOGS) && ['sea', 'park', 'wild'].includes(q.e.place), n = jog || q.e.half < 1 ? 1 : Math.min(room, rng() < .56 ? 1 : rng() < .8 ? 2 : 3), back = rng() < .5, lead = this.make(q, {doing: jog ? 'jog' : 'walk', words: jog ? 'sport' : null});
     if (!lead) return;
     Object.assign(lead, {edge: q.e, s: back ? q.e.length - q.s : q.s, back, ...(jog && {pace: 2.95 + rng() * .4, side: .5 + rng() * .5})});
@@ -114,7 +114,7 @@ export class Passers {
   make({x, z, e}, {doing, words = null, place = e?.place ?? 'street', at = null}) {
     const number = this.dress(place, x, z, words), {rng} = this; if (number < 0) return null;
     const p = {id: this.next++, number, x: at?.[0] ?? x, z: at?.[1] ?? z, y: 0, dx: 0, dz: 1, heading: 0, vx: 0, vz: 0, speed: 0, turning: 0, pace: this.cast[number]?.walk === 'stroll' ? .74 + rng() * .16 : 1.1 + rng() * .34, side: .15 + rng() * .8, slot: 0, doing,
-      edge: null, s: 0, back: false, on: null, crossing: null, group: null, lead: null, towards: null, seat: null, face: null, look: null, reply: null, answer: null, watch: null, act: null, over: null, gone: false, faded: false, calm: rng() * 20, stuck: 0, turn: 0, dodge: rng() < .5 ? 1 : -1, saved: 0, time: 0, leaves: 40 + rng() * 120, fresh: true};
+      edge: null, s: 0, back: false, on: null, crossing: null, group: null, lead: null, towards: null, seat: null, face: null, look: null, reply: null, answer: null, watch: null, act: null, over: null, gone: false, faded: false, calm: rng() * 20, stuck: 0, turn: 0, veer: 0, asideX: 0, asideZ: 0, sides: new Map(), dodge: rng() < .5 ? 1 : -1, saved: 0, time: 0, leaves: 40 + rng() * 120, fresh: true};
     return p;
   }
   /** Into the town, once it is known where and how. */
@@ -129,7 +129,7 @@ export class Passers {
   dress(place, x, z, words) {
     const {cast, people, rng} = this; if (!cast.length) return 0;
     const near = new Map(); for (const o of people) { const d = Math.hypot(o.x - x, o.z - z); near.set(o.number, Math.min(near.get(o.number) ?? Infinity, d)); }
-    let sum = 0; const weights = cast.map((c, i) => { let w = words && !c.words.has(words) ? 0 : 1; for (const [word, much] of Object.entries(FIT[place] ?? {})) if (c.words.has(word)) w *= words === word ? 1 : much; w *= clamp(((near.get(i) ?? 99) - 9) / 30, .004, 1); return sum += w; }), v = rng() * sum;
+    let sum = 0; const weights = cast.map((c, i) => { let w = words && !c.words.has(words) ? 0 : 1; for (const [word, much] of Object.entries(FIT[place] ?? {})) if (c.words.has(word)) w *= words === word ? 1 : much; w *= near.has(i) ? clamp((near.get(i) - 16) / 160, .0005, .4) : 1; return sum += w; }), v = rng() * sum;
     return sum ? weights.findIndex(w => w >= v) : -1;
   }
 
@@ -227,6 +227,7 @@ export class Passers {
       const to = this.beside(p, 1, AT), dx = to.x - p.x, dz = to.z - p.z, along = dx * lead.dx + dz * lead.dz;
       tx = dx; tz = dz; p.dx = lead.dx; p.dz = lead.dz; p.crossing = lead.crossing;
       want = clamp(lead.speed + (along - 1) * 1.3, 0, lead.pace * 1.5);
+      if (p.stuck > 5) { this.part(p); if (!p.gone && p.doing === 'walk') this.join(p); return; } // something is between them: from here on alone
       if (lead.speed < .1 && Math.hypot(dx, dz) < 1.4) { want = 0; p.face = lead.face; } else p.face = null;
     } else {
       const left = e.length - p.s; p.face = null;
@@ -256,16 +257,18 @@ export class Passers {
       let ax = 0, az = 0; const vx = ux * want, vz = uz * want;
       const see = (o, ox, oz, room) => {
         const wide = Math.max(.46, room - press * .3);
-        const rx = o.x - p.x, rz = o.z - p.z, d2 = rx * rx + rz * rz; if (d2 > REACH * REACH || d2 < 1e-6) return;
+        const rx = o.x - p.x, rz = o.z - p.z, d2 = rx * rx + rz * rz; if (d2 > REACH * REACH || d2 < 1e-6) { if (p.sides.size) p.sides.delete(o); return; }
         const wx = ox - vx, wz = oz - vz, w2 = wx * wx + wz * wz, t = w2 > 1e-4 ? clamp(-(rx * wx + rz * wz) / w2, 0, 2.4) : 0; let cx = rx + wx * t, cz = rz + wz * t; const c = Math.hypot(cx, cz); if (c >= wide || rx * vx + rz * vz < -.2) return;
-        // Straight at each other: both go to their right.
-        if (c < .12) { cx = uz; cz = -ux; } else { cx /= c; cz /= c; }
-        const much = (1 - c / wide) * 2.2 / (.55 + t); ax -= cx * much; az -= cz * much;
+        // On which side one passes is settled once, or both would change their minds until they bump into each other; straight at each other, both go to their right.
+        const right = uz * cx - ux * cz, was = p.sides.get(o), side = was && was * right > -.3 ? was : Math.abs(right) < .12 ? 1 : Math.sign(right), much = (1 - c / wide) * 2.2 / (.55 + t); p.sides.set(o, side);
+        ax -= uz * side * much; az += ux * side * much;
         const d = Math.sqrt(d2); if (!press && d < wide + .25 && (rx * ux + rz * uz) / d > .75 && ox * ux + oz * uz < want * .8) brake = Math.min(brake, clamp((d - .5) / (wide - .25), 0, 1));
       };
       for (const o of this.people) if (o !== p && (!p.group || o.group !== p.group)) see(o, o.vx, o.vz, WIDE + (o.group && !o.lead ? .1 : 0));
       for (const b of bodies) see(b, b.vx ?? 0, b.vz ?? 0, .86);
-      const k = Math.hypot(ax, az); if (k) { const m = Math.min(1.1, k) / k; ux += ax * m; uz += az * m; const n = Math.hypot(ux, uz) || 1; ux /= n; uz /= n; }
+      // Softly: whoever is in the way now and not a moment later does not make anybody walk in zigzags.
+      const k = Math.hypot(ax, az), m = k ? Math.min(1.1, k) / k : 0, soon = 1 - Math.exp(-dt * (k > Math.hypot(p.asideX, p.asideZ) ? 7 : 2.2)); p.asideX += (ax * m - p.asideX) * soon; p.asideZ += (az * m - p.asideZ) * soon;
+      { ux += p.asideX; uz += p.asideZ; const n = Math.hypot(ux, uz) || 1; ux /= n; uz /= n; }
       // Tables, trees, stalls: a little to one side, and then further. Looked for a few times a second.
       if (this.solids) {
         const way = Math.atan2(ux, uz);
@@ -274,9 +277,10 @@ export class Passers {
           p.turn = ok(0) ? 0 : [.45, .85, 1.3].flatMap(a => [a * p.dodge, -a * p.dodge]).find(ok) ?? 0;
           if (p.turn) p.dodge = Math.sign(p.turn);
         }
-        if (p.turn) { ux = Math.sin(way + p.turn); uz = Math.cos(way + p.turn); }
+        p.veer += (p.turn - p.veer) * (1 - Math.exp(-dt * (Math.abs(p.turn) > Math.abs(p.veer) ? 9 : 3)));
+        ux = Math.sin(way + p.veer); uz = Math.cos(way + p.veer);
       }
-    }
+    } else p.asideX = p.asideZ = p.veer = 0;
     // One walks where one looks.
     const way = want * brake > .05 ? Math.atan2(ux, uz) : p.face ?? p.heading, off = wrap(way - p.heading), before = p.heading, go = want * brake * Math.max(.12, Math.cos(clamp(off, -1.5, 1.5))), k = 1 - Math.exp(-dt * (go > p.speed ? 3.2 : 6));
     p.heading = wrap(p.heading + clamp(off * (1 - Math.exp(-dt * 6)), -3.6 * dt, 3.6 * dt));
@@ -300,9 +304,10 @@ export class Passers {
     if (p.doing === 'sit' || p.doing === 'rise') return;
     let x = 0, z = 0;
     for (const b of bodies) { const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz); if (d < .52) { const k = (.52 - d) / (d || 1); x += (d ? dx : 1) * k; z += dz * k; } }
+    for (const o of this.people) { const dx = p.x - o.x, dz = p.z - o.z, d2 = dx * dx + dz * dz; if (d2 < TOUCH * TOUCH && o !== p && o.doing !== 'sit') { const d = Math.sqrt(d2), k = (TOUCH - d) / 2 / (d || 1); x += (d ? dx : p.id - o.id) * k; z += dz * k; } } // shoulders do not go through each other
     for (const c of cars) {
       const dx = p.x - c.x, dz = p.z - c.z, v = c.v ?? c.speed ?? 0, f = dx * c.dx + dz * c.dz, half = (c.long ?? 4.4) / 2; if (f < -half - .4 || f > half + 1 + v * 1.2) continue;
-      const side = dz * c.dx - dx * c.dz, in_ = (c.wide ?? 1.9) / 2 + .45 - Math.abs(side); if (in_ <= 0 || v < .4 && f > half + .3) continue;
+      const side = dz * c.dx - dx * c.dz, in_ = (c.wide ?? 1.9) / 2 + .45 - Math.abs(side); if (in_ <= 0 || v < .4 && (c.solid || f > half + .3)) continue; // a solid one that stands is gone round like any other thing
       const k = Math.min(in_, dt * 2.4) * (side < 0 ? -1 : 1); x -= c.dz * k; z += c.dx * k;
     }
     if (x || z) { const l = Math.hypot(x, z), most = Math.max(dt * 2.6, .004) / l; this.shift(p, x * Math.min(1, most), z * Math.min(1, most)); }
@@ -352,6 +357,7 @@ export class Passers {
   /** On their feet again, `far` metres before the seat. */
   risen(p, far = GAP) {
     p.x += Math.sin(p.heading) * far; p.z += Math.cos(p.heading) * far;
+    const {x, z} = p; this.shift(p, 0, 0); p.off = {x: x - p.x, z: z - p.z}; // clear of the bench: people.js lets the figure follow softly
     this.release(p); Object.assign(p, {doing: 'walk', time: 0, act: null, leaves: 60 + this.rng() * 120}); this.join(p);
   }
 
@@ -381,7 +387,7 @@ export class Passers {
     members.forEach((p, i) => {
       const own = i === group.speaker, to = own ? members[(i + 1 + Math.floor(rng() * (members.length - 1))) % members.length] : speaker;
       if (kind === 'stand') p.act = own ? TALK[Math.floor(rng() * 3)] : rng() < .6 ? 'listen' : null;
-      else if (kind === 'sit') p.act = own ? 'sit-talk' : 'sit';
+      else if (kind === 'sit') { p.act = own ? 'sit-talk' : 'sit'; p.over = own ? (to.x - p.x) * Math.cos(p.heading) - (to.z - p.z) * Math.sin(p.heading) > 0 ? 'rest-left' : 'rest-right' : null; } // one talks with the hand that has nobody beside it
       else p.over = own && !quiet ? 'talk' : null;
       p.towards = kind === 'walk' && (quiet || rng() < .4) ? null : to;
     });

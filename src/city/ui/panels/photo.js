@@ -14,9 +14,9 @@ const keeping = () => (keeper ??= Promise.race([Promise.resolve(globalThis.claud
 export function photoBar(ui) {
   const {photo} = ui.city.play, [wide, near] = photo.limits.lens;
   const pose = h('select', {'aria-label': t('pose'), onchange: () => photo.set({gesture: pose.value || null})}, h('option', {value: ''}, t('noPose')), GESTURES.map(g => h('option', {value: g.id}, said(g))));
-  const lens = slider(t('lens'), {min: wide, max: near, step: 1, value: photo.now.lens, show: v => `${(v / wide).toFixed(1)}×`}, v => photo.set({lens: v})), hour = slider(t('hour'), {min: 0, max: 23.75, step: .25, value: photo.now.hour ?? Math.round(ui.city.clock.hour * 4) / 4, show: clockText}, v => photo.set({hour: v})), face = tick(t('face'), false, on => photo.set({face: on}));
+  const lens = slider(t('lens'), {min: wide, max: near, step: 1, value: photo.now.lens, show: v => `${(v / wide).toFixed(1)}×`}, v => photo.set({lens: v})), hour = slider(t('hour'), {min: 0, max: 23.75, step: .25, value: photo.now.hour ?? Math.round(ui.city.clock.hour * 4) / 4, show: clockText}, v => photo.set({hour: v})), face = tick(t('face'), false, on => photo.set({face: on})), {settings} = ui, rain = ui.city.world?.weather && tick(t('rain'), settings.weather !== 'fair', on => settings.set({weather: on ? 'rain' : 'fair'}));
   const node = h('div.photo-bar', {role: 'group', 'aria-label': t('photo')}, h('div.photo-set', lens, hour), h('button.shutter', {type: 'button', 'aria-label': t('shoot'), title: t('shoot'), onclick: () => photo.take()}, h('i')),
-    h('div.photo-set', h('label.pose', h('span', t('pose')), h('span.field', pose)), face), iconButton(t('close'), 'close', () => photo.close()));
+    h('div.photo-set', h('label.pose', h('span', t('pose')), h('span.field', pose)), h('div.ticks', face, rain)), iconButton(t('close'), 'close', () => photo.close()));
   return {node, update() {
     const {now} = photo; if (!now) return;
     lens.put(now.lens); if (now.hour !== null) hour.put(now.hour);

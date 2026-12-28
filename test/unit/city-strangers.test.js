@@ -1,10 +1,11 @@
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {packLink} from '../../src/app/character.js';
 import {Seats} from '../../src/city/core/seats.js';
 import {Solids} from '../../src/city/core/solids.js';
 import {Track} from '../../src/city/net/wire.js';
-import {Strangers} from '../../src/city/people/strangers.js';
+import {Strangers, decent} from '../../src/city/people/strangers.js';
 import {Likenesses} from '../../src/city/people/likenesses.js';
 
 /** People without pictures: what the crowd, the movements and the worker would do. */
@@ -18,7 +19,7 @@ function stage({pages = 3, answer = spec => (spec.name === 'broken' ? {error: 'b
   const clip = {duration: 1, loop: true, hipZ: [0, 0], shift: 0}, ways = {'sit-down': {...clip, hipZ: [.5, 0]}, 'stand-up': {...clip, hipZ: [0, .5]}}, asked = [];
   const need = id => (/-female|-male|walk|jog|run|idle|sit|stand|wave|dance|jump/.test(id) ? ways[id.replace(/-(fe)?male$/, '')] ?? clip : null);
   globalThis.Worker = class { postMessage(job) { asked.push(job); setTimeout(() => this.onmessage?.({data: {id: job.id, steps: {}, ...answer(job.spec)}})); } terminate() { this.gone = true; } };
-  const people = {city, crowd, seen: new Map(), figures: cast, reader: {check: s => s}, likenesses: new Likenesses(crowd, need, {base: ''})}, strangers = people.strangers = new Strangers(people);
+  const people = {city, crowd, seen: new Map(), figures: cast, reader: {catalogues: {wear: []}, check: s => s}, likenesses: new Likenesses(crowd, need, {base: ''})}, strangers = people.strangers = new Strangers(people);
   const hear = (id, state) => { let one = city.party.others.get(id); if (!one) city.party.others.set(id, one = {id, name: id, track: new Track(.16), code: null, words: null}); one.code = state.c ?? one.code; one.track.push({p: [0, 0, 5], h: 0, m: 'walk', s: 0, t: city.clock.time, ...state}, city.clock.time); return one; };
   const go = async (n, dt = 1 / 30) => { for (let i = 0; i < n; i++) { city.clock.time += dt; strangers.update(dt); for (const p of crowd.people) p.mover.update(dt); if (i % 10 === 0) await new Promise(r => setTimeout(r)); } };
   return {city, crowd, people, strangers, hear, go, need, asked};
@@ -30,6 +31,7 @@ test('somebody new comes softly as a plain figure and then becomes who they are'
   hear('a', {c: code});
   await go(1); const own = people.seen.get('a');
   assert.ok(own.like.person.here < .1 && own.like.person.plain === 1, `${own.like.person.here} ${own.like.person.plain}`);
+  for (let i = 0; i < 50 && !own.like.key; i++) await go(10); // unpacking takes as long as the computer likes
   await go(60);
   assert.ok(own.like.key && own.like.person.here === 1 && own.like.person.plain === 0);
   assert.equal(crowd.people.size, 1);
@@ -89,10 +91,26 @@ test('they take their seat, keep it for themselves and give it back', async () =
   hear('b', {a: {k: 'seat', i: 'nowhere'}}); await go(40); assert.equal(people.seen.get('b').like.person.mover.state, 'sit'); // a seat that is not there: they sit where they are
 });
 
+test('who moves up in a cabin of the big wheel slides over and does not stand up', async () => {
+  const {people, city, hear, go} = stage(); city.world = {sights: {wheel: {count: 18, seats: [{at: [0, .45, 0], heading: 0}, {at: [.54, .45, 0], heading: 0}]}, cabin: () => ({at: {x: 5, y: 9, z: 5}, heading: 0})}};
+  hear('a', {p: [5, 9, 5]}); await go(20); hear('a', {p: [5, 9, 5], m: 'sit', a: {k: 'seat', i: 'wheel-7-0'}}); await go(60); const {person: p} = people.seen.get('a').like; let last = p.x, most = 0; assert.ok(Math.abs(p.x - 5) < .02 && p.mover.state === 'sit', `${p.x}`);
+  hear('a', {p: [5.54, 9, 5], m: 'sit', a: {k: 'seat', i: 'wheel-7-1'}});
+  for (let i = 0; i < 60; i++) { await go(1); most = Math.max(most, Math.abs(p.x - last)); last = p.x; assert.equal(p.mover.state, 'sit'); }
+  assert.ok(Math.abs(p.x - 5.54) < .02 && most < .2, `${p.x} ${most}`);
+});
+
+test('nobody hangs in the air whose window was hidden in the middle of a jump', async () => {
+  const {people, city, hear, go} = stage(); hear('a', {}); await go(20); hear('a', {p: [0, 1.1, 5], m: 'air'}); const one = city.party.others.get('a'); one.heard = city.clock.time; await go(20);
+  const {person: p} = people.seen.get('a').like; assert.ok(p.y > .9, `${p.y}`);
+  await go(90); assert.ok(p.y < .05, `${p.y}`); assert.notEqual(p.mover.state, 'air');
+});
+
 test('gestures begin when they are told and end with them', async () => {
   const {people, city, hear, go} = stage(); hear('a', {}); await go(20);
   hear('a', {g: {i: 'dance', t: 99}}); await go(30);
   const {mover} = people.seen.get('a').like.person; assert.equal(mover.state, 'act'); assert.equal(city.told.length, 1);
+  const phase = () => mover.layers.find(l => l.id === 'dance' && l.goal).time % 1, off = () => { const d = Math.abs(phase() - (city.clock.time - 99) % 1); return Math.min(d, 1 - d); };
+  mover.layers.find(l => l.id === 'dance').time += .4; hear('a', {g: {i: 'dance', t: 99}}); await go(90); assert.ok(off() < .06, `${off()}: everybody dances in time`);
   hear('a', {g: null}); await go(30); assert.equal(mover.state, 'move');
   hear('a', {g: {i: 'wave', t: 1}}); await go(20); assert.equal(city.told.length, 1, 'long ago');
   for (let i = 0; i < 30; i++) { hear('a', {g: {i: 'wave', t: city.clock.time + i * .001}}); await go(2); }
@@ -106,4 +124,19 @@ test('names over heads: the nearest first, words for a while, hidden behind wall
   assert.deepEqual(list.map(l => [l.id, l.seen]), [['near', true], ['far', false]]);
   assert.equal(list[0].text, 'Hello'); assert.ok(list[0].at[1] > 1.6 && list[0].at[1] < 2.2);
   await go(200); assert.equal(strangers.labels()[0].text, null); assert.equal(strangers.labels()[0], list[0]);
+});
+
+test('strangers are always dressed for the street', async () => {
+  const all = JSON.parse(await readFile(new URL('../../public/data/wear/index.json', import.meta.url))), ids = (wear, gender = 0) => decent({gender, wear}, all).wear.map(w => w.id);
+  assert.deepEqual(ids([{id: 'boxers'}, {id: 'vest'}]), ['boxers', 'vest', 'shorts']);
+  assert.deepEqual(ids([{id: 'boxers'}], 1), ['boxers', 'shorts']);
+  assert.deepEqual(ids([{id: 'leggings'}, {id: 'long_sleeves'}]), ['leggings', 'long_sleeves']);
+  assert.deepEqual(ids([{id: 'jeans'}]), ['jeans', 'tshirt']);
+  assert.deepEqual(ids([{id: 'abaya'}]), ['abaya']);
+  const shop = ids(all.map(i => ({id: i.id}))), of = slots => shop.filter(id => slots.includes(all.find(i => i.id === id).slot)).length; // nobody wears the whole shop
+  assert.deepEqual([of(['full', 'suit', 'dress']), of(['top']), of(['outer']), of(['shoes']), of(['under'])], [1, 1, 1, 1, 3]);
+  assert.deepEqual(ids(['shirt_denim', 'trousers_wool', 'rb_blazer_red', 'boxers', 'socks', 'shoes_black', 'beanie', 'sunglasses'].map(id => ({id}))).length, 8, 'and everybody all of what they chose');
+  // Tight and in the colour of skin is as good as nothing; a wide dress in beige is a beige dress.
+  for (const skin of ['#f1cdb4', '#d9a583', '#8d5a3c', '#4a2c1c']) assert.deepEqual(decent({gender: 0, wear: [{id: 'leggings', colors: {leggings: skin}}, {id: 'long_sleeves', colors: {shirt: skin}}, {id: 'dress_plain', colors: {dress: skin}}]}, all).wear, [{id: 'leggings'}, {id: 'long_sleeves'}, {id: 'dress_plain', colors: {dress: skin}}], skin);
+  assert.deepEqual(decent({gender: 0, wear: [{id: 'leggings', colors: {leggings: '#1f3a7a'}}, {id: 'long_sleeves', colors: {shirt: '#ffffff'}}]}, all).wear.map(w => Object.values(w.colors)[0]), ['#1f3a7a', '#ffffff']);
 });

@@ -21,7 +21,7 @@ function town() {
 
 test('every task begins somewhere, has both languages, and rings that lie apart', () => {
   const {tasks} = town();
-  assert.deepEqual(tasks.list.map(t => t.id), ['coffee', 'postcards', 'run']);
+  assert.deepEqual(tasks.list.map(t => t.id), ['coffee', 'postcards', 'run', 'goals']);
   for (const t of tasks.list) for (const words of [t.title, t.about]) assert.ok(words.en && /[\u0600-\u06ff]/.test(words.ar));
   const {starts} = tasks; for (const a of starts) for (const b of starts) if (a !== b) assert.ok(Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) > 5);
 });
@@ -29,14 +29,23 @@ test('every task begins somewhere, has both languages, and rings that lie apart'
 test('the run: ring after ring in order, won in time, lost when late, the best time stays', () => {
   const {tasks, play, heard} = town(), rings = course(plan).slice(1);
   assert.ok(MOUTH > LANDING + 2); // the ring before the pier lies before its railing
-  assert.ok(tasks.start('run')); assert.equal(play.tasks.shown.of, rings.length);
+  const [x0, z0] = course(plan)[0], start = () => { play.at = {x: x0, y: 0, z: z0}; return tasks.start('run'); };
+  assert.ok(start()); assert.equal(play.tasks.shown.of, rings.length);
   const walk = seconds => rings.forEach(([x, z], i) => { play.at = {x, y: 0, z}; tasks.update(seconds / rings.length); if (i < rings.length - 1) assert.equal(tasks.shown.done, i + 1); });
   walk(100); let {over} = tasks.shown; assert.ok(over.won && over.record && Math.abs(over.time - 100) < .1);
   tasks.update(3); assert.ok(tasks.shown); tasks.update(4); assert.equal(tasks.shown, null); assert.equal(heard.at(-1)[1], null);
-  tasks.start('run'); walk(110); ({over} = tasks.shown); assert.ok(!over.won && over.best === 100); // slower than one's own best
-  tasks.start('run'); tasks.update(400); assert.equal(tasks.shown.over.won, false);
-  tasks.start('run'); const [x, z] = rings[3]; play.at = {x, y: 0, z}; tasks.update(.1); assert.equal(tasks.shown.done, 0); // no ring is skipped
+  start(); walk(110); ({over} = tasks.shown); assert.ok(!over.won && over.best === 100); // slower than one's own best
+  start(); tasks.update(400); assert.equal(tasks.shown.over.won, false);
+  start(); const [x, z] = rings[3]; play.at = {x, y: 0, z}; tasks.update(.1); assert.equal(tasks.shown.done, 0); // no ring is skipped
   tasks.quit(); assert.equal(tasks.shown, null);
+});
+
+test('chosen on the map from far away: first to the ring, and only there the time begins', () => {
+  const {tasks, play} = town(), [x, z] = course(plan)[0]; assert.ok(tasks.start('run'));
+  assert.deepEqual(tasks.shown.at, [x, z]); assert.match(tasks.shown.step.en, /where it begins/); tasks.update(500); assert.equal(tasks.shown.over, null); assert.equal(tasks.shown.left, null);
+  play.at = {x, y: 0, z}; play.state = 'drive'; tasks.update(.1); assert.equal(tasks.shown.left, null); // not out of a car
+  play.state = 'walk'; tasks.update(.1); assert.ok(tasks.shown.left > 100 && tasks.shown.of > 5);
+  play.state = 'drive'; [play.at.x, play.at.z] = tasks.shown.at; tasks.update(.1); assert.equal(tasks.shown.done, 0); // rings are for feet
 });
 
 test('a runner gets from ring to ring in the time that is to be beaten', () => {
@@ -55,7 +64,8 @@ test('postcards: a picture counts once, near the place, and towards it', () => {
 });
 
 test('coffee: nothing begins without people and benches, and nothing stays behind', () => {
-  const {tasks, city} = town(); assert.equal(tasks.start('coffee'), false); assert.equal(tasks.shown, null);
+  const {tasks, city} = town(), [x0, z0] = Coffee.starts(plan)[0]; Object.assign(tasks.play.at, {x: x0, z: z0});
+  assert.equal(tasks.start('coffee'), false); assert.equal(tasks.shown.over.won, false); assert.match(tasks.shown.step.en, /Nobody waits/); tasks.quit();
   const seat = (id, x, z) => city.seats.all.set(id, {id, at: [x, .6, z], heading: 0, kind: 'bench', by: null}), [x, z] = Coffee.starts(plan)[0];
   seat('a-1', x + 40, z); seat('b-1', x + 80, z); seat('c-1', x + 80, z + 60); seat('d-0', x + 60, z); seat('e-1', x + 5, z);
   const gone = []; city.people = {crowd: {spawn: (n, mover) => ({number: n, mover, figure: {}, look: 0}), leave: p => gone.push(p)}, figures: [{sex: 'female', hip: .85, walk: 'walk', tints: {}}], repertoire: {need: () => ({duration: 2})}};
@@ -68,4 +78,13 @@ test('coffee: nothing begins without people and benches, and nothing stays behin
   tasks.update(999); assert.equal(tasks.shown.over.won, false);
   for (let i = 0; i < 4; i++) tasks.update(2);
   Object.assign(at, {x: x + 999}); tasks.update(.1); assert.equal(gone.length, 3); assert.ok([...city.seats.all.values()].every(s => s.by === null));
+});
+
+test('five goals: whoever stands on the pitch has arrived, only one\'s own goals count, and each of them does', () => {
+  const {tasks, play, ears} = town(), [x, z] = tasks.starts.find(s => s.kind.id === 'goals').at, home = {x, y: 0, z: z - 6}, b = {id: 'pitch', home, soaked: 0, ball: {at: {...home}, still: false}};
+  play.balls = {of: () => b, rest() {}, touch() {}};
+  assert.ok(tasks.start('goals')); assert.match(tasks.shown.step.en, /where it begins/); play.at = {x: x + 15, y: 0, z: z - 8}; tasks.update(.1); assert.equal(tasks.shown.of, 5);
+  tasks.quit(); assert.ok(tasks.start('goals')); assert.equal(tasks.shown.of, 5); // from the menu, at the other end of the pitch
+  ears.get('goal')({mine: false}); assert.equal(tasks.now.done, 0); for (let i = 1; i <= 5; i++) { tasks.update(20); ears.get('goal')({mine: true}); assert.equal(tasks.now.done, i); }
+  assert.ok(tasks.now.over.won); tasks.quit(); tasks.start('goals'); tasks.update(200); assert.equal(tasks.now.over.won, false);
 });

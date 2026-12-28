@@ -2,11 +2,11 @@
 // and blend into each other over half a second.
 import * as THREE from 'three/webgpu';
 import {Cells, CELL} from './cells.js';
-import {mapOfLand} from './shores.js';
+import {mapOfLand, mapOfWater} from './shores.js';
 import {meshOf} from './surface-material.js';
-import {MIRRORED} from './water.js';
+import {COURT, MIRRORED} from './water.js';
 
-const BLEND = .5; // seconds
+const BLEND = .5, COURTYARD = 100; // seconds; metres from the fountain to houses that show in its pool
 /** Layers: cells in full detail, for the eye and the sharpest shadows; and cells in their simple form, which the wide shadows are made of. (Layer 0 has everything else.) */
 export const FULL = 6, SIMPLE = 7;
 
@@ -23,13 +23,19 @@ export class Town {
     this.blending = new Set();
     this.waiting = new Map();
     this.times = {far: [], near: []};
-    if (worker) { worker.postMessage({start: {seed: plan.seed, size: CELL}}); worker.addEventListener('message', ({data}) => { const key = data.map ? 'map' : `${data.id}${data.near}`; this.waiting.get(key)?.(data); this.waiting.delete(key); }); }
+    if (worker) { worker.postMessage({start: {seed: plan.seed, size: CELL}}); worker.addEventListener('message', ({data}) => { const key = data.map ? 'map' : data.bed ? 'bed' : `${data.id}${data.near}`; this.waiting.get(key)?.(data); this.waiting.delete(key); }); }
   }
 
   /** The map of the land, for the ground and the water: {bytes, size}. */
   async map() {
     if (!this.worker) return mapOfLand(this.plan, this.cells.made.kerbs.map(k => k.kerb));
     return new Promise(done => { this.waiting.set('map', ({map}) => done(map)); this.worker.postMessage({map: true}); });
+  }
+
+  /** The map that only the water reads. */
+  async bed() {
+    if (!this.worker) return mapOfWater(this.plan);
+    return new Promise(done => { this.waiting.set('bed', ({bed}) => done(bed)); this.worker.postMessage({bed: true}); });
   }
 
   async build(id, near) {
@@ -42,10 +48,10 @@ export class Town {
 
   /** Builds the whole town in its simple form, nearest cells first. */
   async start(at) {
-    const order = [...this.state].sort((a, b) => this.away(a, at) - this.away(b, at));
+    const [x, z] = this.plan.places.find(p => p.id === 'fountain').look, order = [...this.state].sort((a, b) => this.away(a, at) - this.away(b, at));
     await Promise.all(order.map(async s => {
       const r = await this.build(s.cell.id, false);
-      if (r.solid) { s.far = this.put(r.solid, this.materials.surface, 'far'); s.far.layers.enable(MIRRORED); s.far.layers.enable(SIMPLE); }
+      if (r.solid) { s.far = this.put(r.solid, this.materials.surface, 'far'); s.far.layers.enable(MIRRORED); s.far.layers.enable(SIMPLE); if (this.away(s, {x, z}) < COURTYARD) s.far.layers.enable(COURT); }
       this.onSolids(s.cell, r.solids); this.onLamps(r.glows);
     }));
     this.onChange();

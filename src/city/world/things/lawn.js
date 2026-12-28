@@ -28,11 +28,20 @@ export class Lawn {
     this.root.name = 'lawn';
   }
 
+  /** What holds for every place in a cell, so that it is asked once and not for each blade: the outlines of lake, town and blocks are long. */
+  known(i, j) {
+    const {plan} = this, x = (i + .5) * CELL, z = (j + .5) * CELL, p = [x, z], round = CELL * .7072, lake = plan.land.toLake(x, z);
+    const edge = poly => { let far = Infinity; for (let k = 0; k < poly.length; k++) far = Math.min(far, nearest(p, poly[k], poly[(k + 1) % poly.length]).far); return far; };
+    const town = edge(plan.coastRing) > round ? inside(p, plan.coastRing) : null, block = town ? this.blocks.at(x, z).find(b => inside(p, b.poly) && edge(b.poly) > round + .35) : null;
+    return {dry: lake < -1.6 - round, bare: lake > -1.6 + round || !!block && !LAWNS.has(block.use), town, lawn: !!block && LAWNS.has(block.use)};
+  }
+
   /** 'lawn', 'wild' or null. */
-  what(x, z) {
+  what(x, z, {dry = false, town = null, lawn = false} = {}) {
     const {plan} = this, p = [x, z];
-    if (this.paths.at(x, z).some(({a, b, half}) => nearest(p, a, b).far < half + .3) || plan.land.toLake(x, z) > -1.6) return null;
-    if (inside(p, plan.coastRing)) {
+    if (this.paths.at(x, z).some(({a, b, half}) => nearest(p, a, b).far < half + .3) || !dry && plan.land.toLake(x, z) > -1.6) return null;
+    if (town ?? inside(p, plan.coastRing)) {
+      if (lawn) return 'lawn';
       const b = this.blocks.at(x, z).find(b => LAWNS.has(b.use) && inside(p, b.poly));
       return b && b.poly.every((a, i) => nearest(p, a, b.poly[(i + 1) % b.poly.length]).far > .35) ? 'lawn' : null;
     }
@@ -42,11 +51,11 @@ export class Lawn {
 
   /** Finds out what grows in a cell: numbers for each kind. */
   grown(i, j) {
-    const key = keyOf(i, j), rng = mulberry32(key * 31 + 7), made = KINDS.map(() => []), {solids} = this;
-    for (let k = 0; k < 190; k++) {
+    const key = keyOf(i, j), rng = mulberry32(key * 31 + 7), made = KINDS.map(() => []), {solids} = this, known = this.known(i, j);
+    for (let k = 0; k < (known.bare ? 0 : 190); k++) {
       const x = (i + rng()) * CELL, z = (j + rng()) * CELL, a = rng(), b = rng(), c = rng(), thick = .5 + .5 * Math.sin(x * .37 + Math.sin(z * .23) * 2) * Math.sin(z * .31 + Math.sin(x * .19) * 2); // it grows in patches
       if (a > .3 + .7 * thick) continue;
-      const where = this.what(x, z);
+      const where = this.what(x, z, known);
       if (!where) continue;
       const y = solids.ground(x, z);
       if (solids.floor(x, z, y + 1.3) > y + .05) continue;

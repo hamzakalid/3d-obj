@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu';
 import {meshOf} from '../surface-material.js';
 import {LAMP} from './lighthouse.js';
-import {drops} from './materials.js';
+import {Waterworks} from './waterworks.js';
 import {COUNT, wheelAt, AXLE} from './wheel.js';
 
 const M = new THREE.Matrix4();
@@ -20,14 +20,10 @@ export class Moving {
     if (wheel) {
       const {site: {at, turn, y}, made: {parts}} = wheel; this.wheel = sights.wheel = wheelAt(wheel.site);
       this.rim = up(parts.rim, look.paint, 'rim'); this.rim.position.set(at[0], y + AXLE, at[1]); this.rim.rotation.set(0, turn, 0, 'YXZ');
-      this.cabins = new THREE.InstancedMesh(meshOf(parts.cabin, look.coats).geometry, look.coats, COUNT); Object.assign(this.cabins, {name: 'cabins', castShadow: true, receiveShadow: true, frustumCulled: false}); this.cabins.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(this.cabins);
+      this.cabins = new THREE.InstancedMesh(meshOf(parts.cabin, look.coats).geometry, look.coats, COUNT); Object.assign(this.cabins, {name: 'cabins', castShadow: true, receiveShadow: true, frustumCulled: false}); this.cabins.instanceMatrix.setUsage(THREE.StreamDrawUsage); root.add(this.cabins);
       this.round = 0;
     }
-    if (fountain?.made.jets.length) {
-      this.fountain = {site: fountain, meshes: [drops(fountain.made.jets, city.level.id === 'low' ? 260 : 620, sights.sun, world.light)]};
-      if (fountain.made.parts.jet) { const jet = up(fountain.made.parts.jet, look.jet, 'jets'); jet.renderOrder = 3; jet.castShadow = jet.receiveShadow = false; const {at, y, turn} = fountain.site; jet.position.set(at[0], y, at[1]); jet.rotation.y = turn; this.fountain.meshes.push(jet); }
-      root.add(this.fountain.meshes[0]);
-    }
+    if (fountain) { this.fountain = fountain; this.waterworks = new Waterworks(sights, fountain); }
   }
   update(time, viewer) {
     if (this.lens) { const a = time % TURN / TURN * 2 * Math.PI; this.lens.rotation.y = this.beam.rotation.y = a; this.beam.visible = this.sights.world.light.night.value > .02; }
@@ -40,8 +36,9 @@ export class Moving {
         this.round = rim.rotation.z; this.sights.world.shadows.rings.forEach((r, i, all) => { if (!r.off && r.reach > d - 25 && (!i || all[i - 1].reach < d + 25)) r.dirty = true; });
       }
     }
-    if (this.fountain) { const seen = this.sights.away(this.fountain.site, viewer) < 110; for (const m of this.fountain.meshes) m.visible = seen; }
+    this.waterworks?.update(time, this.sights.away(this.fountain, viewer));
   }
+  dispose() { this.waterworks?.dispose(); }
 }
 
 /** Two long cones, open at the ends, along +z and -z. */

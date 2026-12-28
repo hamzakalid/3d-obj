@@ -32,7 +32,7 @@ export class RingShadows extends THREE.ShadowBaseNode {
     this.rings.forEach((r, i) => {
       const {reach, pixels, every} = rings[i] ?? {reach: .01, pixels: 16, every: 0}, {shadow: s} = r, c = s.camera;
       Object.assign(r, {reach, every, texel: 2 * reach / pixels, off: !rings[i], drawn: null, dirty: true});
-      r.wide.value = reach; s.mapSize.set(pixels, pixels); s.normalBias = .02 + r.texel * 1.4;
+      r.wide.value = reach; s.mapSize.set(pixels, pixels); s.normalBias = .012 + r.texel * 1.1;
       Object.assign(c, {left: -reach, right: reach, top: reach, bottom: -reach}); c.updateProjectionMatrix();
     });
   }
@@ -71,12 +71,14 @@ export class RingShadows extends THREE.ShadowBaseNode {
       this.touch();
     }
     const at = this.viewer.position;
-    for (const r of this.rings) {
+    let wide = false; // of the wide rings one a frame at most, the others wait for their turn: each of them costs as much as the picture itself
+    for (const [i, r] of this.rings.entries()) {
       if (r.off && r.drawn) { r.shadow.needsUpdate = false; continue; }
       const moved = r.drawn ? r.drawn.distanceTo(at) : Infinity, due = r.every && this.frame % r.every === 0;
       r.shadow.needsUpdate = r.dirty || due || moved > r.reach * .12;
       if (!r.shadow.needsUpdate) continue;
-      r.dirty = false; (r.drawn ??= new THREE.Vector3()).copy(at); this.pictures++;
+      if (i && wide && moved < r.reach * .5) { r.dirty = true; r.shadow.needsUpdate = false; continue; }
+      wide ||= i > 0; r.dirty = false; (r.drawn ??= new THREE.Vector3()).copy(at); this.pictures++;
       // The middle in whole pixels of the map, seen from the light.
       const step = r.texel * 8, a = Math.round(at.dot(this.across.value) / step) * step, b = Math.round(at.dot(this.along.value) / step) * step, c = at.dot(toLight);
       r.middle.value.copy(this.across.value).multiplyScalar(a).addScaledVector(this.along.value, b).addScaledVector(toLight, c);

@@ -26,6 +26,15 @@ test('every kind of the plan is there', () => {
   for (const i of town.items) { assert.ok(pak.meta.models[i.model], i.model); assert.ok([i.x, i.y, i.z, i.size, ...i.turn, i.paint, i.seed].every(Number.isFinite), i.model); assert.ok(i.size > .1 && i.size < 4, `${i.model} ${i.size}`); }
 });
 
+test('on a bench there is room between two people and beside the arm rests', () => {
+  const benches = Map.groupBy(town.seats.filter(s => s.kind === 'bench' && s.rests.length), s => s.id.split('-')[0]);
+  assert.ok(benches.size > 50, `${benches.size} benches with arm rests`);
+  for (const [id, seats] of benches) {
+    assert.ok(seats.every(({rests}) => rests.every(({x}) => Math.abs(x) >= .33)), `${id}: an arm rest is too near`);
+    if (seats.length > 1) assert.ok(Math.hypot(seats[0].at[0] - seats[1].at[0], seats[0].at[2] - seats[1].at[2]) > .62, `${id}: two sit too near to each other`);
+  }
+});
+
 test('seats have their own names, the right height and free ground in front', () => {
   assert.equal(new Set(town.seats.map(s => s.id)).size, town.seats.length);
   let blocked = 0;
@@ -41,6 +50,17 @@ test('seats have their own names, the right height and free ground in front', ()
 test('no trunk, lamp, bench or hedge stands in a house', () => {
   const wrong = town.items.filter(i => i.model !== 'lamp_wall' && plan.plots.some(p => Math.abs(p.poly[0][0] - i.x) < 80 && inside([i.x, i.z], p.poly)));
   assert.deepEqual(wrong.map(i => `${i.model} ${i.x.toFixed(1)} ${i.z.toFixed(1)}`), []);
+});
+
+test('crossings, the quay and the gate of the mosque are free', () => {
+  const {at} = plan.things.find(t => t.kind === 'mosque');
+  for (const {model, x, z} of town.items) {
+    if (/tree|lime|oak|pine|palm|cypress|olive|bed|planter/.test(model)) for (const c of plan.crossings) assert.ok(nearest([x, z], ...c.ends).far > c.wide / 2 + .3, `${model} on a crossing at ${x.toFixed(1)} ${z.toFixed(1)}`);
+    assert.ok(!(Math.abs(x - at[0]) < 4 && z > at[1] + 14 && z < at[1] + 30), `${model} before the gate`);
+  }
+  const ways = plan.walks.edges.filter(e => e.kind === 'path' || e.kind === 'promenade');
+  for (const {model, x, z} of town.items) if (/lime|oak|pine|palm|cypress|olive|bench|rock/.test(model)) for (const {line, half} of ways) for (let i = 1; i < line.length; i++) assert.ok(nearest([x, z], line[i - 1], line[i]).far > Math.min(.6, half), `${model} in the middle of a path at ${x.toFixed(1)} ${z.toFixed(1)}`);
+  assert.deepEqual(town.items.filter(i => /rock/.test(i.model) && i.x > -416 && i.x < -400 && i.z > -180 && i.z < 260), []);
 });
 
 test('lanterns on walls hang on a wall', () => {

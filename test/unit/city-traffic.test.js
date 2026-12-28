@@ -5,7 +5,10 @@ import {randomOf} from '../../src/city/people/passers.js';
 import {mayWalk} from '../../src/city/plan/lanes.js';
 import {makePlan} from '../../src/city/plan/plan.js';
 import {Flow} from '../../src/city/traffic/flow.js';
-import {makeOf} from '../../src/city/traffic/kinds.js';
+import {Solids} from '../../src/city/core/solids.js';
+import {lights} from '../../src/city/plan/lanes.js';
+import {Handling} from '../../src/city/traffic/handling.js';
+import {makeOf, parkedCars, sizesOf} from '../../src/city/traffic/kinds.js';
 
 const plan = makePlan(1), about = JSON.parse(readFileSync(new URL('../../public/city/cars/cars.json', import.meta.url))).cars, make = () => makeOf(new Map(about.map(c => [c.id, c])));
 const corners = c => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => { const f = a * c.long * .485, s = b * c.wide * .465; return [c.x + c.dx * f + c.dz * s, c.z + c.dz * f - c.dx * s]; });
@@ -49,12 +52,15 @@ test('ten minutes of traffic: no car through another one or through people, no j
 });
 
 test('a car waits behind what a player left in the lane, and goes on when it is away', () => {
-  const flow = new Flow(plan, {around: 200}), lane = flow.long.find(l => l.length > 80 && l.wide > 5), at = lane.path.at(60, {}), viewer = {x: at.x, z: at.z}, blocks = [{x: at.x, z: at.z, r: 1, vx: 0, vz: 0}], car = Object.assign(make()(() => .4), {id: 't0', s: 20, speed: lane.speed, wait: 0, steer: 0, lane: null, claim: null});
+  const flow = new Flow(plan, {around: 200}), lane = flow.long.find(l => l.length > 80 && l.wide > 5), at = lane.path.at(60, {}), viewer = {x: at.x, z: at.z}, blocks = [{x: at.x, z: at.z, r: 1, vx: 0, vz: 0}], car = Object.assign(make()(() => .4), {id: 't0', s: 20, speed: lane.speed, wait: 0, here: 1, steer: 0, lane: null, claim: null});
   flow.enter(car, lane); const back = lane.path.at(car.s - car.base, {}); car.rx = back.x; car.rz = back.z; flow.stand(car); flow.cars.push(car);
   for (let i = 0; i < 300; i++) flow.update(.05, i * .05, viewer, {blocks, seen: () => true});
   const gap = Math.hypot(car.x - at.x, car.z - at.z) - car.long / 2 - 1; assert.ok(car.speed < .05 && gap > .2 && gap < 4, `stands ${gap} m behind it`);
   for (let i = 0; i < 200; i++) flow.update(.05, 15 + i * .05, viewer, {seen: () => true});
   assert.ok(car.speed > 1 || car.lane !== lane || car.s > 60, 'drives on');
+  car.wait = 0; blocks[0].x = car.x + car.dx * 9; blocks[0].z = car.z + car.dz * 9; const {x, z} = car; let least = 1, gone = 0;
+  for (let i = 0; i < 700 && !gone; i++) { flow.update(.05, 25 + i * .05, viewer, {blocks, seen: () => false}); least = Math.min(least, car.here); if (Math.hypot(car.x - x, car.z - z) > 30) gone = i * .05; }
+  assert.ok(gone > 14 && least < .1, `does not wait for ever: ${gone} s, ${least}`);
 });
 
 test('buses only go where there is room for them', () => {
@@ -63,4 +69,41 @@ test('buses only go where there is room for them', () => {
   flow.resize(3, viewer, () => ({...first}), () => {}); let over = 0, all = 0;
   for (let i = 0; i < 6000; i++) { flow.update(.05, i * .05, viewer, {seen: () => true}); for (const c of flow.cars) { all++; if (corners(c).some(([x, z]) => !plan.onRoad(x, z))) over++; } }
   assert.ok(bus && flow.cars.length === 3); assert.ok(over / all < .02, `${(over / all * 100).toFixed(1)} % of the time over a kerb`);
+});
+
+test('a bus that turns keeps the next lane free as far as its nose swings out', () => {
+  const flow = new Flow(plan, {around: 260}), makeBus = make(), rng = randomOf(1), A = {}, B = {}; let bus; do bus = makeBus(rng); while (!bus.bus);
+  let turns = 0;
+  for (const turn of flow.lanes) { if (turn.junction === undefined || !flow.roomy(turn, bus)) continue; turns++;
+    for (const l of flow.lanes) { if (l === turn || l.junction !== turn.junction || turn.conflicts.includes(l.id) || turn.swept.includes(l)) continue;
+      let rx, rz; for (let s = 0; s < turn.length; s += .5) { turn.path.at(s, A); rx ??= A.x - A.dx * bus.base; rz ??= A.z - A.dz * bus.base; const far = Math.hypot(A.x - rx, A.z - rz), dx = (A.x - rx) / far, dz = (A.z - rz) / far, x = A.x + dx * bus.nose, z = A.z + dz * bus.nose; rx = A.x - dx * bus.base; rz = A.z - dz * bus.base; for (let q = 0; q < l.length; q++) { l.path.at(q, B); assert.ok(Math.hypot(B.x - x, B.z - z) > bus.wide / 2 + .7, `turn ${turn.id} at ${s} m: its nose is ${Math.hypot(B.x - x, B.z - z).toFixed(1)} m from the middle of ${l.id}`); } } } }
+  assert.ok(turns > 100, `${turns} turns`);
+});
+test('nobody drives on through red who could have stopped', () => {
+  const flow = new Flow(plan, {around: 200}), viewer = {x: -40, z: 100}, lit = new Map(plan.junctions.filter(j => j.lights).map(j => [j.index, j])), before = new Map(); let time = 900, through = 0, red = 0;
+  flow.resize(40, viewer, make(), () => {});
+  for (let i = 0; i < 9000; i++) {
+    for (const c of flow.cars) before.set(c, c.lane);
+    time += .05; flow.update(.05, time, viewer, {seen: () => true});
+    for (const c of flow.cars) { const {stop} = before.get(c) ?? {}; if (c.lane === before.get(c) || c.lane.junction === undefined || !lit.has(stop?.junction)) continue; through++; if (lights(lit.get(stop.junction), time)[stop.group] === 'stop') red++; }
+  }
+  assert.ok(through > 150, `${through} cars crossed`); assert.equal(red, 0, `${red} of ${through} at red`);
+});
+
+test('a bus is slower than a car, needs more way to stop and more room to turn', () => {
+  const [bus, saloon] = ['bus', 'saloon'].map(id => {
+    const h = new Handling(new Solids(() => 0), sizesOf(about.find(c => c.id === id))).put(0, 0, 0, 0), step = hands => h.update(.02, hands, {top: 25}); let t = 0;
+    while (h.speed < 50 / 3.6 && t < 30) { step({gas: 1}); t += .02; }
+    const z = h.z; while (h.speed > .1) step({brake: 1}); const way = h.z - z;
+    h.put(0, 0, 0, 0); let wide = 0; for (let i = 0; i < 1500; i++) { step({gas: h.speed < 2.5 ? .4 : 0, x: 1}); wide = Math.max(wide, -h.x); }
+    return {t, way, wide};
+  });
+  assert.ok(saloon.t < 4 && bus.t > 5 && bus.t < 10, `50 km/h after ${saloon.t} and ${bus.t} s`); assert.ok(bus.way > saloon.way * 1.3 && bus.way < 22, `brakes in ${saloon.way} and ${bus.way} m`); assert.ok(bus.wide > saloon.wide * 1.3 && bus.wide < 20, `turns within ${saloon.wide} and ${bus.wide} m`);
+});
+
+test('buses and taxis stand beside the kerb for whoever wants to drive one, and none in another car', () => {
+  const cars = parkedCars(plan), sized = cars.map(c => ({...sizesOf(about.find(a => a.id === c.model)), x: c.at[0], z: c.at[1], dx: Math.sin(c.turn), dz: Math.cos(c.turn), model: c.model})), boxes = sized.map(corners), kinds = k => cars.filter(c => c.model === k).length;
+  assert.deepEqual(cars, parkedCars(plan)); assert.equal(new Set(cars.map(c => c.id)).size, cars.length);
+  assert.equal(kinds('bus'), plan.things.filter(t => t.kind === 'busstop').length); assert.ok(kinds('taxi') > 10);
+  sized.forEach((a, i) => { if (a.model === 'bus') sized.forEach((b, k) => assert.ok(i === k || Math.hypot(a.x - b.x, a.z - b.z) > 14 || apart(boxes[i], boxes[k]), `${b.model} in the bus at ${a.x}, ${a.z}`)); });
 });

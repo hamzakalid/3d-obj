@@ -111,3 +111,22 @@ test('somebody by each place of the plan stands on open ground, and moves about 
   for (const p of plan.places) { w.put(...p.at, 0); assert.ok(Math.hypot(w.at.x - p.at[0], w.at.z - p.at[1]) < .5, p.id); }
   w.put(...plan.spawn, 0); const t = performance.now(); walk(w, 60, 1, 4.6); assert.ok((performance.now() - t) / 3600 < .4, `${(performance.now() - t) / 3600} ms`);
 });
+
+test('whoever gets up from a bench steps forwards and not to somewhere else', () => {
+  const s = flat(); s.add(box(-1, -.35, 1, .3, .45)); const w = new Walker(s); w.put(0, .4, S, .3);
+  assert.ok(Math.abs(w.at.x) < .01 && w.at.z > .5 && w.at.z < .8 && w.at.y === 0, `${w.at.x} ${w.at.z} ${w.at.y}`);
+});
+
+test('two who were put down in the same place get out of each other, and then nobody is shoved about', () => {
+  const a = new Walker(flat()), b = new Walker(flat()); a.put(0, 0, S); b.put(0, 0, S);
+  for (let i = 0; i < 90; i++) { const {x, z} = a.at; a.among = [{x: b.at.x, z: b.at.z, r: .28}]; b.among = [{x, z, r: .28}]; walk(a, 1 / 60, null, 0); walk(b, 1 / 60, null, 0); }
+  assert.ok(Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z) > .5, `${Math.hypot(a.at.x - b.at.x, a.at.z - b.at.z)}`);
+  walk(a, 2, null, 0); const {x, z} = a.at; a.among = [{x: x + .1, z, r: .28}]; walk(a, 2, null, 0); assert.ok(Math.hypot(a.at.x - x, a.at.z - z) < .01);
+});
+
+test('put down somewhere one stands on what was built over the ground there, not beside it, and never on a roof', () => {
+  const s = flat(); s.add(box(0, 0, 20, 20, 1.4)); s.add(box(30, 0, 34, 4, 2.6)); s.add(box(40, 0, 41, 1, 1)); const w = new Walker(s);
+  w.put(10, 10, 0); assert.ok(w.at.y === 1.4 && w.at.x === 10 && w.at.z === 10); // the turf of the football pitch
+  w.put(32, 2, 0); assert.ok(w.at.y === 0 && (w.at.x < 30 || w.at.x > 34 || w.at.z < 0 || w.at.z > 4)); // a kiosk
+  w.put(40.5, .5, 0); assert.equal(w.at.y, 0); // a table
+});

@@ -6,16 +6,19 @@ const WHITE = tinted(LOOK.lime, '#f3ecdd'), BLUE = tinted(LOOK.steel, '#2d5f7c')
 
 export function buildHarbour(m, {deep, docks}) {
   const quay = deep / 2; m.sky(0, 8);
+  // Paved from the pavement at the street to the edge of the quay, with a rim of flat stone.
+  const paved = [[-20, -12.2], [-20, quay - 1.6], [21, quay - 1.6], [21, -14.6], [-8, -14.6]]; m.paint(LOOK.cobbles).floor(paved, .02); m.s.sheet([-9.6, .055, -18.2], [-9.6, .02, -14.6], [-4.4, .02, -14.6], [-4.4, .055, -18.2]); m.paint(LOOK.granite); // the ground rises a little towards the crossing
+  for (const [a, b] of [[-20, -19.7], [20.7, 21]]) m.floor([[a, -12.2], [a, quay - 1.6], [b, quay - 1.6], [b, -12.2]], .028);
   office(m); boathouse(m, quay); yard(m, quay);
   // The plan's ground goes on past the end of a dock in a half circle, so the boards do too.
-  for (const {from, to, half, edge} of docks) m.abroad(from[0], from[1], Math.atan2(to[0] - from[0], to[1] - from[1]), () => { const long = Math.hypot(to[0] - from[0], to[1] - from[1]) + half; m.bump(-half, half, -.3, .004, long - half - .5, long); deck(m, {to: long, half, every: 4.8, above: {each: 2, high: 1}}); ramp(m, half, edge); for (let w = 6; w < long; w += 14.4) m.pool(0, .012, w, 3.6, .35); for (let w = 9.6; w < long; w += 19.2) { m.paint(BLUE); m.block(half - .34, half - .1, 0, .95, w - .13, w + .13, ON); m.glow('#ffe2b4').box(half - .345, half - .095, .74, .86, w - .135, w + .135, FRONT | BACK | LEFT | RIGHT); } });
+  for (const {from, to, half, edge} of docks) m.abroad(from[0], from[1], Math.atan2(to[0] - from[0], to[1] - from[1]), () => { const long = Math.hypot(to[0] - from[0], to[1] - from[1]) + half; m.bump(-half, half, -.3, .004, long - half - .5, long); deck(m, {to: long, half, every: 4.8, above: {each: 2, high: 1}}); ramp(m, half, edge); for (let w = 6; w < long; w += 14.4) m.pool(0, .012, w, 3.6, .35, half); for (let w = 9.6; w < long; w += 19.2) { m.paint(BLUE); m.block(half - .34, half - .1, 0, .95, w - .13, w + .13, ON); m.glow('#ffe2b4').box(half - .345, half - .095, .74, .86, w - .135, w + .135, FRONT | BACK | LEFT | RIGHT); } });
 }
 
 /** The office of the harbour master: two floors, a red roof, a glazed look-out on top. */
 function office(m) {
   const {near} = m, A = 4.8, B = 3.6, F = 3.2, H = 6.5;
   m.within(-13, 0, -5.5, 0, () => {
-    m.bump(-A, A, -.5, H + 3, -B, B); m.foot([[-A, -B], [A, -B], [A, B], [-A, B]], 0, .8);
+    m.bump(-A, A, -.5, H + 3, -B, B); m.foot([[-A, -B], [A, -B], [A, B], [-A, B]], .02, .8);
     const face = (half, w, list, door) => {
       m.paint(WHITE).pierced(-half, half, 0, F, w - .3, w, list.map(u => ({u, half: door === u ? .62 : .55, sill: door === u ? .16 : .95, spring: door === u ? 2.35 : 2.25, rise: door === u ? 0 : 0})), {back: false}); m.pierced(-half, half, F, H, w - .3, w, list.map(u => ({u, half: .55, sill: .9, spring: 2.2})), {back: false});
       for (const u of list) for (const v of [0, F]) { const isDoor = v === 0 && door === u; if (isDoor) { m.paint(BLUE).box(u - .62, u + .62, .16, 2.35, w - .2, w - .16, FRONT); if (near) { m.window('dark', BLUE, 3).wall(u - .36, 1.2, u + .36, 2.1, w - .15, [.1, .3, .9, .7]); m.paint(LOOK.chrome).box(u + .42, u + .54, 1.08, 1.12, w - .16, w - .1, ON | BOTTOM); } m.paint(LOOK.granite).stairs(u - .95, u + .95, 0, .16, w - .2, w + .7, 1); continue; }
@@ -37,7 +40,7 @@ function office(m) {
 function boathouse(m, quay) {
   const {near} = m, A = 4.2, B0 = -9, B1 = 3.5, H = 3.7, TOPV = 6;
   m.within(15.5, 0, 0, 0, () => {
-    m.bump(-A, A, -.5, TOPV, B0, B1 - .1); m.foot([[-A, B0], [A, B0], [A, B1], [-A, B1]], 0, .8);
+    m.bump(-A, A, -.5, TOPV, B0, B1 - .1); m.foot([[-A, B0], [A, B0], [A, B1], [-A, B1]], .02, .8);
     const gable = (w, holes) => { m.paint(PINE).pierced(-A, A, 0, H, w - .25, w, holes, {back: false}); m.sheet([[-A, H], [A, H], [0, TOPV]], w); if (near) { m.paint(PINE, .82); for (let u = -A + .1; u < A; u += .28) { const top = H + (TOPV - H) * (1 - Math.abs(u) / A), hole = holes.find(h => Math.abs(u - h.u) < h.half + .02); m.box(u - .025, u + .025, hole ? hole.spring + .02 : .2, top - .06, w, w + .018, FRONT | LEFT | RIGHT); } } };
     gable(B1, [{u: 0, half: 2.3, spring: 3.1}]); m.within(0, 0, 0, Math.PI, () => gable(-B0, [])); for (const s of [-1, 1]) m.within(0, 0, 0, s * Math.PI / 2, () => { const [a, b] = s < 0 ? [B0, B1] : [-B1, -B0]; m.paint(PINE).pierced(a, b, 0, H, A - .2, A, [.2, .5, .8].map(t => ({u: a + (b - a) * t, half: .7, sill: 1.5, spring: 2.6})), {back: false}); for (const t of [.2, .5, .8]) { const u = a + (b - a) * t; m.window('loft', LOOK.white, 5).wall(u - .7, 1.5, u + .7, 2.6, A - .14, [.1, .3, .9, .7]); if (near) { m.paint(LOOK.white); m.box(u - .8, u + .8, 1.4, 1.5, A - .02, A + .08, ON | BOTTOM); m.box(u - .8, u + .8, 2.6, 2.7, A - .02, A + .06, ON | BOTTOM); for (const k of [-.75, .75]) m.box(u + k - .05, u + k + .05, 1.5, 2.6, A - .02, A + .05, FRONT | LEFT | RIGHT); } } });
     // Stone below, white trim, the open door with darkness in it.

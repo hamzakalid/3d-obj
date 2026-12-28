@@ -31,7 +31,7 @@ const placed = (s, {sway = 0, bob = 0, reach = null} = {}) => Fn(() => {
   if (sway) {
     const t = s.now, gust = sin(t.mul(.31).add(at.x.mul(.021)).add(at.z.mul(.017))).mul(.35).add(.65), beat = t.mul(1.25).add(own.x.mul(30));
     const push = vec3(sin(beat.add(w.y.mul(.35))), sin(beat.mul(1.37).add(w.x.mul(1.1)).add(w.z)).mul(.35), sin(beat.mul(.83).add(w.x.mul(.4))));
-    w.addAssign(push.mul(tone.a).mul(gust).mul(s.wind).mul(sway));
+    w.addAssign(push.mul(tone.a).mul(gust).mul(s.wind).mul(uniform(sway))); // a uniform, so that all plants share their shaders
   }
   return w;
 })();

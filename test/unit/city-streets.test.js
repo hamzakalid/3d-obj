@@ -46,3 +46,8 @@ test('every cell gives whole, finite meshes within the budget', () => {
   }
   assert.ok(far < 400000, `${far} triangles for the whole town from afar`);
 });
+
+test('the quick way to ask for the lake says what the plan says', () => {
+  const {land} = plan, slow = Object.getPrototypeOf(land).toLake.bind(land);
+  for (let x = -240; x < 20; x += 3.7) for (let z = -350; z < -140; z += 3.7) { const a = slow(x, z), b = land.toLake(x, z); assert.ok(a === -99 || Math.abs(a - b) < 1e-9, `${x},${z}: ${a}, ${b}`); }
+});
