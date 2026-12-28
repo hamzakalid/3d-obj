@@ -2,12 +2,12 @@
 // ratio, pixels: of the finished picture, at most, against one of the page's own size and in all; scale: how much smaller the town is drawn; page: of the picture that a passer-by wears;
 // skins, bumps: of the pictures of the player's own person, shelf: bytes of clothes kept for the next time.
 export const LEVELS = {
-  low: {id: 'low', ratio: 2, pixels: 1.5e6, scale: .75, page: 256, edges: 'msaa', contact: false, glow: false, mirror: false, textures: 256, skins: 1024, bumps: 512, shelf: 24e6, near: 40, things: 60, crowd: 40, around: 55, cars: 16, drive: 130, others: 12, sky: 64,
-    shadows: [{reach: 28, pixels: 1024, every: 2}, {reach: 160, pixels: 1024, every: 0}]},
-  middle: {id: 'middle', ratio: 1.25, pixels: 2.4e6, scale: 1, page: 256, edges: 'fxaa', contact: false, glow: true, mirror: true, textures: 512, skins: 1024, bumps: 1024, shelf: 64e6, near: 64, things: 95, crowd: 90, around: 80, cars: 32, drive: 190, others: 24, sky: 128,
-    shadows: [{reach: 16, pixels: 1536, every: 1}, {reach: 64, pixels: 1536, every: 3}, {reach: 240, pixels: 1536, every: 0}]},
-  high: {id: 'high', ratio: 1.75, pixels: 4.5e6, scale: 1, page: 512, edges: 'smaa', contact: true, glow: true, mirror: true, textures: 512, skins: 2048, bumps: 2048, shelf: 128e6, near: 90, things: 140, crowd: 150, around: 95, cars: 48, drive: 240, others: 40, sky: 128,
-    shadows: [{reach: 16, pixels: 2048, every: 1}, {reach: 64, pixels: 2048, every: 3}, {reach: 260, pixels: 2048, every: 0}]}
+  low: {id: 'low', ratio: 2, pixels: 1.5e6, scale: .75, page: 256, edges: 'msaa', contact: 0, glow: false, mirror: false, textures: 256, skins: 1024, bumps: 512, shelf: 24e6, near: 40, things: 60, crowd: 40, around: 55, cars: 16, drive: 130, others: 12, sky: 64,
+    shadows: [{reach: 20, pixels: 1024, every: 2}, {reach: 150, pixels: 1024, every: 0}]},
+  middle: {id: 'middle', ratio: 1.25, pixels: 2.4e6, scale: 1, page: 256, edges: 'fxaa', contact: 6, glow: true, mirror: true, textures: 512, skins: 1024, bumps: 1024, shelf: 64e6, near: 64, things: 95, crowd: 90, around: 80, cars: 32, drive: 190, others: 24, sky: 128,
+    shadows: [{reach: 16, pixels: 1536, every: 1, blur: .13}, {reach: 64, pixels: 1536, every: 3}, {reach: 240, pixels: 1536, every: 0}]},
+  high: {id: 'high', ratio: 1.75, pixels: 4.5e6, scale: 1, page: 512, edges: 'smaa', contact: 9, glow: true, mirror: true, textures: 512, skins: 2048, bumps: 2048, shelf: 128e6, near: 90, things: 140, crowd: 150, around: 95, cars: 48, drive: 240, others: 40, sky: 128,
+    shadows: [{reach: 16, pixels: 2048, every: 1, blur: .13}, {reach: 64, pixels: 2048, every: 3}, {reach: 260, pixels: 2048, every: 0}]}
 };
 const ORDER = ['low', 'middle', 'high'];
 

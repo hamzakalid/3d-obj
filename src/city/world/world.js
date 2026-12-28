@@ -1,6 +1,7 @@
 // The town that is seen: sky, light, houses, streets, water, and how the picture is made.
 import * as THREE from 'three/webgpu';
 import {float, pmremTexture, texture, uniform, vec3} from 'three/tsl';
+import {Contact} from './contact.js';
 import {LampLight} from './lamps.js';
 import {loadLayers, loadPicture} from './pictures.js';
 import {Picture} from './picture.js';
@@ -11,7 +12,7 @@ import {inset} from './house.js';
 import {MAP, bedBox, softShores} from './shores.js';
 import {Skins} from './skins.js';
 import {Sky} from './sky.js';
-import {cityLight, cutMaterial, surfaceMaterial} from './surface-material.js';
+import {amongHouses, cityLight, cutMaterial, surfaceMaterial} from './surface-material.js';
 import {FULL, SIMPLE, Town} from './town.js';
 import {COURT, MIRRORED, lampsInWater, water} from './water.js';
 
@@ -20,7 +21,7 @@ const FIRST = 15.3; // o'clock: whoever comes is seen in the sun while choosing,
 
 export class World {
   constructor(city) {
-    Object.assign(this, {city, viewer: {position: new THREE.Vector3()}, light: cityLight(), ready: false});
+    Object.assign(this, {city, viewer: {position: new THREE.Vector3()}, light: cityLight(), ready: false, eye: {now: 0, shade: 0, wait: 0}});
     city.solids.ground = softShores(city.plan).ground;
   }
 
@@ -43,8 +44,9 @@ export class World {
     this.sky.set(this.hour, true);
     const [x0, z0, x1, z1] = plan.box, wide = Math.max(x1 - x0, z1 - z0) + 2 * MAP.margin, one = bytes => { const t = new THREE.DataTexture(new Uint8Array(bytes), 1, 1); t.needsUpdate = true; return t; }, bed = bedBox(plan);
     const maps = this.maps = {albedo: skins.albedo, relief: skins.relief, rooms, signs, noise, things, sky: this.sky.target.texture, land: texture(one([0, 0, 0, 255])), bed: texture(one([0, 0, 255, 0])), bedBox: uniform(new THREE.Vector3(bed.left, bed.top, bed.side)), fill: this.sky.fill, skylight: this.sky.skylight, box: uniform(new THREE.Vector4(x0 - MAP.margin, z0 - MAP.margin, wide, wide)), sea: float(plan.sea), lake: float(plan.land.lakeLevel)};
+    scene.environmentNode = amongHouses(scene.environmentNode, maps);
     this.materials = {surface: surfaceMaterial(maps, this.light), fading: surfaceMaterial(maps, this.light, {fading: true}), cut: cutMaterial(maps)};
-    this.lamps = new LampLight([x0 - 100, z0, x1, z1 + 95], 1100); // with the piers
+    this.lamps = new LampLight([x0 - 100, z0, x1, z1 + 95], 1100, small ? [2, 1] : [4, 2]); // with the piers
     this.lamps.color.setRGB(.95, 1.02, 1.2); // together they would paint the town orange
     scene.add(this.lamps);
     this.shadows = ringShadows(this.sky.sun, this.viewer, level.shadows);
@@ -66,7 +68,7 @@ export class World {
     await this.town.start(start);
     this.town.bed().then(({bytes, size}) => { const t = new THREE.DataTexture(bytes, size, size); Object.assign(t, {magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, needsUpdate: true, onUpdate: () => { t.image.data = null; }}); maps.bed.value = t; });
     for (const t of plan.things) if (t.kind.startsWith('lamp') || t.kind === 'walllamp') { // a bright pool below the lamp, and a wide faint one
-      const [x, z] = t.at, big = t.kind === 'lamp', color = big ? [1, .82, .6] : [1, .74, .46]; this.lamps.add(x, z, big ? 8.5 : 6, color, .9); this.lamps.add(x, z, big ? 18 : 12, color, .42);
+      const [x, z] = t.at, big = t.kind === 'lamp', color = big ? [1, .82, .6] : [1, .74, .46]; this.lamps.hang(x, plan.ground(x, z) + (big ? 6.8 : t.kind === 'walllamp' ? 2.7 : 3.4), z, big ? 8.5 : 6, color);
     }
 
     { const [x, z] = plan.things.find(t => t.kind === 'fountain').at; this.lamps.add(x, z, 46, [1, .86, .68], .34); this.lamps.add(x, z, 11, [.72, .95, 1], .55); } // the square is wide and has its lamps along the edge: the fountain lights the middle
@@ -76,6 +78,7 @@ export class World {
       try { const Part = await load(); this[name] = new Part(city, this); await this[name].init(start); } catch (error) { console.error(`city: ${name}`, error); this[name] = null; }
     }
 
+    this.contact = new Contact(city, this);
     this.lamps.done((x, z) => plan.land.height(x, z));
     this.glints = lampsInWater(plan.things.filter(t => t.kind === 'lamp' || t.kind === 'lampold').map(({kind, at: [x, z]}) => [x, plan.ground(x, z) + (kind === 'lamp' ? 7 : 3.5), z, +(kind !== 'lamp')]), this.light); scene.add(this.glints);
     note('here');
@@ -171,11 +174,22 @@ export class World {
     if (this.weather.rain || this.light.wet.value || this.sky.cloud) this.soak(dt);
     this.sights?.update(dt, viewer.position);
     this.things?.update(dt, viewer.position);
+    this.contact.update();
+    if (this.light.night.value > 0) this.lamps.near(camera.position, city.traffic?.fleet?.list);
     this.shadows.update();
+    this.look(dt);
+  }
+
+  /** Eyes get used to the light: whoever steps into the shade of a house sees more there after a second or two, and the sunny side is brighter for it. */
+  look(dt) {
+    const {city, sky, eye} = this, {camera: {position: p}} = city;
+    if ((eye.wait -= dt) <= 0) { eye.wait = .3; eye.shade = sky.elevation > 3 && city.solids.ray(p, V.copy(sky.toSun.value).multiplyScalar(70).add(p), .05) < 1 ? 1 : 0; }
+    eye.now += (eye.shade - eye.now) * (dt > .5 ? 1 : Math.min(1, dt / 1.4));
+    city.renderer.toneMappingExposure = sky.exposure * (1 + .22 * eye.now * Math.min(1, Math.max(0, (sky.elevation - 3) / 10)));
   }
 
   draw() { if (this.ready) this.picture.render(); }
 
-  dispose() { this.skins?.dispose(); this.sights?.dispose?.(); this.things?.dispose?.(); this.town?.dispose(); this.picture?.dispose(); }
+  dispose() { this.contact?.dispose(); this.skins?.dispose(); this.sights?.dispose?.(); this.things?.dispose?.(); this.town?.dispose(); this.picture?.dispose(); }
 }
 export {MIRRORED};

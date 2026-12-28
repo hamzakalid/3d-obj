@@ -110,7 +110,7 @@ export class Sky {
     this.sun.intensity = (moon > 0 ? .55 * moon : 7.5 * shine) * (1 - .88 * this.cloud);
     this.direction = source.clone();
     this.sun.position.copy(source).multiplyScalar(400);
-    this.renderer.toneMappingExposure = table(EXPOSURE, e);
+    this.renderer.toneMappingExposure = this.exposure = table(EXPOSURE, e);
     const g = table(GROUND, e); this.floor.value.setRGB(g, g * .92, g * .82);
     if (force || !this.drawnFor || this.drawnFor.angleTo(sun) > .012) { this.draw(); (this.drawnFor ??= new THREE.Vector3()).copy(sun); }
   }

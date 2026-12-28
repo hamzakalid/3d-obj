@@ -5,7 +5,7 @@
 // gradient; small numbers per corner travel as normalised bytes; tables are textures, not uniform arrays.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, abs, attribute, cameraPosition, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalize, pmremTexture, positionWorld, pow, property, reflect, screenCoordinate,
+  Fn, If, abs, attribute, cameraPosition, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, interleavedGradientNoise, ivec2, length, log2, max, min, mix, normalWorld, normalize, pmremTexture, positionLocal, positionWorld, pow, property, reflect, screenCoordinate,
   sin, smoothstep, sqrt, step, texture, textureLoad, uniform, varying, vec2, vec3, vec4
 } from 'three/tsl';
 import {KIND} from './shape.js';
@@ -46,12 +46,21 @@ const over = (x, edge, px) => clamp(x.sub(edge).div(px).add(.5), 0, 1);
 /** The map of the land (shores.js) at a place: r metres into a path, g height of the ground under water, b nearness of a kerb. */
 export const landAt = (maps, at) => { const m = maps.land.sample(at.sub(maps.box.xy).div(maps.box.zw)).level(0), {edge, low, high} = MAP; return {path: m.r.mul(255).sub(128).div(edge), under: m.g.mul(high - low).add(low), kerb: m.b}; };
 
+/**
+ * How the light of the whole sky arrives among houses: less of it at the foot of a wall and in a narrow street, more of it the higher one is, and more from above than from
+ * the side, where walls stand in its way. Around every lit thing in the town, so that people and cars have form in the shade, too.
+ */
+export const amongHouses = (around, maps) => {
+  const place = positionWorld.xz.add(normalWorld.xz.mul(3)), open = maps.land.sample(place.sub(maps.box.xy).div(maps.box.zw)).level(0).a, down = mix(.6, 1, open);
+  return around.mul(mix(down, 1, smoothstep(1, 17, positionWorld.y))).mul(mix(.72, 1.12, normalWorld.y.mul(.5).add(.5)));
+};
+
 /** maps: {albedo, relief: texture nodes of arrays; land: texture node; box: uniform, corner and size of the land's map; rooms: DataArrayTexture; signs, noise: Texture; sky: PMREM texture}; light: cityLight(). */
 export function surfaceMaterial(maps, light, {fading = false} = {}) {
   const m = new THREE.MeshStandardNodeMaterial(), table = tableTexture(), row = (r, i) => textureLoad(table.texture, ivec2(int(i), r));
   const corner = attribute('look', 'vec4').mul(255).add(.5), flat = varying(corner, 'vLook').setInterpolation(THREE.InterpolationSamplingType.FLAT);
   const uv = varying(attribute('uv', 'vec2'), 'vUv'), tint = varying(attribute('tint', 'vec4'), 'vTint'), upright = varying(attribute('normal', 'vec3'), 'vNormalW');
-  const relief = property('vec3', 'cityNormal'), rough = property('float', 'cityRough'), metal = property('float', 'cityMetal'), glow = property('vec3', 'cityGlow'), sky = property('float', 'citySky');
+  const relief = property('vec3', 'cityNormal'), rough = property('float', 'cityRough'), metal = property('float', 'cityMetal'), glow = property('vec3', 'cityGlow'), sky = property('float', 'citySky'), own = property('float', 'cityOwnShade');
 
   m.colorNode = Fn(() => {
     const given = floor(flat.x), turned = given.greaterThan(TURNED - .5), layer = given.sub(turned.select(TURNED, 0)).toVar(), kind = floor(flat.y), line = int(flat.z), seed = floor(flat.w);
@@ -66,7 +75,7 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
     const down = vec2(place.x, level.select(place.y, place.y.negate())).toVar(), at = turned.select(down.yx, down).div(about.x).toVar(), skin = maps.albedo.sample(at).depth(int(layer)).toVar(), bumps = maps.relief.sample(at).depth(int(layer)).rgb.toVar();
     const wide = texture(maps.noise, place.mul(vec2(.043, .031))).rgb, streak = texture(maps.noise, place.mul(vec2(.61, .043)).add(seed.mul(.137))).g;
     const weather = level.select(mix(.92, 1.06, wide.r), mix(.8, 1.14, wide.r)).mul(level.select(mix(.92, 1.05, wide.b), mix(.8, 1.08, streak)));
-    sky.assign(tint.a); glow.assign(vec3(0)); metal.assign(layer.equal(S.metal_brushed).select(.8, 0));
+    sky.assign(tint.a); own.assign(1); glow.assign(vec3(0)); metal.assign(layer.equal(S.metal_brushed).select(.8, 0));
     const pool = float(0).toVar(), holds = float(0).toVar(), dx = dFdx(at), dy = dFdy(at), kerb = float(0).toVar();
     If(abs(kind.sub(KIND.ground)).lessThan(.5), () => {
       const here = positionWorld.xz, shows = seed, second = float(line).toVar(), land = landAt(maps, here), base = about.x;
@@ -77,7 +86,7 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
         const t = smoothstep(.62, .3, abs(fract(n).mul(2).sub(1))).toVar(); c.assign(mix(c, c2, t)); r.assign(mix(r, r2, t));
       });
       hidden(layer, about, skin, bumps);
-      kerb.assign(land.kerb); holds.assign(1);
+      kerb.assign(land.kerb); holds.assign(1); own.assign(level.select(0, 1));
       // No lawn is of one green.
       If(layer.equal(S.grass_lawn).or(layer.equal(S.grass_dry)), () => { holds.assign(.15); skin.rgb.mulAssign(mix(vec3(.84, .9, .8), vec3(1.14, 1.08, .94), smoothstep(.15, .85, wide.g.mul(.5).add(wide.b.mul(.5))))); });
       If(shows.greaterThan(.5), () => {
@@ -178,6 +187,9 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
   m.normalNode = normalize(relief.transformDirection(cameraViewMatrix));
   m.aoNode = sky;
   m.emissiveNode = glow;
+  // Streets throw no shadow, so nothing on them has to be kept from shading itself and shadows begin right at the feet: for the picture of the shadows the ground lies far below.
+  m.ownShade = own;
+  m.castShadowPositionNode = Fn(() => { const p = positionLocal.toVar(); p.y.subAssign(attribute('normal', 'vec3').y.greaterThan(.9).and(abs(floor(corner.y).sub(KIND.ground)).lessThan(.5)).select(90, 0)); return p; })();
   if (fading) { // while one mesh of a cell gives way to another: userData.fade 0..1 shows that share of the pixels, -fade the other ones
     const share = uniform(1).onObjectUpdate(({object}) => object.userData.fade ?? 1), noise = interleavedGradientNoise(screenCoordinate);
     m.maskNode = share.greaterThanEqual(0).select(noise.lessThan(share), noise.greaterThanEqual(share.negate()));
@@ -209,6 +221,7 @@ export function cutMaterial(maps) {
   })();
   m.roughnessNode = rough;
   m.metalnessNode = metal;
+  m.ownShade = varying(attribute('normal', 'vec3')).y.lessThan(.9).select(1, 0);
   m.name = 'city railings and paint';
   return m;
 }

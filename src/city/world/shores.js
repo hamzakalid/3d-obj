@@ -88,8 +88,10 @@ export function mapOfLand(plan, islands) {
     }
   }
   for (const line of islands) lines(line, true, kerb, (o, d) => { bytes[o + 2] = Math.max(bytes[o + 2], 255 * (1 - d / kerb)); });
+  for (const {poly} of plan.plots) lines(poly, true, OPEN, (o, d) => { bytes[o + 3] = Math.min(bytes[o + 3], 255 * Math.sqrt(d / OPEN)); }); // how much of the sky houses leave free, see amongHouses() of surface-material.js
   return {bytes, size, box: [left, top, left + side, top + side]};
 }
+const OPEN = 13; // metres from a wall at which it takes nothing of the sky away any more
 
 
 /** The picture that only the water reads. margin: metres beyond the coast; low, high: of the ground under water; reach: metres up to which solid things are told; slope: of the beach at the water's edge. */

@@ -7,9 +7,9 @@ import {boxBlur} from 'three/addons/tsl/display/boxBlur.js';
 import {fxaa} from 'three/addons/tsl/display/FXAANode.js';
 import {smaa} from 'three/addons/tsl/display/SMAANode.js';
 
-/** scale: of the picture's size; contact: soft darkness where things meet; edges: 'msaa' (phones: cheap there), 'fxaa', 'smaa'. See LEVELS in core/level.js. */
+/** scale: of the picture's size; contact: soft darkness where things meet, 0 or how often it looks around for it; edges: 'msaa' (phones: cheap there), 'fxaa', 'smaa'. See LEVELS in core/level.js. */
 export class Picture {
-  constructor(renderer, scene, camera, {contact = true, glow = true, edges = 'fxaa', scale = 1} = {}) {
+  constructor(renderer, scene, camera, {contact = 9, glow = true, edges = 'fxaa', scale = 1} = {}) {
     this.pipeline = new THREE.RenderPipeline(renderer);
     this.pipeline.outputColorTransform = false; // done below, before the edges are smoothed
     this.scene = pass(scene, camera, {samples: edges === 'msaa' ? 4 : 0});
@@ -18,7 +18,7 @@ export class Picture {
     this.contact = uniform(1);
     if (contact) {
       const depth = this.scene.getTextureNode('depth'), dark = this.ao = ao(depth, null, camera);
-      dark.resolutionScale = .5; dark.samples.value = 9; dark.radius.value = .9; dark.thickness.value = 1.2; dark.distanceExponent.value = 1.4;
+      dark.resolutionScale = .5; dark.samples.value = contact; dark.radius.value = .9; dark.thickness.value = 1.2; dark.distanceExponent.value = 1.4;
       const soft = boxBlur(dark.getTextureNode(), {size: 1, separation: 1});
       out = vec4(out.rgb.mul(mix(float(1), soft.r, this.contact.mul(.85))), 1);
     }
