@@ -11,7 +11,7 @@ import {InHand, Show} from './fight-show.js';
 
 const HOLY = 34; // metres around the mosque where nobody strikes anybody
 const CLIPS = ['fight-stance', 'punch', 'punch-cross', 'kick-front', 'kick-side', 'kick-roundhouse', 'kick-spin', 'hurt', 'roll', 'shield', 'point', 'sleep', 'burpees'];
-const FRAME = {far: 3.5, high: 1.5, side: .34, fov: 55, swing: 0}, AIM = {far: 1.7, high: 1.58, side: 0, fov: 46, swing: 0}, LEFT = .64, LOW = {far: 3.6, high: .9, side: 0, fov: 52, swing: 0};
+const FRAME = {far: 3.4, high: 1.55, side: .85, fov: 54, swing: 0}, AIM = {far: 1.7, high: 1.58, side: 0, fov: 46, swing: 0}, LEFT = .64, LOW = {far: 3.6, high: .9, side: 0, fov: 52, swing: 0};
 const ROLL = {from: .12, to: 1.4, rate: 1.4, fast: 4.3}, ARM = [1, 1.15], TENSE = 4, LIES = 3.1, GUARD = .18; // seconds that the fists stay up afterwards, that one lies there; share of a blow that gets through
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -61,8 +61,9 @@ export class Fight {
   takes(dt, keys) {
     const {play, bout} = this, {walker, body} = play, {mover} = body ?? {}; if (!mover) return false;
     if (this.out) return this.lie(dt);
+    if (this.wakes > 0) { this.wakes -= dt; if (this.wakes <= 0) mover.stop(); return this.stand(dt); } // gets up again
     if (!walker.standing || !['move', 'act'].includes(mover.state)) { bout.stop(); this.roll = null; this.light = null; return false; }
-    if (play.time0 === undefined) { play.time0 = 0; setTimeout(() => this.learn(), 4000); }
+    this.later ??= setTimeout(() => this.learn(), 4000);
     if (this.roll) return this.rolls(dt);
     if (this.aims) return this.aim(dt, keys);
     const events = bout.update(dt); for (const e of events) this[e](keys);
@@ -70,8 +71,9 @@ export class Fight {
     if (this.blocks) return this.block(dt, keys);
     if (this.guarded) { this.guarded = false; this.stance(); play.doing = null; }
     if (this.shove) { const moves = keys.x || keys.y; if (!moves) { this.stand(dt, {frame: this.hot ? FRAME : null}); return true; } }
+    const still = !(Math.hypot(keys.x, keys.y) > .05) && !keys.jump; if (this.brawl?.list.size) { this.tense = Math.max(this.tense, .6); if (still && mover.state === 'move' && walker.pace < .4 && !this.light) this.stance(); }
     // With the fists up, as long as nobody walks on.
-    if (this.tense > 0 && !this.light && !(Math.hypot(keys.x, keys.y) > .05) && mover.state === 'act') { const foe = pick(this.others(4), walker.at, walker.heading, 4, 3.2); this.stand(dt, {face: foe ? Math.atan2(foe.x - walker.at.x, foe.z - walker.at.z) : null, soft: 5}); return true; }
+    if (this.tense > 0 && !this.light && still && mover.state === 'act') { const foe = pick(this.others(4), walker.at, walker.heading, 4, 3.2); this.stand(dt, {face: foe ? Math.atan2(foe.x - walker.at.x, foe.z - walker.at.z) : null, soft: 5}); return true; }
     return false;
   }
 
@@ -106,11 +108,13 @@ export class Fight {
   strike(dt) {
     const {bout, target, play: {walker: {at, heading}}} = this, {move, soon} = bout; let face = this.face, vx = 0, vz = 0;
     if (!this.noiseAt && soon < .12) { this.noiseAt = true; this.noise('swing', at); }
-    if (target) { this.follow(target); face = Math.atan2(target.x - at.x, target.z - at.z); if (soon > 0) { const v = clamp((far(target, at) - move.far + .06) / Math.max(.09, soon), -1.2, 5.5); vx = Math.sin(face) * v; vz = Math.cos(face) * v; } }
+    if (target) { this.follow(target); this.turnsTo(target, dt); face = Math.atan2(target.x - at.x, target.z - at.z); if (soon > 0) { const v = clamp((far(target, at) - move.far + .06) / Math.max(.09, soon), -1.2, 5.5); vx = Math.sin(face) * v; vz = Math.cos(face) * v; } }
     else if (soon > 0) { vx = Math.sin(heading) * 1.1; vz = Math.cos(heading) * 1.1; }
     if (this.layer) { this.layer.time = bout.time; this.layer.rate = 0; } // the picture and the rules by the same clock
     return this.stand(dt, {face, vx, vz, soft: 18});
   }
+  /** Whoever does not turn the view by hand sees whom they fight. */
+  turnsTo({x, z}, dt) { const {play: {view, walker: {at}}} = this, off = wrap(Math.atan2(x - at.x, z - at.z) - view.around); if (view.idle > .6 && Math.abs(off) > .5) view.around += off * (1 - Math.exp(-2.4 * dt)); }
   /** Where somebody is now who was looked for before. */
   follow(one) { const now = one.p ?? one.person; if (now) { one.x = now.x; one.y = now.y; one.z = now.z; } }
   hit() {
@@ -126,7 +130,7 @@ export class Fight {
     const spot = {x: one.x - way.x * .2, y: one.y + high, z: one.z - way.z * .2}; this.tense = TENSE;
     if (how === 'fists') { this.city.still = .05 + .03 * shake; this.shake = Math.max(this.shake, shake); this.noise('punch', spot); show.hit(spot, way, shake); } else show.puff(spot, {n: 5, way, size: .2, life: .4});
     if (one.p) {
-      const hit = people.passers.strike(one.p, at, much, push); if (!hit) return; if (hit.dead) this.thuds.push({p: one.p, left: .5}); else if (how === 'fists' && one.p.id % 5 > 1) this.angers(one.p);
+      const hit = people.passers.strike(one.p, at, much, push); if (!hit) return; if (hit.dead) this.thuds.push({p: one.p, left: .5}); else if (how === 'fists' && one.p.id % 5 > 2) this.angers(one.p);
       this.stir(one.p, how === 'fists' ? 13 : 34);
     } else if (one.id === BOSS && boss?.struck) boss.struck(much, at, push);
     else { one.person.mover.act('hurt', {once: true}); one.person.tilt = -.6; } // somebody who plays: only here, and nothing is taken from them
@@ -160,7 +164,7 @@ export class Fight {
   }
   lie(dt) {
     const {out, play, play: {walker, body}} = this; out.time += dt; this.stand(dt, {frame: LOW}); if (out.time > .45 && !out.thud) { out.thud = true; this.noise('fall', walker.at); this.show.thud(walker.at); this.shake = 1; }
-    if (out.time > LIES && !out.moved) { out.moved = true; play.dip(() => { const spot = this.quiet(); body.rag = null; body.mover.layers = []; body.mover.state = 'move'; walker.put(spot.x, spot.z, spot.heading); play.view.around = spot.heading; this.health.whole(); this.out = null; play.doing = null; this.hud?.out(false); }); }
+    if (out.time > LIES && !out.moved) { out.moved = true; play.dip(() => { const spot = this.quiet(); body.rag = null; body.mover.layers = []; body.mover.state = 'move'; walker.put(spot.x, spot.z, spot.heading); play.view.around = spot.heading; this.health.whole(); this.out = null; play.doing = null; this.hud?.out(false); if (body.mover.clip('burpees')) { this.put('burpees', .05, 1, .01); this.wakes = .95; this.tells('rises', .95); } }); }
     return true;
   }
   /** A place on the pavement not far away where nobody waits for them. */
@@ -241,5 +245,5 @@ export class Fight {
     const {pads, on, play: {input}} = this; [[7, 'hit'], [11, 'kick']].forEach(([i, name]) => { const down = (pad.buttons[i]?.value ?? 0) > .4 || Boolean(pad.buttons[i]?.pressed); if (down && !pads[i] && on && input.active) { input.kind = 'pad'; this.press(name); } pads[i] = down; });
     this.padGuard = on && input.active && (pad.buttons[6]?.value ?? 0) > .4;
   }
-  dispose() { this.away.abort(); this.hud?.dispose(); this.show.dispose(); this.gun.dispose(); }
+  dispose() { clearTimeout(this.later); this.away.abort(); this.hud?.dispose(); this.show.dispose(); this.gun.dispose(); }
 }
