@@ -1,11 +1,11 @@
 // Where the camera stands: behind whoever is played, nearer when something is between, or where their eyes are. It never jumps, and moves in the same way at any number of pictures a second.
 import {Crowns, entry} from './crowns.js';
 import {Spring, Turn} from './springs.js';
-import {sweep} from './sweep.js';
+import {span, sweep, touches} from './sweep.js';
 
 const mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = d => Math.atan2(Math.sin(d), Math.cos(d));
 const KINDS = ['near', 'far', 'eyes'], AWAY = {near: 1, far: 1.8, eyes: 1}, EYES = 68; // degrees one sees with one's own eyes
-const WHISKERS = [[.2, .7], [-.2, .7], [.45, .35], [-.45, .35]]; // directions beside the camera that already count a little: it comes nearer before a corner is in the way
+const WHISKERS = [[.2, 0, .7], [-.2, 0, .7], [.45, 0, .35], [-.45, 0, .35], [0, .2, .6], [0, -.2, .45]]; // directions beside, above and below the camera that already count a little: it comes nearer before a corner is in the way
 const SOON = .16; // seconds: where the hand will have turned the camera by then counts, too
 const BODY = [[.55, .55], [1.5, .7]], CAR = [[.8, 1.5]]; // round things that stand for them: height and radius
 const THICK = .19, THIN = .125, UNSEEN = 5; // the camera is a ball of that radius, and at the very least of that one, as wide as what it shows right before it; the layer of things that only throw a shadow
@@ -13,7 +13,9 @@ const LEAST = .06, WALL = .9, POLE = .36, HIDDEN = .5; // metres: how near it co
 const IN = 16, OUT = 3.2, HOLD = .22; // how quickly it comes nearer and goes back, and for how many seconds the way has to be free before that
 const ROPE = .04, TRAIL = 18, LEAD = .2, FALL = 1.2; // metres somebody moves before the camera does; how closely it follows; seconds it sees ahead of whoever walks across the picture; metres it may be above whoever falls
 const AIM = {far: .52, side: .2, high: .06, fov: 10}, FRAMED = ['far', 'high', 'side', 'fov', 'swing', 'low', 'top'];
-const across = s => Math.max(s.box[2] - s.box[0], s.box[3] - s.box[1]), walls = s => across(s) >= WALL, trunks = s => across(s) < WALL && across(s) >= POLE, thin = s => across(s) < WALL;
+const across = s => Math.max(s.box[2] - s.box[0], s.box[3] - s.box[1]), area = s => { const {p} = s; let sum = 0; if (p) for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) sum += p[j] * p[i + 1] - p[i] * p[j + 1]; return Math.abs(sum) / 2; };
+const BOARD = .3, sizes = new WeakMap(), board = s => { let is = sizes.get(s); if (is === undefined) sizes.set(s, is = Boolean(s.p) && across(s) < 3 && area(s) < BOARD); return is; }; // square metres: notice boards and the backs of benches are passed like trunks
+const thin = s => across(s) < WALL || board(s), walls = s => !thin(s), trunks = s => thin(s) && across(s) >= POLE;
 
 export class View {
   /** around: the direction one looks in (a heading), up: how far from above. */
@@ -71,15 +73,20 @@ export class View {
     // Over the shoulder, softly behind them and a little ahead of where they go, unless a wall is there.
     const aside = (f.side + AIM.side * aim * (f.side > .02 ? 1 : 0)) * hand, beside = {x: mid.x - c * aside, y: over.y, z: mid.z + n * aside}, out = Math.hypot(beside.x - over.x, beside.z - over.z) > .02, room = out ? sweep(solids, over, beside, THICK + .05, walls) : 1;
     this.side = Math.min(room < 1 ? sweep(solids, over, beside, THIN, walls) : 1, go('room', room, room < s.room.value ? 14 : 4));
-    eye.x = mix(over.x, beside.x, this.side); eye.y = over.y; eye.z = mix(over.z, beside.z, this.side);
-
-    const far = f.far * go('near', this.near) * mix(1, AIM.far, aim), sea = Math.max(plan.sea, plan.land.toLake(at.x, at.z) > -9 ? plan.land.lakeLevel : -Infinity) + .3, sinks = Math.sin(this.up) < 0 ? Math.max(0, (eye.y - sea) / (-Math.sin(this.up) * far)) : 1;
-    const to = this.to(far, 0, 0), free = sweep(solids, eye, to, THICK, walls), hard = Math.max(LEAST, Math.min(1, sinks, free * far < .4 ? Math.max(free, sweep(solids, eye, to, THIN, walls)) : free) * far), soon = clamp(this.rate * SOON, -.9, .9);
+    const far = f.far * go('near', this.near) * mix(1, AIM.far, aim), sea = Math.max(plan.sea, plan.land.toLake(at.x, at.z) > -9 ? plan.land.lakeLevel : -Infinity) + .3, sinks = Math.sin(this.up) < 0 ? Math.max(0, (over.y - sea) / (-Math.sin(this.up) * far)) : 1;
+    // A board right beside the shoulder would push the camera into the head: then it rather looks straight over them.
+    let to, free; const full = this.side; eye.y = over.y;
+    for (const share of [1, .5, 0]) {
+      const m = full * share; eye.x = mix(over.x, beside.x, m); eye.z = mix(over.z, beside.z, m); to = this.to(far, 0, 0); free = sweep(solids, eye, to, THICK, walls); if (free * far < .4) free = Math.max(free, sweep(solids, eye, to, THIN, walls));
+      if (free * far > .9 || !out) { if (share < 1) { this.side = s.room.value = m; s.room.speed = 0; } break; }
+      if (!share) { eye.x = mix(over.x, beside.x, full); eye.z = mix(over.z, beside.z, full); to = this.to(far, 0, 0); free = sweep(solids, eye, to, THIN, walls); }
+    }
+    const hard = Math.max(LEAST, Math.min(1, sinks, free) * far), soon = clamp(this.rate * SOON, -.9, .9);
     let goal = hard; // nearer already for corners beside the way, and for leaves and people in it
-    for (const [a, w] of WHISKERS) goal = Math.min(goal, mix(far, this.ray(far, a, 0) * far, w));
+    for (const [a, b, w] of WHISKERS) goal = Math.min(goal, mix(far, this.ray(far, a, 0, walls, b) * far, w));
     if (Math.abs(soon) > .05) goal = Math.min(goal, this.ray(far, soon, 0) * far);
-    goal = this.posts(Math.max(LEAST, Math.min(goal, this.crowds(far) * far - .15, this.crowns.ray(eye, this.to(far, 0, 0)) * far - .25)), far, dt, .3);
-    this.now = this.posts(clamp(far - this.pull(far - goal, dt, first), LEAST, hard), far, 0, .14);
+    goal = this.posts(Math.max(LEAST, Math.min(goal, this.crowds(far) * far - .15, this.crowns.ray(eye, to) * far - .25)), far, dt, .3);
+    this.now = this.beside(clamp(far - this.pull(far - goal, dt, first), LEAST, hard), far, hard);
     if (this.now < far - s.pull.value - 1e-6) { s.pull.value = far - this.now; s.pull.speed = Math.max(0, s.pull.speed); }
     Object.assign(this.at, this.to(this.now, 0, 0));
     this.settled = true;
@@ -124,18 +131,24 @@ export class View {
     return this.last = {x: x + offX.to(0, dt), y, z: z + offZ.to(0, dt)};
   }
   /** A point behind the eye: so many metres away, turned by `a`, `off` metres to the side. */
-  to(far, a, off) {
-    const {eye, up, around} = this, h = around + a, flat = Math.cos(up) * far;
+  to(far, a, off, rise = 0) {
+    const {eye, around} = this, up = this.up + rise, h = around + a, flat = Math.cos(up) * far;
     return {x: eye.x - Math.sin(h) * flat - Math.cos(h) * off, y: eye.y + Math.sin(up) * far, z: eye.z - Math.cos(h) * flat + Math.sin(h) * off};
   }
-  ray(far, a, off, what = walls) { return this.city.solids.ray(this.eye, this.to(far, a, off), .1, what); }
+  ray(far, a, off, what = walls, rise = 0) { return this.city.solids.ray(this.eye, this.to(far, a, off, rise), .1, what); }
   /** Lamp posts and trunks pass by without pulling the camera along: it only never stands in one, and comes before a trunk that hides the person for long. */
   posts(goal, far, dt, room) {
     const trunk = this.ray(far, 0, 0, trunks) * far, {x, y, z} = this.to(goal, 0, 0); let post = null;
     this.hidden = trunk < goal ? Math.min(HIDDEN * 1.5, this.hidden + dt) : Math.max(0, this.hidden - dt);
     if (this.hidden > HIDDEN) goal = Math.min(goal, Math.max(LEAST, trunk - room));
-    this.city.solids.near(x - room, z - room, x + room, z + room, s => { if (thin(s) && y > s.from && y < s.to) post = s; });
+    this.city.solids.near(x - room, z - room, x + room, z + room, s => { if (thin(s) && y > s.from && y < s.to && touches(s, x, z, room)) post = s; });
     return post ? Math.min(goal, Math.max(LEAST, this.ray(far, 0, 0, s => s === post) * far - room)) : goal;
+  }
+  /** Never in a post: right before it or right behind it, whichever is nearer. */
+  beside(now, far, hard, room = .14) {
+    const {x, y, z} = this.to(now, 0, 0), to = this.to(far, 0, 0); let best = now;
+    this.city.solids.near(x - room, z - room, x + room, z + room, s => { if (!thin(s) || y <= s.from || y >= s.to || !touches(s, x, z, room)) return; const [a, b] = span(s, this.eye, to, room + .01).map(t => t * far); best = b < hard && b - now < now - a ? b : Math.max(LEAST, a); });
+    return best;
   }
   /** How far one sees before a car or somebody who stands still is in the picture. Passers-by do not push the camera about: they fade, see clear() and veil() in people/people.js. */
   crowds(far) {

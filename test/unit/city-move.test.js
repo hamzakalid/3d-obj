@@ -90,6 +90,11 @@ test('whoever jumps at a crate or a low wall gets onto it, not over a railing an
   const rail = new Solids(() => 0); rail.add(box(-2, 2, 2, 2.08, 1)); const g = game(rail); g.run(30, 1.5, {y: 1}); g.run(30, 1, t => ({y: 1, jump: t === 0})); assert.ok(g.walker.at.z < 2);
 });
 
+test('sneaking one gets under a low beam, and does not stand up below it', () => {
+  const s = new Solids(() => 0); s.add(box(-9, 2, 9, 4, 3, 1.4)); const g = game(s); g.run(30, 2, {y: 1}); assert.ok(g.walker.at.z < 1.8); g.mode.press('sneak'); g.run(30, 1.6, {y: 1}); assert.ok(g.walker.at.z > 2.3 && g.walker.at.z < 4, `${g.walker.at.z}`);
+  g.mode.press('sneak'); assert.ok(g.mode.low); g.run(30, 4, {y: 1}); g.mode.press('sneak'); assert.ok(!g.mode.low && g.walker.shape.tall === 1.75);
+});
+
 test('a little beside a door one still gets through', () => {
   const s = new Solids(() => 0); s.add(box(-20, 3, -.5, 3.3)); s.add(box(.5, 3, 20, 3.3));
   for (const x of [0, .3, .5, -.5, .6]) { const g = game(s); g.walker.put(x, 0, 0); g.run(30, 5, {y: 1}); assert.ok(g.walker.at.z > 5, `${x}: ${g.walker.at.z}`); }

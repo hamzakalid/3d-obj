@@ -7,13 +7,13 @@ const HARD = [.52, .62]; // how far the stick is pushed for jogging: a little le
 
 export class Walk {
   /** aside: {x, z} metres beside the walker's place where the body is seen at first, when it comes from a seat. */
-  constructor(play, {aside = null} = {}) { Object.assign(this, {play, aside, reaches: true, high: 0, jump: false, gait: 'walk', rest: 0, bored: 15, face: null, low: false, tall: play.walker.shape.tall}); }
+  constructor(play, {aside = null} = {}) { Object.assign(this, {play, aside, reaches: true, high: 0, jump: false, gait: 'walk', rest: 0, bored: 15, face: null, low: false}); }
 
   enter(before) {
     const {play} = this, {walker, view, body} = play;
     if (before === 'choose') { view.around = walker.heading; view.up = .14; view.cut(); body?.learn?.().then(() => body.learn(['look-around'].map(i => `${i}-${body.mover.sex}`))); }
   }
-  leave() { const {walker} = this.play; this.crouch(false); walker.faces = walker.looks = null; }
+  leave() { const {walker} = this.play; this.crouch(false); walker.shape.tall = walker.flying.tall = walker.tall; walker.faces = walker.looks = null; }
   press(name) {
     if (name === 'jump') { if (this.low) this.crouch(false); else this.jump = true; return true; }
     if (name === 'sneak') { this.crouch(!this.low); return true; }
@@ -21,7 +21,7 @@ export class Walk {
     return false;
   }
   /** Down with bent knees, and up again where there is room for the head. */
-  crouch(on) { const {play: {walker, body}} = this; this.low = on; walker.shape.tall = walker.flying.tall = on ? LOW.tall : this.tall; if (body?.mover) body.mover.low = on; }
+  crouch(on) { const {play: {walker, body}} = this; if (on === this.low || !walker.crouch(on ? LOW.tall : undefined)) return; this.low = on; if (body?.mover) body.mover.low = on; }
 
   /** Metres a second: every gait at the speed at which this person's feet do not slide. */
   fast(keys, far) {

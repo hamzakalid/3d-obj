@@ -16,7 +16,7 @@ export class Walker {
   /** faces: set it to a heading, and they look there wherever they walk (aiming, fighting), or to null; looks: the same for whoever sees with their own eyes. */
   /** solids: core/solids.js; water(x, z): height of the water at a place, where there is any. */
   constructor(solids, {r = .28, tall = 1.75, step = .42, water = () => -Infinity} = {}) {
-    Object.assign(this, {solids, water, shape: {r, tall, step}, flying: {r, tall, step: LEDGE}, at: {x: 0, y: 0, z: 0}, speed: {x: 0, y: 0, z: 0}, standing: true, heading: 0, turning: 0, swing: 0, jumped: false, landed: false, fell: 0, depth: 0,
+    Object.assign(this, {solids, water, tall, shape: {r, tall, step}, flying: {r, tall, step: LEDGE}, at: {x: 0, y: 0, z: 0}, speed: {x: 0, y: 0, z: 0}, standing: true, heading: 0, turning: 0, swing: 0, jumped: false, landed: false, fell: 0, depth: 0,
       faces: null, looks: null, pivot: null, climb: null, aside: 0, stood: 0, among: [], base: 0, touch: 0, way: 0, real: 0, push: 0, wants: 0, heavy: 0, trouble: 0, tried: 0, anchor: {x: 0, z: 0}, good: [], freed: false, fresh: 0});
   }
 
@@ -167,6 +167,11 @@ export class Walker {
     if (u === 1) { Object.assign(this, {climb: null, standing: true, landed: true, fell: 2, base: to.y}); speed.y = 0; this.push = this.real = .8; speed.x = Math.sin(this.heading) * .8; speed.z = Math.cos(this.heading) * .8; }
   }
 
+  /** Down with bent knees, or up again. False when there is no room for the head. */
+  crouch(tall = this.tall) {
+    const {at: {x, y, z}, shape, flying} = this, p = {x, y, z}; if (tall > shape.tall) { this.solids.move(p, 0, 0, {...shape, tall}); if (Math.hypot(p.x - x, p.z - z) > .02) return false; }
+    shape.tall = flying.tall = tall; return true;
+  }
   /** Whether the head is in an awning or a ceiling, that would push them out sideways. */
   under() { const {at: {x, y, z}} = this, p = {x, y, z}; this.solids.move(p, 0, 0, this.flying); return Math.hypot(p.x - x, p.z - z) > .02; }
 

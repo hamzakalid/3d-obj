@@ -14,6 +14,10 @@ export function sweep(solids, a, b, r, counts = null) {
   return first;
 }
 const NOTHING = () => false;
+/** Between which shares of the way from a to b one is nearer than r to a thing, seen from above; the first is larger when never. */
+export const span = (s, a, b, r) => across(s, a.x, a.z, b.x - a.x, b.z - a.z, r);
+/** Whether a post, a pillar or a wall is nearer to a place than r. */
+export function touches(s, x, z, r) { const [from, to] = across(s, x, z, 0, 0, r); return from <= to; }
 
 /** Between which shares of the way the middle of the ball is nearer than r to an outline, or in it. */
 function across(s, x, z, dx, dz, r) {
