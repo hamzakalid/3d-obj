@@ -9,7 +9,10 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/unit/*.test.js"
+    "test": "node --test test/unit/*.test.js",
+    "city": "vite --config vite.city.config.js --open /city.html",
+    "city:build": "vite build --config vite.city.config.js",
+    "city:serve": "node server/city.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "^6.0.1",
