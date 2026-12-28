@@ -239,11 +239,11 @@ small beard -> Facial hair: short beard
 no mustache but beard -> Moustache: none; Facial hair: beard
 goatee -> Facial hair: goatee
 thick eyebrows -> Eyebrows: thick
-big eyes ->  | Not possible yet: “big eyes”.
-big nose ->  | Not possible yet: “big nose”.
-small nose ->  | Not possible yet: “small nose”.
-big lips ->  | Not possible yet: “big lips”.
-round face ->  | Not possible yet: “round face”.
+big eyes -> Eyes: big
+big nose -> Nose: big
+small nose -> Nose: small
+big lips -> Lips: big
+round face -> Face: round
 6 feet -> Height: 183 cm
 5'2" woman -> Height: 157 cm; Gender: woman
 100kg -> Weight: 100 kg
@@ -302,7 +302,7 @@ baby girl -> Person: young woman | Everyone here is an adult (18 or over), so th
 مو سمين -> Build: not fat
 رجل نحيف جدا -> Gender: man; Build: very thin
 عملاق -> Height: giant
-وجه مدور ->  | Not possible yet: “وجه مدور”.
+وجه مدور -> Face: round
 شعر احمر -> Hair: red
 عيون خضر -> Eyes: green
 بشرة داكنة -> Skin: dark
@@ -387,7 +387,11 @@ a skinny tall indian guy with mustache, orange shirt, brown trousers, sandals ->
 girl, 22, latina, curly brown hair, brown eyes, jeans, crop top -> Person: young woman; Age: 22; Ancestry: Latina; Hair: curly, brown; Eyes: brown; Wearing: jeans; Wearing: crop top
 45 years old turkish man, big belly, moustache, white shirt, black vest -> Age: 45; Ancestry: Turkish; Gender: man; Build: fat; Facial hair: moustache; Shirt: white; Vest: black
 muslim woman, blue hijab, long grey dress, brown eyes, tan skin -> Gender: woman; Hijab: blue; Dress: long, grey; Eyes: brown; Skin: tan
-someone who look like a boxer, broken nose, big muscles, shorts -> Outfit: boxer; Build: muscular; Wearing: shorts | Not possible yet: “broken nose”.
+someone who look like a boxer, broken nose, big muscles, shorts -> Outfit: boxer; Nose: broken; Build: muscular; Wearing: shorts
+woman with full lips and high cheekbones -> Gender: woman; Lips: full; Cheekbones: high
+square jaw and cleft chin -> Jaw: square; Chin: cleft
+man with big ears and oily skin -> Gender: man; Ears: big; Skin: shiny
+امرأة عيونها لوزية وشفايفها مليانة -> Gender: woman; Eyes: almond; Lips: full
 african king with gold crown and red cape -> Ancestry: African; Outfit: king; Crown: gold; Cape: red
 russian grandma with headscarf -> Ancestry: Russian; Person: grandmother; Wearing: headscarf
 chinese farmer with straw hat -> Ancestry: Chinese; Outfit: farmer; Wearing: straw hat

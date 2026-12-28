@@ -14,7 +14,7 @@ from scipy.spatial import cKDTree
 from common import CACHE, OUT, Gnm, smoothstep
 from looks import Movements, Strong, closed_rows
 from pak import quantise, write_pak
-from shape import Decoder, body_corners, head_basis
+from shape import Decoder, body_corners, head_basis, sampled_faces
 
 HEAD_COMPS, HEAD16 = 64, 20
 VARIATION = range(63, 75)  # GNM body components 2..13
@@ -121,16 +121,7 @@ JB = np.stack([controls[n][1] for n in CN])
 # --- faces: Google's sampler, compressed to the directions it really uses ------
 HB, HJ = head_basis(gnm)
 dec = Decoder()
-rng = np.random.default_rng(0)
-Z = []
-for g in range(2):
-    for a in range(4):
-        x = np.zeros((300, 70))
-        x[:, :64] = rng.normal(size=(300, 64))
-        x[:, 64 + g] = x[:, 66 + a] = 1
-        Z.append(dec(x))
-apart = np.concatenate([z - z.mean(0) for z in Z])  # how people of one ancestry and sex differ
-Z = np.concatenate(Z)
+Z, apart = sampled_faces(dec)
 hv = np.where((np.abs(HB).max((0, 2)) > 1e-7))[0]
 A = HB[:, hv].reshape(253, -1)
 cov = Z.T @ Z / len(Z)

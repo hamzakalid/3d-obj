@@ -5,6 +5,7 @@ import {normalsOf} from './body.js';
 import {boundGeometry, fitTo, rimOf} from './bound.js';
 import {onChest, separating, toneOf} from './cloth.js';
 import {Contact} from './contact.js';
+import {lidsOf, poseOf, pull, sculpt} from './face.js';
 import {blinkFor, bodyControls, closeLips, faceWeights, seatMouth, strongFeatures} from './figure.js';
 import {Hair} from './hair.js';
 import {Outline} from './outline.js';
@@ -40,17 +41,19 @@ function spread(from, vmap, to) {
   return to;
 }
 
-function shapeOf(model, spec) {
+export function shapeOf(model, spec) {
   // The face asks for Google's sampler, which takes a while; dragging a slider asks for the same face again and again.
   const key = JSON.stringify([spec.seed, spec.gender, spec.ancestry, spec.features, spec.uneven]);
   if (model.lastFace?.key !== key) model.lastFace = {key, face: faceWeights(model, spec)};
-  const {shapes, expression} = strongFeatures(spec), {blink = 0, wink_left = 0, wink_right = 0, ...mood} = spec.expression ?? {};
+  const {shapes, expression} = strongFeatures(spec), {blink, wink_left, wink_right, ...mood} = spec.expression ?? {};
   const {V, J} = model.shape({controls: bodyControls(model, spec), face: model.lastFace.face, strong: shapes, expression});
+  sculpt(model, spec, V, J);
   seatMouth(model, closeLips(model, V));
   model.addExpression(V, mood);
-  if (!mood.tongue) seatMouth(model, V); // a mouth drawn aside presses its cheek on the teeth
+  const tongue = pull(model, spec, V);
+  if (!mood.tongue && !tongue) seatMouth(model, V); // a mouth drawn aside presses its cheek on the teeth
   const lids = blinkFor(model, V);
-  model.addExpression(V, {blink: blink * lids, wink_left: wink_left * lids, wink_right: wink_right * lids});
+  model.addExpression(V, Object.fromEntries(Object.entries(lidsOf(spec)).map(([name, w]) => [name, w * lids])));
   return {V, J, lids};
 }
 
@@ -141,6 +144,7 @@ export class Build {
     this.vertices = V;
     this.joints = J;
     this.lids = lids;
+    this.look = poseOf(spec); // how head and eyes are held on top of any movement
     this.blink = 1; // how much of the blink made for this face shuts its eyes, once reshape() has changed them
   }
 
@@ -402,7 +406,7 @@ export class Build {
       return P;
     });
     const {V, J, lids} = shapeOf(model, spec), {position, normal} = body.geometry.attributes;
-    Object.assign(this, {spec, vertices: V, joints: J, blink: lids / this.lids});
+    Object.assign(this, {spec, vertices: V, joints: J, look: poseOf(spec), blink: lids / this.lids});
     rig.setJoints(J);
     const N = normalsOf(V, model.triangles);
     spread(this.slimmer(V, N), vmap, position.array);

@@ -2,7 +2,7 @@
 import {Gltf} from './gltf.js';
 import {withTones} from './locks.js';
 import {restPlaces} from './pose.js';
-import {moodOf, portrait} from './portrait.js';
+import {portrait} from './portrait.js';
 
 const PRESETS = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight'];
 /** Names of VRM 0.x. */
@@ -61,9 +61,9 @@ function turnedRound(character) {
 
 /** What every expression moves: {name: {mesh number: [{index, weight}]}}, with the chosen mood as `neutral`. */
 function expressionsOf({meshes, expression}) {
-  const names = [...new Set(meshes.flatMap(m => m.morphs.map(x => x.name)))], mood = moodOf(expression);
+  const names = [...new Set(meshes.flatMap(m => m.morphs.map(x => x.name)))];
   const binds = faces => meshes.flatMap((m, mesh) => m.morphs.flatMap(({name}, index) => (faces[name] ? [{mesh, index, weight: Math.min(1, faces[name])}] : [])));
-  return [['neutral', binds(mood)], ...names.map(name => [name, binds({[name]: 1})])];
+  return [['neutral', binds(expression)], ...names.map(name => [name, binds({[name]: 1})])];
 }
 
 function modern(gltf, character, eyes, picture) {

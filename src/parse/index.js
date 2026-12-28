@@ -50,14 +50,14 @@ function remarks(text, asides, {strange, fixes, names}, chips) {
 export function understand(text, catalogues, {seed = 1, choices = {}} = {}) {
   const input = String(text ?? ''), {shelf, reader} = prepare(catalogues);
   const found = reader.read(input);
-  const {chips, asides} = interpret(found.items, input, choices);
+  const {chips, asides} = interpret(found.items, input, choices, found.features);
   const notes = remarks(input, asides, found, chips), draw = new Draw(seed);
   const facts = chips.filter(c => c.reading >= 0).map(c => ({hint: c.hint, ...c.readings[c.reading].fact, text: c.text}));
-  const who = person(facts, draw, notes), {features, uneven, skin, eyes, expression, ...body} = who;
+  const who = person(facts, draw, notes), {features, uneven, sculpt, skin, eyes, expression, ...body} = who;
   const {hair, strands, stubble, wear, animation} = cast(shelf, facts, who, draw, notes);
   if (stubble) skin.stubble = stubble;
   return {
-    spec: {seed, ...body, features, uneven, skin, eyes, hair, strands, wear, expression, animation},
+    spec: {seed, ...body, features, uneven, sculpt, skin, eyes, hair, strands, wear, expression, animation},
     chips: chips.map(({id, text: word, from, to, readings, reading}) => {
       const used = readings[Math.max(0, reading)];
       return {id, text: word, span: [from, to], kind: used.kind, label: used.label, options: readings.map(({label, kind}) => ({label, kind})), chosen: reading < 0 ? 'off' : reading};

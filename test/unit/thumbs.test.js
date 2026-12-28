@@ -26,7 +26,7 @@ test('the background shows exactly that place', () => {
 
 test('the index names no place twice and no sheet that is not there', () => {
   const index = json('thumbs/index.json');
-  for (const folder of ['wear', 'hair', 'anim', 'mood', 'light']) {
+  for (const folder of ['wear', 'hair', 'anim', 'mood', 'shape', 'light']) {
     const places = Object.values(index[folder]).map(([sheet, n]) => `${sheet} ${n}`);
     assert.equal(new Set(places).size, places.length, `${folder}: two in one place`);
     for (const [sheet, n] of Object.values(index[folder])) {

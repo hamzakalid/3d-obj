@@ -9,8 +9,9 @@ const saturate = (color, by) => {
   return hex(c.map(v => grey + (v - grey) * by));
 };
 
-// Natural skin from the lightest to the darkest; a tone is a position along this list.
-const RAMP = ['#f4dacc', '#efc8b2', '#e6b99c', '#d9a684', '#c8906b', '#b27a55', '#965f40', '#74482f', '#553322', '#3b2419'];
+// Natural skin from the lightest to the darkest; a tone is a position along this list. A little more colourful than faces
+// were measured to be (Xiao et al. 2017: a* 11 to 12, b* 14 to 18 on cheeks), as the paper around them takes some away; much more looks orange.
+const RAMP = ['#f1d4c3', '#e9c3ad', '#e0b49b', '#d1a387', '#bd8d6f', '#a77859', '#8b6144', '#6f4c35', '#543828', '#3d281d'];
 const DARKEST = RAMP.length - 1;
 
 /** 0 for dark skin to 1 for fair: light eyes and light hair nearly always come with it. */
@@ -19,11 +20,21 @@ export function fairness(color) {
   return clamp(((.3 * r + .6 * g + .1 * b) / 255 - .47) / .2, 0, 1);
 }
 
+/** The fairest skins have little colour of their own, so an undertone changes them less. */
+const tinge = tone => .55 + .15 * Math.min(3, tone);
+
 /** tone 0 (lightest) .. 9 (darkest); undertone -1 (rosy) .. 1 (golden). */
 export function skinColor(tone, undertone = 0) {
   const t = clamp(tone, 0, DARKEST), i = Math.min(DARKEST - 1, Math.floor(t));
-  const c = rgb(mix(RAMP[i], RAMP[i + 1], t - i));
-  return hex([c[0], c[1] * (1 + undertone * .025), c[2] * (1 - undertone * .06)]);
+  const c = rgb(mix(RAMP[i], RAMP[i + 1], t - i)), by = undertone * tinge(t);
+  return hex([c[0], c[1] * (1 + by * .025), c[2] * (1 - by * .06)]);
+}
+
+/** {tone, undertone} of a skin colour; the way back from skinColor. */
+export function toneOf(color) {
+  const [r, , b] = rgb(color), i = RAMP.findIndex(c => rgb(c)[0] <= r), at = i < 0 ? DARKEST : Math.max(1, i), [high, low] = [rgb(RAMP[at - 1]), rgb(RAMP[at])];
+  const t = clamp((high[0] - r) / (high[0] - low[0]), 0, 1);
+  return {tone: at - 1 + t, undertone: (1 - b / (high[2] + (low[2] - high[2]) * t)) / .06 / tinge(at - 1 + t)};
 }
 
 export const TONES = {

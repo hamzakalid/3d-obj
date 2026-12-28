@@ -17,6 +17,9 @@ behind it: a small reader turns your words into numbers, and your own computer d
 - **Choose between six.** The same words give six different people on a contact sheet, and *Six more* gives six others.
 - **Change them.** Words, clothes, hair, face, body, moves and backdrop each have a panel. Or touch the person: a click on
   the hair opens the hair, a click on the shoes opens the shoes. On the paper behind them a red line shows their height; drag it.
+- **Shape the face.** Main sliders for the size and width of face, nose, eyes, mouth and ears; 76 ready-made parts with pictures; 66 fine
+  sliders below them; 39 feelings, all 68 muscles, and the 636 directions of Google's GNM model as they are. *Make it all fit* finds
+  skin, lips, eyes and a nose that go together. Skin has lightness, undertone, redness, shine, pores and more, and lips and nose their own colours.
 - **Let them move.** The film along the bottom shows the movement in six frames. Drag through it, change the speed, or
   choose from all the others.
 - **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
@@ -58,7 +61,8 @@ spelling mistakes are repaired.
 | Who it is | `woman`, `old man`, `grandmother`, `35 years old`, `nurse`, `chef`, `pirate` |
 | Where from | `Asia`, `Egyptian`, `from Brazil`, `half Japanese` |
 | Body | `tall`, `160 cm`, `very thin`, `heavy`, `muscular` |
-| Face and skin | `freckles`, `wrinkles`, `dark skin`, `blue eyes`, `red lipstick`, `ugly`, `beautiful` |
+| Face | `big nose`, `square jaw`, `full lips`, `almond eyes`, `round face`, `ugly`, `beautiful` |
+| Skin and make-up | `freckles`, `wrinkles`, `dark skin`, `dark circles`, `oily skin`, `blue eyes`, `red lipstick` |
 | Hair | `long curly red hair`, `bald`, `box braids`, `white beard` |
 | Clothes | `green coat`, `ripped jeans`, `black suit`, `hijab`, `barefoot` |
 | Mood | `angry`, `laughing`, `sad`, `sleepy` |
@@ -75,7 +79,7 @@ spelling mistakes are repaired.
 - It does not make portraits of real people. A famous name is recognised and left out.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
-- The first visit loads about 12 MB, each new person about 1 to 2 MB more. All data together is about 75 MB.
+- The first visit loads about 14 MB, each new person about 1 to 2 MB more. All data together is about 85 MB.
 
 ## Export
 
@@ -153,7 +157,8 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | --- | --- | --- |
 | `s00`, `s01` | A map between Google's body mesh and MakeHuman's | GNM Body and Head, MakeHuman |
 | `s02_pack_body` | The body: face shapes, expressions, age, weight, muscle, skeleton | GNM Body, MakeHuman |
-| `s10_skin` | Skin detail, pores, eyes, mouth | MakeHuman skins, Digital Human textures |
+| `s03_face` | The traits, muscles and directions of a face | GNM Head |
+| `s10_skin` | Skin detail, pores, zones of the face, eyes, mouth | MakeHuman skins, Digital Human textures, GNM |
 | `s20_wear_makehuman` | Clothes | MakeHuman community, HumanForge |
 | `s25_wear_rocketbox` | Clothes | Microsoft Rocketbox |
 | `s27_wear_made` | Basics, robes, dresses, hats | Cut from the body by our own scripts |
@@ -172,7 +177,7 @@ the full licence texts, which are in `public/credits`.
 
 | Work | By | Licence |
 | --- | --- | --- |
-| [GNM Body](https://github.com/google/GNM) | Google | Apache 2.0 |
+| [GNM Body and Head](https://github.com/google/GNM) | Google | Apache 2.0 |
 | [Hueman](https://github.com/google/hueman) | Google | Apache 2.0 |
 | [Microsoft Rocketbox avatars](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT |
 | [MakeHuman and MPFB](https://github.com/makehumancommunity/mpfb2) | the MakeHuman community | CC0 1.0 |

@@ -25,7 +25,7 @@ function roving(grid) {
 export function controls(store) {
   const edit = (change, options) => store.edit(change, options);
 
-  /** ends: words for both ends; say(value, spec): the value in words; wide(value): how wide those words are set, 50 to 150. */
+  /** ends: words for both ends; say(value, spec): the value in words; wide(value): how wide those words are set, 50 to 150. The line is drawn from 0 where that lies between the ends. */
   function slider({label, min, max, step, ends, get, set, say, wide}) {
     const id = newId('slider'), out = h('output', {htmlFor: id, 'aria-live': 'off'}); // the slider itself says the same
     const input = h('input', {
@@ -33,11 +33,13 @@ export function controls(store) {
       oninput: () => edit(spec => set(spec, Number(input.value)), {live: true}),
       onchange: () => store.commit()
     });
-    const node = h('div.range', h('label', {htmlFor: id}, label), out, input, ends && h('div.ends', {'aria-hidden': 'true'}, h('span', ends[0]), h('span', ends[1])));
+    const node = h(min < 0 ? 'div.range.both' : 'div.range', h('label', {htmlFor: id}, label), out, input, ends && h('div.ends', {'aria-hidden': 'true'}, h('span', ends[0]), h('span', ends[1])));
     const sync = spec => {
       const value = get(spec), words = say?.(value, spec) ?? '';
       input.value = value;
-      node.style.setProperty('--at', (Math.min(max, Math.max(min, value)) - min) / (max - min));
+      const at = v => (Math.min(max, Math.max(min, v)) - min) / (max - min), [from, to] = [at(min < 0 ? 0 : min), at(value)].sort((a, b) => a - b);
+      node.style.setProperty('--from', from);
+      node.style.setProperty('--at', to);
       if (wide) node.style.setProperty('--out-wdth', wide(value));
       out.textContent = words;
       if (words) input.setAttribute('aria-valuetext', words);
@@ -87,7 +89,7 @@ export function controls(store) {
 
   /**
    * Pictures with names to choose one of. items: [{id, name, thumb: a style from thumbs.js or null}]; get(spec) -> the chosen id,
-   * null for none, undefined for something that is not in this list; choose(id or null); nothing: the name of having none.
+   * null for none, undefined for something that is not in this list; choose(id or null); nothing: the name of having none, or {name, thumb}.
    * many: several can be chosen; then get(spec) -> a Set of ids, and choose(id, on).
    */
   function gallery({label, get, choose, nothing, many = false}) {
@@ -98,11 +100,11 @@ export function controls(store) {
     const input = id => many ? h('input', {type: 'checkbox', value: id, checked: holds(id), onclick: once, onchange: e => choose(id, e.target.checked)})
       : radio(name, id ?? '', () => choose(id), {checked: holds(id)});
     const tile = ({id, name: title, thumb}) => h('label.item', {title}, input(id),
-      h('span.mark', h(thumb ? 'span.thing' : 'span.thing.empty', {style: thumb ?? ''}, !id && icon('close')), h('span.lab', unbroken(title))));
+      h('span.mark', h(thumb ? 'span.thing' : 'span.thing.empty', {style: thumb ?? ''}, !id && !thumb && icon('close')), h('span.lab', unbroken(title))));
     return {
       node: h('fieldset.field', h('legend.sr', label), grid, empty), grid,
       fill(items, message = 'Nothing here yet.') {
-        grid.replaceChildren(...(nothing && items.length ? [tile({id: null, name: nothing})] : []), ...items.map(tile));
+        grid.replaceChildren(...(nothing && items.length ? [tile({id: null, name: nothing, ...nothing?.name && nothing})] : []), ...items.map(tile));
         empty.hidden = items.length > 0;
         empty.textContent = message;
         settle();

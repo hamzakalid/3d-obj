@@ -1,5 +1,6 @@
 // The character spec on its way through the app: checking, comparing, packing into a link.
 // No DOM and no three.js here.
+import {FACE_RULES, put} from './faces.js';
 
 const LIMITS = {
   gender: [0, 1], age: [18, 90], heightCm: [140, 210], weight: [-2.5, 3], muscle: [0, 1.6],
@@ -12,7 +13,12 @@ const between = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
 
 const EYE_COLORS = ['brown', 'hazel', 'amber', 'green', 'blue', 'grey'];
-const SKIN_AMOUNTS = {freckles: 1.5, blemishes: 1, blush: 1.5, wrinkles: 1};
+const HALF = [0, 1], BOTH = [-1, 1];
+/** Numbers of the skin and how far they go; what is not set is as it is by nature. */
+const SKIN_AMOUNTS = {
+  freckles: [0, 1.5], blemishes: HALF, blush: [0, 1.5], wrinkles: HALF, variety: HALF, redness: HALF, nose_red: HALF, circles: HALF,
+  shine: BOTH, texture: BOTH, lip_tone: BOTH, lip_rosy: BOTH, lip_shine: BOTH
+};
 
 /** The entries of `raw` that name something in `all`, each thing once and never more than a person can wear. */
 function known(raw, all) {
@@ -25,11 +31,17 @@ function checkSkin(raw) {
   const skin = {}, painted = v => isObject(v) && Number.isFinite(v.amount) && {amount: between(v.amount, [0, 1]), ...(isColor(v.color) && {color: v.color})};
   if (!isObject(raw)) return skin;
   if (isColor(raw.color)) skin.color = raw.color;
-  for (const [key, most] of Object.entries(SKIN_AMOUNTS)) if (Number.isFinite(raw[key])) skin[key] = between(raw[key], [0, most]);
+  for (const [key, range] of Object.entries(SKIN_AMOUNTS)) if (Number.isFinite(raw[key])) skin[key] = between(raw[key], range);
   if (raw.wrinkles === null) skin.wrinkles = null; // as the age has it
   for (const key of ['lips', 'shadow']) if (raw[key] === null || isColor(raw[key])) skin[key] = raw[key];
   for (const key of ['stubble', 'scalp']) if (painted(raw[key])) skin[key] = painted(raw[key]);
   return skin;
+}
+
+/** Weights by name, each within its own range; null where nothing is set. */
+function checkWeights(raw, rules) {
+  const good = Object.entries(isObject(raw) ? raw : {}).filter(([k, v]) => Object.hasOwn(rules, k) && Number.isFinite(v)).map(([k, v]) => [k, between(v, rules[k])]).filter(([, v]) => v);
+  return good.length ? Object.fromEntries(good) : null;
 }
 
 /**
@@ -45,9 +57,13 @@ export function checkSpec(raw, {wear, hair, anim, expressions, strandStyles = []
     .map(k => [k, between(from[k], range)]));
   spec.ancestry = weights(raw.ancestry, ANCESTRIES, [0, 1]);
   spec.expression = weights(raw.expression, expressions, [0, 1.2]);
+  for (const [part, rules] of Object.entries(FACE_RULES)) {
+    const all = checkWeights(raw[part], rules);
+    if (all) spec[part] = all;
+  }
   spec.skin = checkSkin(raw.skin);
-  const eyes = isObject(raw.eyes) && raw.eyes.color;
-  spec.eyes = isColor(eyes) || EYE_COLORS.includes(eyes) ? {color: eyes} : {};
+  const {color: eyes, white} = isObject(raw.eyes) ? raw.eyes : {};
+  spec.eyes = {...((isColor(eyes) || EYE_COLORS.includes(eyes)) && {color: eyes}), ...(Number.isFinite(white) && {white: between(white, BOTH)})};
   const kinds = new Set();
   spec.hair = known(raw.hair, hair).filter(([, {kind}]) => !kinds.has(kind) && kinds.add(kind))
     .map(([{id, color}]) => isColor(color) ? {id, color} : {id});
@@ -89,6 +105,8 @@ export function carryOver(before, after, current, hair) {
       for (const k of new Set([...Object.keys(before[key] ?? {}), ...Object.keys(after[key])])) {
         if (!same(before[key]?.[k], after[key][k])) (out[key] ??= {})[k] = after[key][k];
       }
+    } else if (Object.hasOwn(FACE_RULES, key)) {
+      for (const k of new Set([...Object.keys(before[key] ?? {}), ...Object.keys(after[key] ?? {})])) if (before[key]?.[k] !== after[key]?.[k]) put(out, key, k, after[key]?.[k]);
     } else if (!same(before[key], after[key])) out[key] = structuredClone(after[key]);
   }
   return out;

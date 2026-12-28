@@ -58,6 +58,7 @@ export class Player {
     this.pose = emptyPose();
     this.speed = 1;
     this.life = null; // small movements on top of the played ones, see life.js
+    this.look = null; // [[joint, quaternion]]: how head and eyes are held besides, see face.js
     this.contact = null; // fits movements to the person's own shape, see contact.js
   }
 
@@ -134,6 +135,7 @@ export class Player {
     }
     const h = rig.restHips.y / total, aside = life?.pose(pose.rot, rig.at, h * total);
     for (let j = 0; j < 64; j++) rig.bones[j].quaternion.fromArray(pose.rot, j * 4).normalize();
+    for (const [joint, turn] of this.look ?? []) rig.byName.get(joint).quaternion.multiply(turn);
     // Steady travel is stored apart (meta.travel), so walks stay over the same spot.
     rig.root.position.set(
       rig.restHips.x + pose.root[0] * h, rig.restHips.y + pose.root[1] * h, rig.restHips.z + pose.root[2] * h);

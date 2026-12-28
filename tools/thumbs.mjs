@@ -1,5 +1,5 @@
-// Draws the small pictures the app shows for clothes, hair, movements, moods and lights, and the line-up of the first visit.
-//   node tools/thumbs.mjs [wear hair anim mood light lineup] [--all] [--only id,id] [--seconds 600]
+// Draws the small pictures the app shows for clothes, hair, movements, moods, parts of the face and lights, and the line-up of the first visit.
+//   node tools/thumbs.mjs [wear hair anim mood shape light lineup] [--all] [--only id,id] [--seconds 600]
 // Only draws what is missing or was made from something older, unless told --all: other clothes or hair, another
 // movement, or another way of showing it (tools/shots.mjs, tools/pictures.mjs). Changes of the engine itself need --all.
 // The small pictures go onto the sheets public/data/thumbs/<folder>-<sheet>.webp; thumbs/index.json says where:
@@ -11,7 +11,7 @@ import {drawLineup} from './lineup.mjs';
 import {data, markOf, openPictures, read, write} from './pictures.mjs';
 import {FOLDERS, lists, shots} from './shots.mjs';
 
-const QUALITY = {wear: .86, hair: .86, anim: .86, mood: .86, light: .88};
+const QUALITY = {wear: .86, hair: .86, anim: .86, mood: .86, shape: .86, light: .88};
 const args = process.argv.slice(2), thumbs = `${data}/thumbs`;
 const flag = (name, other) => { const i = args.indexOf(`--${name}`); return i < 0 ? other : args[i + 1]; };
 const only = flag('only')?.split(','), end = Date.now() + 1000 * Number(flag('seconds', 14400)), all = args.includes('--all');

@@ -1,10 +1,20 @@
 // Turns words, links and codes into people that the catalogues can dress.
 import {STRAND_STYLES} from '../engine/strand-styles.js';
+import {fitting} from '../parse/compose.js';
 import {understand} from '../parse/index.js';
 import {checkScene, checkSpec, unpackLink} from './character.js';
 import {dressed, fits} from './wardrobe.js';
 
 export const newSeed = () => Math.floor(Math.random() * 2 ** 31);
+
+/**
+ * Skin, eyes and proportions that go together and with somebody's origin, new for every seed. Lips and what else
+ * was set about the skin follow the new colour again; freckles, make-up and age stay.
+ */
+export function fit(spec, seed = newSeed()) {
+  const {skin, eyes, sculpt} = fitting(spec, seed), {freckles, blemishes, blush, wrinkles, lips, shadow, stubble, scalp} = spec.skin ?? {};
+  Object.assign(spec, {skin: JSON.parse(JSON.stringify({...skin, freckles, blemishes, blush, wrinkles, lips, shadow, stubble, scalp})), eyes, sculpt});
+}
 
 /** Six people for the same words: this one, and five more that always come out the same for it. */
 export function sixFrom(seed) {

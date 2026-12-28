@@ -37,7 +37,7 @@ function sample() {
       props: [{prop: 0, positions: track(3, () => rng()), turns: turns(), sizes: track(3, () => 1)}, {prop: 1, positions: track(3, () => rng()), turns: turns(), sizes: track(3, () => 1)}]},
     {id: 'stand', name: 'Stand', loop: false, fps: 30, seconds: (FRAMES - 1) / 30, times: track(1, (_, f) => f / 30), hips: track(3, (_, i) => [0, .9, 0][i % 3]), turns: {}, props: []}],
     props: [{name: 'Cup', bone: 7, within: -1}, {name: 'Spoon', bone: -1, within: 0}].map(p => ({...p, type: 'cup', position: [0, .1, 0], turn: ONE, size: [1, 1, 1], shown: false, meshes: [thing]})),
-    springs: {chains: [{bones: [8, 9, 10], stiffness: .1, drag: 3, gravity: 9.8, radius: .02, beside: null}], colliders: [{bone: 2, offset: [0, .05, 0], tail: [0, .1, 0], radius: .2}]}, expression: {gentle: .7}};
+    springs: {chains: [{bones: [8, 9, 10], stiffness: .1, drag: 3, gravity: 9.8, radius: .02, beside: null}], colliders: [{bone: 2, offset: [0, .05, 0], tail: [0, .1, 0], radius: .2}]}, expression: {relaxed: .7}};
 }
 
 const parts = bytes => { const n = new DataView(bytes.buffer).getUint32(12, true); return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + n))); };

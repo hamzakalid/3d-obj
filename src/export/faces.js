@@ -1,4 +1,5 @@
 // The face shapes that go into files, named as in VRM 1.0 where it has a name for them.
+import {moves} from '../engine/face.js';
 
 /** What each shape is made of, in the expressions of body.pak. `lids: true`: shut exactly this person's eyes. */
 export const FACES = [
@@ -11,8 +12,15 @@ export const FACES = [
   {name: 'laughing', from: {grin: 1}}, {name: 'mouthOpen', from: {open_wide: 1}}
 ];
 
-/** Which side of the lashes turns with the lids: 1 the person's left, -1 the right, 0 both. */
-export const LASHES = {blink: 0, blinkLeft: 1, blinkRight: -1};
+/** How far the lashes turn with the lids: the person's left, and the right. */
+export const LASHES = {blink: [1, 1], blinkLeft: [1, 0], blinkRight: [0, 1]};
+
+/** The face shapes that show the face of a spec, {name: weight}, or null where they cannot. Shut eyes are left to the mesh. */
+export function moodOf({expression = {}, muscles = {}, google = {}, look = {}}) {
+  const moods = Object.entries(expression).filter(([key, w]) => w && key !== 'blink');
+  const named = moods.map(([key, w]) => [FACES.find(({from}) => Object.keys(from).length === 1 && from[key] === 1)?.name, w]);
+  return Object.values(muscles).some(Boolean) || Object.entries(google).some(([name, w]) => w && moves(name)) || look.eyes_up || named.some(([name]) => !name) ? null : Object.fromEntries(named);
+}
 
 /** How every vertex of the body (GNM order) moves in every shape. lids: how much of a blink this person needs. */
 export const faceMoves = (model, lids) => FACES.map(({name, from, lids: shuts}) => ({name,

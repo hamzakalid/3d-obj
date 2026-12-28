@@ -93,6 +93,14 @@ export const SKIN = [
   {words: 'blemishes, blemished, blemished skin, bad skin, warts, wart, warty, moles, mole, birthmark, spotty, spotty skin, pimples, pimply, acne, broken veins', label: 'blemishes', set: {blemishes: .8}, off: {blemishes: 0}, noun: true},
   {words: 'beauty mark, beauty spot', label: 'beauty mark', set: {blemishes: .15}, off: {blemishes: 0}, noun: true},
   {words: 'rosy cheeks, red cheeks, pink cheeks, blushing, flushed, sunburn, sunburnt, sunburned', label: 'rosy cheeks', set: {blush: .7}, off: {blush: 0}, noun: true},
+  {words: 'dark circles, dark circles under eyes, dark circles under the eyes, dark circles under his eyes, dark circles under her eyes, dark circles under their eyes, circles under the eyes, dark rings, dark rings under the eyes', label: 'dark circles', set: {circles: .8}, off: {circles: 0}, noun: true},
+  {words: 'red nose, reddish nose, rosy nose, pink nose', label: 'red nose', set: {nose_red: .8}, off: {nose_red: 0}, noun: true},
+  {words: 'ruddy, ruddy skin, ruddy face, reddish skin, rosacea, blotchy, blotchy skin', label: 'ruddy', set: {redness: .7}, off: {redness: 0}, noun: true},
+  {words: 'oily skin, greasy skin, shiny skin, glossy skin, glowing skin, dewy skin, oily face, shiny face', label: 'shiny', set: {shine: .7}, off: {shine: -.4}, noun: true},
+  {words: 'dry skin, matt skin, matte skin', label: 'matt', set: {shine: -.7}, off: {shine: 0}, noun: true},
+  {words: 'rough skin, coarse skin, weathered, weathered skin, weathered face, leathery skin, big pores, large pores', label: 'rough', set: {texture: .7}, off: {texture: -.5}, noun: true},
+  {words: 'glossy lips, shiny lips, wet lips, lip gloss, lipgloss', label: 'glossy lips', set: {lip_shine: .9}, off: {lip_shine: 0}, noun: true},
+  {words: 'dry lips, chapped lips, cracked lips', label: 'dry lips', set: {lip_shine: -.9}, off: {lip_shine: 0}, noun: true},
   {words: 'tanned, suntanned, sun tanned, sunkissed', label: 'tanned', tone: 4.7},
   {words: 'swarthy, dusky, brown complexion', label: 'brown', tone: 5.3}
 ];
@@ -315,10 +323,8 @@ export const MISSING = [
   'dog, cat, horse, pet, animal, bird, fish, snake, sheep, camel, falcon, parrot, cow, goat', 'flower, flowers, rose, roses, bouquet, balloon, balloons', 'car, bike, bicycle, motorcycle, motorbike, truck, train, bus, tram, taxi, boat, ship', 'table, sofa, couch, bench, desk, bed',
   'background, room, hallway, corridor, street scene, forest, mountains, house, city', 'cigarette, cigar, pipe', 'pizza, burger, hamburger, sandwich, apple, banana, ice cream, cake, bread, loaf of bread, loaf, popcorn, donut, doughnut, cookie, chocolate bar, chicken, flour, meat, steak, cheese, candy, lollipop, fries, noodles, baguette, croissant, sushi, salad, soup, rice, egg, eggs, cheese, fruit, fruits, orange juice, vegetables, kebab, shawarma, snack', 'rain, in the rain, snow, in the snow, storm, flames, lightning', 'syringe', 'hands in pockets, hand in pocket, hands in his pockets, hands in her pockets',
   'mermaid, skeleton, centaur, unicorn', 'blood, wounds, wound',
-  'nose, noses, broken nose, big nose, long nose, small nose, crooked nose, hooked nose, wide nose, flat nose', 'ears, big ears, ear, pointy ears, elf ears',
-  'jaw, jawline, square jaw, strong jaw', 'chin, double chin, cleft chin', 'cheekbones, high cheekbones, cheeks, cheek', 'forehead, big forehead',
-  'no teeth, toothless, teeth, tooth, gold teeth, missing teeth, fangs', 'mouth, big mouth, small mouth', 'big eyes, small eyes, almond eyes, narrow eyes, large eyes, round eyes, monolid',
-  'full lips, thick lips, thin lips, big lips, plump lips', 'big head, small head, long face, round face, face round, face long, square face, oval face, thin face, wide face, slim face, chubby face, fat face, baby face, heart shaped face, sharp features, soft features', 'dimples, dimple',
+  'nose, noses', 'ears, ear', 'jaw, jawline', 'chin', 'cheekbones, cheeks, cheek', 'forehead', 'mouth', // on their own; with a word for their shape see features.js
+  'no teeth, toothless, teeth, tooth, gold teeth, missing teeth, fangs', 'dimples, dimple',
   'long nails, nail polish, nails', 'long legs, short legs, small legs, big legs, thin legs, long arms, big hands, small hands, big feet, long neck, narrow waist, wide hips, broad chest, broad shoulders, wide shoulders, big shoulders',
   'one eye, chest hair, hairy chest', 'anime, cartoon, manga, chibi, pixar, disney style, lego, minecraft',
   'highlights, ombre, streaks, two tone hair, rainbow hair', 'christmas, xmas, christmas outfit, steampunk',

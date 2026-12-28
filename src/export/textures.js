@@ -57,6 +57,14 @@ function read({image}, name, {clear = false, most = Infinity, change = null}) {
 }
 
 const downwards = data => { for (let i = 1; i < data.length; i += 4) data[i] = 255 - data[i]; };
+/** What makes a normal map of a material point the right way and stand out as far as it does on the stage; null for nothing to do. */
+const standing = ({x, y}) => Math.abs(x - 1) < .02 ? (y > 0 ? downwards : null) : data => {
+  if (y > 0) downwards(data);
+  for (let i = 0; i < data.length; i += 4) {
+    const n = [0, 1, 2].map(k => (data[i + k] / 127.5 - 1) * (k < 2 ? x : 1)), l = Math.hypot(...n) || 1;
+    for (let k = 0; k < 3; k++) data[i + k] = Math.round((n[k] / l + 1) * 127.5);
+  }
+};
 
 /** Turns three.js materials into plain ones; pictures that several share stay shared. */
 export class Materials {
@@ -84,7 +92,7 @@ export class Materials {
     this.list.push({
       name, kind, color: m.color.toArray(), opacity: !blend ? 1 : kind === 'object' ? solid : m.opacity, roughness: m.roughness, metalness: m.metalness,
       map: m.map && this.picture(m.map, `${name}_Color`, {most, clear}),
-      normalMap: m.normalMap && this.picture(m.normalMap, `${name}_Normal`, {most, change: m.normalScale.y > 0 ? downwards : null}),
+      normalMap: m.normalMap && this.picture(m.normalMap, `${name}_Normal`, {most, change: standing(m.normalScale)}),
       ormMap: orm || null,
       emissive: m.emissiveIntensity && m.emissive.getHex() ? m.emissive.toArray().map(v => v * m.emissiveIntensity) : null,
       alpha: cut ? 'mask' : blend ? 'blend' : 'opaque', cutoff: cut ? Math.min(m.alphaTest, kind === 'hair' ? .3 : 1) : 0, // hair has no soft edges here, and thins out from afar

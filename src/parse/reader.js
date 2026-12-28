@@ -213,11 +213,12 @@ export class Reader {
 
   /**
    * items: [{k, ...sense, from, to, read, before: {and, or, in, wear, with, is, all, not, det, mix, degree, brk}}]
+   * features: what is said about the parts of the face, see features.js.
    * strange: words nobody could place; fixes: [[typed, read as]]; names: brands and famous people.
    */
   read(text) {
-    const tokens = spell(tokenize(text.slice(0, LONGEST)), this.speller).filter(tied);
-    const items = [], strange = [], fixes = [], names = {brand: [], famous: []};
+    const {tokens, features, fixes} = Reader.base.features.take(spell(tokenize(text.slice(0, LONGEST)), this.speller).filter(tied), (list, i) => this.find(list, i));
+    const items = [], strange = [], names = {brand: [], famous: []};
     let before = {}, start = null;
     // "mixed" with nothing after it says it all by itself.
     const drop = (next, at) => {
@@ -305,6 +306,6 @@ export class Reader {
       i = end;
     }
     drop({}, tokens.at(-1)?.to);
-    return {items, strange, fixes, names};
+    return {items, features, strange, fixes, names};
   }
 }

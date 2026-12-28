@@ -129,7 +129,7 @@ export function strongFeatures(spec) {
     const same = Math.max(0, (shapes[name] ?? 0) * Math.sign(w));
     add(name, w * (1 - male) * Math.max(0, 1 - same));
   }
-  const lovely = Math.max(0, .9 - (spec.features ?? 1)) / .35;
+  const lovely = Math.min(1.2, Math.max(0, .9 - (spec.features ?? 1)) / .35); // more of it, and the cheek bones stick out like handles
   const bones = {eyes_big: .6 - .25 * male, cheek_bones: .8, lips_full: .55 - .55 * male, chin_big: .45 * male, jaw_wide: .3 * male};
   for (const [name, w] of Object.entries(bones)) add(name, w * lovely);
   return {shapes, expression};

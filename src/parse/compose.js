@@ -3,7 +3,8 @@
 import {fairness, mix, skinColor, TONE_RANGE} from './colors.js';
 import {originOf} from './places.js';
 import {AVERAGE_WEIGHT} from './people.js';
-import {clamp} from './random.js';
+import {proportions} from './proportions.js';
+import {clamp, Draw} from './random.js';
 import {ROLE} from './roles.js';
 
 const GROUPS = ['middle_eastern', 'asian', 'white', 'black'];
@@ -153,14 +154,15 @@ function skinOf(facts, [mean, spread], known, draw) {
     tone = draw.normal('tone', mean, spread, Math.max(0, mean - 2.2 * spread), Math.min(8.6, mean + 2.2 * spread));
     if (skin.notTone !== undefined && Math.abs(tone - skin.notTone) < 2) tone = skin.notTone + (skin.notTone > 4.5 ? -2.5 : 2.5);
   }
-  const color = skin.hex ?? skinColor(tone, draw.between('undertone', -.8, .35));
+  const color = skin.hex ?? skinColor(tone, draw.between('undertone', -.5, .65));
   const tinted = skin.tone === undefined && !skin.hex && facts.map(f => ROLE[f.role]?.skin).find(Boolean);
   const look = facts.findLast(f => f.k === 'look')?.by ?? 0, usual = draw.unit('blemishes') < .35 ? draw.between('blemishes 2', .06, .22) : 0;
   const blemishes = skin.blemishes ?? (look > 0 ? .7 * look : usual * (1 + look));
   const freckles = skin.freckles ?? (tone < 2.6 && draw.unit('freckles') < .14 ? round(draw.between('freckles 2', .12, .35)) : 0);
   return {
     color: tinted ? mix(color, tinted.color, tinted.by) : color, freckles, blemishes: round(clamp(blemishes, 0, 1)), blush: round(clamp(skin.blush ?? paint.blush ?? 0, 0, 1)), wrinkles: skin.wrinkles ?? null,
-    lips: paint.lips ? mix(paint.lips, color, .25) : null, shadow: paint.shadow ?? null
+    lips: paint.lips ? mix(paint.lips, color, .25) : null, shadow: paint.shadow ?? null,
+    ...Object.fromEntries(['circles', 'nose_red', 'redness', 'shine', 'texture', 'lip_shine'].filter(k => skin[k] !== undefined).map(k => [k, round(clamp(skin[k], -1, 1))]))
   };
 }
 
@@ -196,11 +198,26 @@ function faceOf(facts, draw, notes) {
   return {features: round(clamp(features, .4, 2)), uneven: round(clamp(uneven, 0, 1)), expression};
 }
 
+/** Traits of the face that were asked for; of two wishes for one trait the stronger counts. */
+function sculptOf(facts) {
+  const all = {};
+  for (const {set} of facts.filter(f => f.k === 'sculpt')) for (const [trait, v] of Object.entries(set)) if (Math.abs(v) > Math.abs(all[trait] ?? 0)) all[trait] = v;
+  return all;
+}
+
 /** Everything in the spec except hair, clothes and movement. */
 export function person(facts, draw, notes) {
   const gender = genderOf(facts, draw, notes), age = ageOf(facts, draw, notes), body = bodyOf(facts, gender, draw, notes);
   const known = facts.some(f => f.k === 'ancestry');
   const {ancestry, tones} = ancestryOf(facts, skinFacts(facts).tone, draw, notes);
-  const skin = skinOf(facts, tones, known, draw), eyes = eyesOf(facts, ancestry, skin, draw, notes);
-  return {gender: round(gender), age, ...body, ancestry, skin, eyes, ...faceOf(facts, draw, notes)};
+  const skin = skinOf(facts, tones, known, draw), eyes = eyesOf(facts, ancestry, skin, draw, notes), face = faceOf(facts, draw, notes);
+  return {gender: round(gender), age, ...body, ancestry, skin, eyes, ...face, sculpt: {...proportions({ancestry, ...face}, draw), ...sculptOf(facts)}};
+}
+
+/** Colours and proportions that go with somebody's origin, for a spec that has one already: {skin, eyes, sculpt}. */
+export function fitting(spec, seed) {
+  const draw = new Draw(seed), {ancestry} = spec, total = Object.values(ancestry).reduce((a, b) => a + b, 0) || 1;
+  const [mean, spread] = Object.entries(ancestry).reduce(([m, s], [g, w]) => [m + TONE_RANGE[g][0] * w / total, s + TONE_RANGE[g][1] * w / total], [0, 0]);
+  const color = skinColor(draw.normal('tone', mean, spread * .7, Math.max(0, mean - 1.5 * spread), Math.min(8.6, mean + 1.5 * spread)), draw.between('undertone', -.5, .65));
+  return {skin: {color}, eyes: eyesOf([], ancestry, {color}, draw, []), sculpt: proportions(spec, draw)};
 }

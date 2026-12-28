@@ -2,6 +2,7 @@
 // long parts that swing (see swing.js).
 import * as THREE from 'three/webgpu';
 import {addFaceMorphs, boundGeometry, finishNormals} from './bound.js';
+import {lidsOf} from './face.js';
 import {packedImage} from '../lib/pak.js';
 import {Swing} from './swing.js';
 
@@ -199,8 +200,8 @@ export class Hair {
     this.item = item;
     const geometry = this.geometry = boundGeometry(pak, human.model, V);
     if (meta.kind === 'hair') this.clearHead(V, hidden === 'cap');
-    const shut = human.spec.expression?.blink ?? 0;
-    if (shut && pak.arrays.blink) this.shift(geometry.attributes.position.array, pak.arrays.blink, shut);
+    const {blink, wink_left, wink_right} = lidsOf(human.spec), P = geometry.attributes.position.array;
+    if (pak.arrays.blink && blink + wink_left + wink_right) for (let i = 0; i < P.length; i += 3) this.shift(P, pak.arrays.blink, Math.min(1, blink + (pak.arrays.position[i] > 0 ? wink_left : wink_right)), i, i + 3);
     const skeleton = meta.chains ? this.hang(V) : human.skeleton;
     this.mesh = new THREE.SkinnedMesh(geometry, this.paint());
     this.mesh.name = item.id;
@@ -210,7 +211,7 @@ export class Hair {
     this.mesh.bind(skeleton, new THREE.Matrix4());
   }
 
-  shift(to, by, amount) { for (let i = 0; i < to.length; i++) to[i] += by[i] * amount; }
+  shift(to, by, amount, from = 0, end = to.length) { for (let i = from; i < end; i++) to[i] += by[i] * amount; }
 
   /** Face movements (blink first), as body displacements. Lashes also turn when the lids close. */
   addLive(live) {

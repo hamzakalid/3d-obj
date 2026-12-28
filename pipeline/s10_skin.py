@@ -4,6 +4,7 @@ The 18 MakeHuman skins are moved to GNM's uv layout, cleaned (no painted hair, b
 eyes or body details) and stored as *detail*: the logarithm of each texel relative to
 the face's average colour. src/engine/skin.js lays that detail over any skin tone.
 Pores, freckles and regional masks are made here from the body's 3D surface.
+`python s10_skin.py zones` needs nothing but Google's GNM.
 """
 import argparse
 import json
@@ -278,6 +279,30 @@ def body_masks():
     m['flesh'] = np.clip(smooth((inside & ~nose) * 1.0, .0008), 0, 1)
     m['nostrils'] = np.clip(smooth((inside & nose) * 1.0, .0008) * 1.2, 0, 1)
     return m
+
+
+ZONE = 256  # pixels for the quarter of the image that the head lies in
+
+
+def face_zones(lips):
+    """Parts of a face that differ in blood and melanin, or that somebody may want to colour by themselves."""
+    tip = V[grp('nose_region')][V[grp('nose_region')][:, 2].argmax()]
+    front = head * smoothstep(.055, .095, Z)
+
+    def glow(centre, spread):
+        return np.exp(-(((np.c_[AX, Y, Z] - centre) / spread) ** 2).sum(1))
+
+    seam = grp('skin') & ~grp('skin_exterior') & (np.abs(Y - 1.532) < .008) & (AX < .027) & (Z > .118)
+    m = {'nose': np.maximum(bump(tip, .021), .85 * bump((.0165, 1.563, .137), .0125)),
+         'ears': soft('ears', .003),
+         'under': np.clip(glow((.031, 1.585, .118), (.0145, .0072, .02)) + .9 * glow((.0195, 1.592, .121), (.0062, .0075, .012)), 0, 1) * (1 - soft('eye_sockets', .001)),
+         'forehead': smooth(front * smoothstep(1.628, 1.642, Y) * (1 - smoothstep(1.665, 1.69, Y)), .006),
+         'lower': smooth(front * (1 - smoothstep(1.538, 1.553, Y)) * smoothstep(1.475, 1.49, Y) * (1 - smoothstep(.035, .062, AX)), .006) * (1 - lips),
+         'lips_in': np.exp(-(cKDTree(V[seam]).query(V)[0] / .0032) ** 2) * lips,
+         'lips_soft': np.clip(smooth(lips, .0019), 0, 1)}
+    P = V + .004 * np.stack([noise(V / .013, k) for k in (31, 32, 33)], 1)  # bent, or the patches would look like a grid
+    patch = (noise(P / .015, 41) + .6 * noise(P / .0065, 42) + .35 * noise(P / .003, 43)) * smooth(front * smoothstep(1.482, 1.50, Y), .008) * (1 - lips)
+    return m | {'warm': np.clip(patch, 0, 1), 'cool': np.clip(-patch, 0, 1)}
 
 
 # --- the painted skins --------------------------------------------------------------
@@ -621,6 +646,19 @@ def save_regions(tile, cleaner, masks):
     return save_masks({n: tile.image(v) for n, v in layers.items()})
 
 
+def save_zones(columns=5):
+    """The zones on one sheet; returns where each lies as [x, y, size, share of the skin's image]."""
+    lips = np.clip(smooth((grp('upper_lip') | grp('lower_lip')).astype(float), .0006), 0, 1)
+    tile, zones = Tile(2 * ZONE, skin_faces), face_zones(lips)
+    sheet, layout = np.zeros((-(-len(zones) // columns) * ZONE, columns * ZONE), np.float32), {}
+    for i, (name, values) in enumerate(zones.items()):
+        x, y = i % columns * ZONE, i // columns * ZONE
+        sheet[y:y + ZONE, x:x + ZONE] = tile.image(tile.at(values))[:ZONE, :ZONE]
+        layout[name] = [x, y, ZONE, .5]
+    save('zones', sheet, 90)
+    return layout
+
+
 def save_relief(masks):
     fine = Tile(2 * N, skin_faces)
     save('pores', fine.image(pores(fine, masks, nails(fine.at(V), fine.at(VN), fine.at)), .5, 8), 72)
@@ -708,7 +746,7 @@ def blemish_sites(apart=.0055):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('parts', nargs='*', default=['details', 'regions', 'relief', 'mouth', 'eyes', 'sites'])
+    parser.add_argument('parts', nargs='*', default=['details', 'regions', 'zones', 'relief', 'mouth', 'eyes', 'sites'])
     parts = parser.parse_args().parts
     if {'details', 'regions', 'relief'} & set(parts):
         body = body_masks()
@@ -725,6 +763,9 @@ if __name__ == '__main__':
             if 'regions' in parts:
                 meta['masks'] = save_regions(atlas, paint, body)
             dump_json(index, meta)
+    if 'zones' in parts:
+        index = DEST / 'index.json'
+        dump_json(index, json.loads(index.read_text()) | {'zones': save_zones()})
     if 'mouth' in parts:
         save_mouth()
     if 'eyes' in parts:

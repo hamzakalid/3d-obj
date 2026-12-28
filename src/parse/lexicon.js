@@ -2,6 +2,7 @@
 import {ARABIC, ARABIZI, plainArabic} from './arabic.js';
 import {GARMENT, PATTERNS, STYLES} from './clothes.js';
 import {COLOR_ALIASES, COLORS, TONES} from './colors.js';
+import {Features} from './features.js';
 import {BRANDS, FAMOUS, MENS_NAMES, ORDINARY, SKIP, SKIP_PHRASES, SLURS, WOMENS_NAMES} from './ordinary.js';
 import {
   ACTIONS, AGES, BEARDS, BUILDS, CUTS, DECADES, LOOKS, MAKEUP, MISSING, MISSING_QUALITY, MISSING_WEAR, MOODS, NUMBERS, PERSON, RELIGIONS, SKIN, TEXTURES, UNSEEN
@@ -208,5 +209,7 @@ export function baseLexicon() {
     if (sense?.k === 'role') l.add(phrase.replace(/ |$/, 'ه$&'), {...sense, gender: sense.gender === undefined ? undefined : 0, arabic: true, hint: 0});
   }
   for (const word of Object.keys(NUMBERS)) l.add(word, {k: 'skip'});
+  l.features = new Features(word => fold(plainArabic(word)));
+  for (const word of l.features.vocabulary) if (!l.words.has(word)) l.words.set(word, 1); // or somebody would correct their spelling
   return l;
 }

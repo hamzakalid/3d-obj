@@ -1,6 +1,7 @@
 // Loads and caches everything under public/data.
 import {load, loadPak, openBundle, packedImage, parsePak} from '../lib/pak.js';
 import {BodyModel} from './body.js';
+import {filesOf, learn} from './face.js';
 import {Clip} from './motion.js';
 
 const PASSING = /^(wear|hair|anim|skin)\//; // what one person needs and the next may not
@@ -66,8 +67,19 @@ export class Library {
     return this.once(`${path}#${i}`, () => packedImage(pak, pak.meta.images[i]));
   }
 
-  async body() {
-    return this.once('body model', async () => new BodyModel(await this.pak('body.pak')));
+  /** The model of all bodies, once it knows the face shapes that `spec` needs. */
+  async body(spec = {}) {
+    const [model] = await Promise.all([this.once('body model', async () => new BodyModel(await this.pak('body.pak'))), ...filesOf(spec).map(file => this.face(file))]);
+    return model;
+  }
+
+  /** Teaches the model one pack of face shapes. */
+  face(file) {
+    return this.once(`face ${file}`, async () => {
+      const [model, pak] = await Promise.all([this.body(), loadPak(`${this.base}face/${file}.pak`)]);
+      learn(model, pak);
+      return pak.meta;
+    });
   }
 
   async clip(id) {

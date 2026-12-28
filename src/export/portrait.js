@@ -1,11 +1,6 @@
 // A picture of the face, drawn from the plain data of a character (see gather.js).
 import * as THREE from 'three/webgpu';
 import {studioEnvironment} from '../engine/studio.js';
-import {FACES} from './faces.js';
-
-/** The face shapes that show a mood given in the expressions of body.pak: {morph name: weight}. */
-export const moodOf = expression => Object.fromEntries(Object.entries(expression).map(([key, weight]) =>
-  [FACES.find(({from}) => Object.keys(from).length === 1 && from[key] === 1)?.name, weight]).filter(([name]) => name));
 
 /** The materials as those of three.js. Pictures that several share stay shared. */
 function drawn(materials) {
@@ -36,7 +31,7 @@ function meshOf({positions, normals, uvs, colors, indices, groups, morphs}, mate
 /** Head and shoulders in a square, as {bytes, mime}, or null where nothing can be drawn. `centre`: between the eyes. */
 export async function portrait(character, centre, size = 512) {
   if (typeof OffscreenCanvas === 'undefined') return null;
-  const canvas = new OffscreenCanvas(size, size), renderer = new THREE.WebGPURenderer({canvas, antialias: true}), scene = new THREE.Scene(), faces = moodOf(character.expression);
+  const canvas = new OffscreenCanvas(size, size), renderer = new THREE.WebGPURenderer({canvas, antialias: true}), scene = new THREE.Scene(), faces = character.expression;
   canvas.style = {}; // three.js wants to set its size
   let materials = [];
   try {

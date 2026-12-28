@@ -3,10 +3,13 @@
 //
 // The painted skins are stored as detail relative to the face's average colour, so the
 // chosen tone is exact and everything else (lips, palms, knuckles, freckles, old age)
-// follows from how melanin and blood change that tone in Google's Hueman model.
+// follows from how melanin and blood change that tone in Google's Hueman model. The parts of a face
+// (skin/zones.webp) differ in both, as they do in "A Practical Appearance Model for Dynamic Facial
+// Color" (Jimenez et al. 2010); a skin of one colour all over looks like plastic.
 import * as THREE from 'three/webgpu';
 import {skinTone} from '../lib/hueman.js';
 import {blemishes} from './blemishes.js';
+import {linesAt} from './tones.js';
 
 export {SKIN_TONES} from './tones.js';
 
@@ -106,10 +109,11 @@ function carryOver(from, to) {
 // --- the stored detail ------------------------------------------------------------
 async function masks(library) {
   return library.once('skin masks', async () => {
-    const [{masks: layout, size}, sheet] = await Promise.all([library.json('skin/index.json'), library.image('skin/masks.webp')]);
+    const [{masks: whole, zones, size}, sheet, faces] = await Promise.all([library.json('skin/index.json'), library.image('skin/masks.webp'), library.image('skin/zones.webp')]);
     const g = canvas(size, size, true), out = {};
-    for (const [name, [x, y, s]] of Object.entries(layout)) {
-      g.drawImage(sheet, x, y, s, s, 0, 0, size, size);
+    for (const [name, [x, y, s, share = 1]] of [...Object.entries(whole), ...Object.entries(zones)]) {
+      g.clearRect(0, 0, size, size);
+      g.drawImage(name in zones ? faces : sheet, x, y, s, s, 0, 0, size * share, size * share); // the zones cover the head only
       const {data} = pixels(g), at = [], value = [];
       for (let i = 0, p = 0; p < data.length; i++, p += 4) if (data[p] > 5) { at.push(i); value.push(data[p] / 255); }
       out[name] = {at: Uint32Array.from(at), value: Float32Array.from(value)};
@@ -161,7 +165,7 @@ function choose(spec) {
   };
   const people = Object.keys(weight).reduce((x, y) => weight[y] > weight[x] ? y : x, 'caucasian');
   const sex = (spec.gender ?? 0) < .5 ? 'female' : 'male';
-  const wrinkles = Math.min(1, Math.max(0, spec.skin?.wrinkles ?? ((spec.age ?? 30) - 24) / 52));
+  const wrinkles = Math.min(1, Math.max(0, spec.skin?.wrinkles ?? linesAt(spec.age ?? 30)));
   const age = wrinkles * 2, i = Math.min(1, Math.floor(age));
   const file = k => `${['young', 'middleage', 'old'][k]}_${people}_${sex}`;
   return {from: file(i), to: file(i + 1), part: Math.round((age - i) * 50) / 50, wrinkles};
@@ -232,7 +236,7 @@ const LOW = -8, FINE = 360;
 const DISPLAY = Uint8Array.from({length: 9 * FINE}, (_, i) => Math.min(255, Math.round(255 * toDisplay(Math.exp(LOW + (i + .5) / FINE)))));
 
 /** The skin's colour at the masks' size, before make-up, stubble and pores. */
-function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips) {
+function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips, male) {
   const matrix = carryOver(painted, tone), n = data.length / 4;
   const table = [0, 1, 2].map(from => [0, 1, 2].map(to => Float32Array.from({length: 256}, (_, v) =>
     matrix[to][from] * (v - 127.5) / 127.5 * range + (from === 0 ? base[to] : 0))));
@@ -253,10 +257,26 @@ function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips)
     }
   };
   const dark = step(.06, .55, tone.m), between = (light, deep) => light.map((x, i) => mix(x, deep[i], dark));
-  add('lips', lips, between([-.13, -.56, -.44], [.16, -.10, .26]));
-  add('cheeks', .6, shift(tone, tone.m, tone.b * 1.9));
+  // Every face: more blood in cheeks, nose and ears, a more golden forehead, a paler and on men greyer chin, patches everywhere.
+  const lively = 2 * (skin.variety ?? .5), red = skin.redness ?? 0, more = shift(tone, tone.m, tone.b * 2.4), flushed = mix(1, .55, dark);
+  add('cheeks', flushed * (.36 * lively + 1.1 * red), more);
+  add('flush', flushed * .4 * lively, more);
+  add('nose', flushed * (.12 * lively + .9 * red + 1.5 * (skin.nose_red ?? 0)), more);
+  add('ears', flushed * .5 * red, more);
+  add('forehead', .55 * lively, shift(tone, tone.m * 1.12, tone.b * .8));
+  add('forehead', flushed * .4 * red, more);
+  add('lower', .45 * lively, shift(tone, tone.m * 1.05, tone.b * .72));
+  add('lower', flushed * .45 * red, more);
+  add('beard', .35 * lively * male, [-.10, -.07, -.03]);
+  add('warm', flushed * (.42 * lively + .8 * red), more);
+  add('cool', .5 * lively, shift(tone, tone.m * 1.1, tone.b * .7));
+  add('under', .3 * lively + 1.15 * (skin.circles ?? 0), shift(tone, tone.m * 1.3, tone.b * 1.7).map((x, i) => x - [.10, .09, .03][i]));
   add('cheeks', skin.blush ?? 0, between([-.03, -.50, -.34], [.20, -.22, -.06]));
-  add('flush', .5, shift(tone, tone.m, tone.b * 2.4));
+  // Lips are the skin with more blood and less light, redder where they meet; the edge is soft.
+  const pale = skin.lip_tone ?? 0, rosy = skin.lip_rosy ?? 0, own = between([-.17, -.41, -.32], [.06, -.12, .10]).map((x, i) => x * (1 + .75 * Math.min(0, rosy)) + [.03, -.24, -.10][i] * Math.max(0, rosy) - [.26, .34, .30][i] * pale);
+  add('lips', .5 * lips, own);
+  add('lips_soft', .5 * lips, own);
+  add('lips_in', .5 * lips, [-.16, -.34, -.24]);
   add('lids', .5, shift(tone, tone.m * 1.2, tone.b * 1.3));
   add('rims', 1, shift(tone, tone.m * .8, tone.b * 2.4));
   add('nostrils', 1, [-1.1, -1.35, -1.4]);
@@ -352,6 +372,28 @@ function bumps(relief, list) {
   return g.canvas;
 }
 
+/** The surface, whose green is roughness, with skin from matt (-1) to shiny (1) and lips from dry (-1) to wet (1). */
+async function glossy(library, {shine = 0, lip_shine: lips = 0}) {
+  const [picture, shape] = await Promise.all([library.image('skin/surface.webp'), stencil(library, 'lips_soft')]), size = picture.width, g = canvas(size);
+  const change = (g, by, less, more) => {
+    g.globalCompositeOperation = by > 0 ? 'multiply' : 'screen';
+    g.fillStyle = by > 0 ? `rgb(255,${Math.round(255 * (1 - less * by))},255)` : `rgb(0,${Math.round(-255 * more * by)},0)`;
+    g.fillRect(0, 0, size, size);
+  };
+  g.drawImage(picture, 0, 0);
+  if (lips) { // on top of what the skin has
+    const top = canvas(size);
+    top.drawImage(picture, 0, 0);
+    change(top, lips, .36, .5);
+    top.globalCompositeOperation = 'destination-in';
+    top.drawImage(shape, 0, 0, size, size);
+    if (shine) change(g, shine, .34, .34);
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(top.canvas, 0, 0);
+  } else change(g, shine, .34, .34);
+  return texture(g.canvas);
+}
+
 /** {color, scalp} of the hair on the head, `scalp` being how much it darkens the skin; {} when there is none or it is under a headscarf. */
 async function hairOnHead(library, spec) {
   const kinds = await Promise.all((spec.hair ?? []).map(async h => {
@@ -364,7 +406,8 @@ async function hairOnHead(library, spec) {
 
 /**
  * Skin, mouth and tongue materials for a character spec (docs/DATA.md).
- * spec.skin: {color, freckles, blemishes, blush, wrinkles, lips, shadow, stubble: {amount, color}, scalp: {amount, color}}
+ * spec.skin: {color, variety, redness, nose_red, circles, lip_tone, lip_rosy, lip_shine, shine, texture, freckles, blemishes, blush, wrinkles,
+ *   lips, shadow, stubble: {amount, color}, scalp: {amount, color}}
  */
 export async function paintSkin(library, spec, {size = library.skinSize ?? 2048} = {}) {
   const skin = spec.skin ?? {}, pick = choose(spec);
@@ -377,9 +420,9 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
   const colour = hexLinear(skin.color ?? DEFAULT_TONE), tone = readTone(colour);
   // Makes up for pores, shading and the warm light, so the face as a whole shows the colour asked for.
   const dark = step(.3, .8, tone.m), base = colour.map((c, i) => Math.log(Math.max(4e-4, c * mix([1.05, 1.11, 1.18][i], .96, dark))));
-  const lips = mix(1, .6, pick.wrinkles) * mix(.85, .6, spec.gender ?? 0);
+  const male = spec.gender ?? 0, lips = mix(1, .6, pick.wrinkles) * mix(1, .64, male);
   const g = canvas(size);
-  g.drawImage(paintColour(base, tone, painted, mask, range, skin, lips), 0, 0, size, size);
+  g.drawImage(paintColour(base, tone, painted, mask, range, skin, lips, male), 0, 0, size, size);
 
   const flaws = blemishes(sites, spec.seed ?? 1, skin.blemishes ?? 0);
   paintBlemishes(g, flaws, colour, tone);
@@ -408,10 +451,11 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
   g.globalCompositeOperation = 'multiply';
   g.drawImage(relief.shade, 0, 0);
 
+  const gloss = skin.lip_shine || skin.shine ? await glossy(library, skin) : surface, rough = 2.2 ** (skin.texture ?? 0);
   const glow = new THREE.Color(...colour).lerp(new THREE.Color(1, .62, .5), .35);
   const material = new THREE.MeshPhysicalMaterial({
-    map: texture(g.canvas, true), normalMap: texture(flaws.length ? bumps(normals, flaws) : normals), normalScale: new THREE.Vector2(1, -1),
-    roughnessMap: surface, roughness: 1, aoMap: surface, aoMapIntensity: 1,
+    map: texture(g.canvas, true), normalMap: texture(flaws.length ? bumps(normals, flaws) : normals), normalScale: new THREE.Vector2(rough, -rough),
+    roughnessMap: gloss, roughness: 1, aoMap: gloss, aoMapIntensity: 1,
     ior: 1.42, sheen: .22, sheenRoughness: .45, sheenColor: glow
   });
   // Wet, but lips and cheeks leave little for it to mirror.
@@ -426,10 +470,11 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
 // --- eyes -------------------------------------------------------------------------
 const IRIS = ['brown', 'hazel', 'amber', 'green', 'blue', 'grey'];
 
-async function paintEyeball(library, colour, skin, size = 1024) {
+/** eyes: {color, white}: whites from tired (-1) to bright (1). */
+async function paintEyeball(library, {color: colour = 'brown', white = 0}, skin, size = 1024) {
   const known = IRIS.includes(colour) ? colour : colour === 'gray' ? 'grey' : null;
   const [iris, veins] = await Promise.all([library.image(`skin/iris_${known ?? 'grey'}.webp`), library.image('skin/sclera.webp')]);
-  const g = canvas(size), c = size / 2, r = size * .142;
+  const g = canvas(size), c = size / 2, r = size * .142, tired = Math.max(0, -white), bright = Math.max(0, white);
   const disc = (radius, stops) => {
     const f = g.createRadialGradient(c, c, 0, c, c, radius);
     stops.forEach(([at, color]) => f.addColorStop(at, color));
@@ -437,13 +482,13 @@ async function paintEyeball(library, colour, skin, size = 1024) {
     g.fillRect(0, 0, size, size);
   };
   disc(c, [[0, '#dcd4cc'], [.36, '#d8cec5'], [.55, '#c6b1a4'], [.8, '#a98577'], [1, '#8f6457']]);
-  g.globalAlpha = .3;
+  g.globalAlpha = .3 * (1 - .75 * bright) + .5 * tired;
   g.globalCompositeOperation = 'multiply';
   g.drawImage(veins, 0, 0, size, size);
   g.globalAlpha = 1;
   // Lids lend the white their colour and their shade; without them it glows in a dark face.
   const lent = new THREE.Color(skin), {r: red, g: green, b: blue} = lent, light = .3 * red + .6 * green + .1 * blue, shade = step(0, .35, light);
-  g.fillStyle = `#${new THREE.Color(1, 1, 1).lerp(lent, .34).multiplyScalar(mix(.72, 1, shade)).getHexString()}`;
+  g.fillStyle = `#${new THREE.Color(1, 1, 1).lerp(lent, .28 - .2 * bright + .16 * tired).multiplyScalar(mix(.74, 1, shade)).getHexString()}`;
   g.fillRect(0, 0, size, size);
   g.globalCompositeOperation = 'source-over';
 
@@ -485,7 +530,7 @@ function paintSocket(size = 128) {
 }
 
 export async function paintEyes(library, spec) {
-  const picture = await paintEyeball(library, spec.eyes?.color ?? 'brown', spec.skin?.color ?? DEFAULT_TONE);
+  const picture = await paintEyeball(library, spec.eyes ?? {}, spec.skin?.color ?? DEFAULT_TONE);
   return {material: new THREE.MeshPhysicalMaterial({
     map: texture(picture, true), aoMap: texture(paintSocket()), roughness: .35, clearcoat: .7, clearcoatRoughness: .02
   })};

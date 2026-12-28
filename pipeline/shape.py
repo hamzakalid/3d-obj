@@ -114,6 +114,18 @@ class Decoder:
         return x
 
 
+def sampled_faces(decoder, n=300):
+    """Heads (z, 253 numbers each) of every sex and ancestry, and how each differs from the mean of its own group."""
+    rng, Z = np.random.default_rng(0), []
+    for g in range(2):
+        for a in range(4):
+            x = np.zeros((n, 70))
+            x[:, :64] = rng.normal(size=(n, 64))
+            x[:, 64 + g] = x[:, 66 + a] = 1
+            Z.append(decoder(x))
+    return np.concatenate(Z), np.concatenate([z - z.mean(0) for z in Z])
+
+
 def head_basis(gnm):
     """GNM Head identity basis placed on body vertices (253 x V x 3) and joints (253 x 64 x 3)."""
     h = np.load(SRC / 'gnm' / 'gnm_head.npz')

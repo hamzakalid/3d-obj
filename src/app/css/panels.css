@@ -32,6 +32,17 @@
 .store > .field:last-child { padding: 12px 12px 20px 6px; border-left: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
 .store .items { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
 
+/* Face */
+.features { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.features .top { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.features .top > .field:first-child { font-size: 1.0625rem; }
+.features .top > .field + .field { font-size: var(--t14); }
+.features .top > .field + .field .mark { min-height: 40px; padding: 0 8px; }
+.features .items { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); margin: 0 -6px; }
+.features .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--paper), var(--sheet) 55%); }
+.features .folds { margin-top: 0; }
+.features .folds.inner { margin: 0 0 0 14px; }
+
 /* Hair */
 .heads .items { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); margin: 0 -4px; }
 .heads .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--paper), var(--sheet) 55%); }
@@ -99,7 +110,7 @@
   .store > .field { overflow: visible; }
   .store > .field:first-child { position: sticky; top: 0; z-index: 3; padding: 0; border-bottom: 1px solid var(--line); background: var(--sheet); }
   .store > .field:last-child { padding: 10px 10px 20px; border: 0; }
-  .store .seg, .moving .seg { flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .store .seg, .moving .seg, .features .top .seg { flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .store .seg { padding: 0 6px; }
   .store .opt .mark { white-space: nowrap; }
   .moving .search, .heads .search, .wardrobe .search { position: absolute; top: 4px; left: min(7.25rem, 58%); right: 54px; margin: 0; }

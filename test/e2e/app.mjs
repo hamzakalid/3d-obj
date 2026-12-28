@@ -259,9 +259,82 @@ try {
       await picture(page, `0${5 + i}-${name.toLowerCase()}`);
       assert.deepEqual(await tooWide(page), []);
     }
-    await page.getByRole('radio', {name: 'Happy'}).check({force: true});
+  });
+
+  await step('face: ready-made parts, sliders, feelings and Google’s own directions', async () => {
+    await start();
+    await panel(page, 'Face');
+    const face = page.locator('.panel.face'), choose = name => face.getByRole('radio', {name, exact: true}).check({force: true}), slider = name => face.getByRole('slider', {name, exact: true});
+    const press = async (name, key, times) => { await slider(name).focus(); for (let i = 0; i < times; i++) await page.keyboard.press(key); };
+    const picturesOf = async () => assert.ok(await face.locator('.item:visible').evaluateAll(all => all.length > 5 && all.every(i => /url/.test(i.querySelector('.thing').style.backgroundImage))), 'pictures are missing');
+    for (const name of ['Eyes', 'Brows', 'Nose', 'Mouth', 'Cheeks', 'Jaw', 'Ears', 'Face']) { await choose(name); await picturesOf(); assert.deepEqual(await tooWide(page), []); }
+    await choose('Nose');
+    await choose('Big');
+    await press('Tip', 'ArrowRight', 4);
     state = await current(page);
-    assert.ok(state.spec.expression.happy > .3);
+    assert.ok(state.spec.sculpt.nose_long > .3 && Math.abs(state.spec.sculpt.nose_tip_up - .2) < 1e-6, JSON.stringify(state.spec.sculpt));
+    await page.waitForTimeout(1500);
+    await picture(page, '06-face-nose');
+    await face.getByRole('button', {name: 'Back to natural'}).click();
+    state = await current(page);
+    assert.ok(!Object.keys(state.spec.sculpt ?? {}).some(name => name.startsWith('nose')), JSON.stringify(state.spec.sculpt));
+    await page.getByRole('button', {name: 'Undo'}).click();
+    await choose('Feeling');
+    await picturesOf();
+    await choose('Smirking');
+    await press('Turn the head', 'ArrowRight', 6);
+    state = await current(page);
+    assert.ok(state.spec.muscles?.lip_corner_puller_l > .5 && state.spec.look?.head_turn > .2 && state.spec.sculpt?.nose_long > .3, JSON.stringify([state.spec.muscles, state.spec.look, state.spec.sculpt]));
+    await page.waitForTimeout(1500);
+    await picture(page, '06-face-feeling');
+    await face.getByText('Muscles of the face').click();
+    await face.getByText('Jaw', {exact: true}).last().click();
+    await press('Open', 'ArrowRight', 5);
+    assert.ok(Math.abs((await current(page)).spec.muscles.jaw_drop - .25) < 1e-6);
+    await choose('Happy');
+    state = await current(page);
+    assert.ok(state.spec.expression.happy > .3 && !state.spec.muscles && !state.spec.look);
+    await choose('Skin');
+    await picture(page, '06-face-skin');
+    await choose('Google');
+    await press('Head 1', 'ArrowRight', 12);
+    await face.getByRole('button', {name: 'Next'}).click();
+    await slider('Head 11').waitFor();
+    state = await current(page);
+    assert.ok(Math.abs(state.spec.google.head_000 - 1.2) < 1e-6, JSON.stringify(state.spec.google));
+    await page.waitForTimeout(1500);
+    await picture(page, '06-face-google');
+    assert.deepEqual(await tooWide(page), []);
+  });
+
+  await step('face: the main sliders, skin and lips of one’s own, and all of it made to fit again', async () => {
+    await start();
+    await panel(page, 'Face');
+    const face = page.locator('.panel.face'), choose = name => face.getByRole('radio', {name, exact: true}).check({force: true}), slider = name => face.getByRole('slider', {name, exact: true});
+    const to = async (name, key) => { await slider(name).focus(); await page.keyboard.press(key); };
+    await choose('Shape');
+    await choose('Main');
+    await to('Width of the nose', 'Home');
+    state = await current(page);
+    assert.ok(state.spec.sculpt.nose_wide < -.5 && state.spec.sculpt.nostrils < 0, JSON.stringify(state.spec.sculpt));
+    await to('Lips', 'End');
+    await choose('Skin');
+    await to('Lightness', 'Home');
+    await to('Redness', 'End');
+    await to('Lip shine', 'End');
+    await to('Shine', 'Home');
+    state = await current(page);
+    const {color, ...skin} = state.spec.skin;
+    assert.ok(parseInt(color.slice(1, 3), 16) < 90 && skin.redness === 1 && skin.lip_shine === 1 && skin.shine === -1, JSON.stringify(state.spec.skin));
+    await page.waitForTimeout(1500);
+    await picture(page, '06-face-own-skin');
+    await choose('Shape');
+    await face.getByRole('button', {name: 'Make it all fit'}).click();
+    state = await current(page);
+    assert.ok(!state.spec.skin.redness && !state.spec.skin.shine && state.spec.skin.color !== color && state.spec.sculpt.nose_wide > -.8, JSON.stringify(state.spec.skin));
+    await page.waitForTimeout(1500);
+    await picture(page, '06-face-main');
+    assert.deepEqual(await tooWide(page), []);
   });
 
   await step('body: changes the height with the keyboard, then undoes it', async () => {

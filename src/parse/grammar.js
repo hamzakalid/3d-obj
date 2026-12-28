@@ -422,9 +422,10 @@ const TOLD = {talk: ['phone'], fight: ['armed', 'sword', 'archery', 'spear'], wo
 /**
  * items from reader.js -> {chips, asides}. A chip is {id, text, from, to, readings, reading}, where
  * `reading` is the index of the reading in use, or -1 when the person switched the chip off.
+ * features: what features.js took out of the text before.
  * asides: pieces of the text to mention in the notes.
  */
-export function interpret(found, text, choices = {}) {
+export function interpret(found, text, choices = {}, features = []) {
   const items = mergeColors(settle(found).map(i => ({...i, text: text.slice(i.from, i.to)})));
   const asides = {missing: [], religion: [], unseen: [], several: [], dressed: [], slur: []};
   const clauses = [];
@@ -517,6 +518,10 @@ export function interpret(found, text, choices = {}) {
       }
       drafts.push(last = draft);
     }
+  }
+  for (const {name, label, set, from, to} of features) {
+    const next = drafts.findIndex(d => d.from > from);
+    drafts.splice(next < 0 ? drafts.length : next, 0, {from, to, readings: [{kind: 'looks', label: `${name}: ${label}`, fact: {k: 'sculpt', set}}], reading: 0});
   }
   // Each once, and "dirty" not again when "old dirty clothes" is there.
   const outer = list => list.filter(a => !list.some(b => b !== a && b.from <= a.from && b.to >= a.to && b.to - b.from > a.to - a.from)).map(({from, to}) => text.slice(from, to));

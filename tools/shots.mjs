@@ -1,6 +1,6 @@
 // What each small picture shows: who is in it, what they wear, and how the camera looks at them.
 // tools/thumbs.mjs draws them. A picture is drawn anew when what stands here for it changes.
-import {EXPRESSIONS} from '../src/app/palette.js';
+import {FEELINGS, putFeeling, putShape, SHAPES} from '../src/app/faces.js';
 
 const person = (gender, age, heightCm, weight, muscle, ancestry, skin, hair, color, wear, active) => ({
   wear, active: active ?? wear,
@@ -127,23 +127,40 @@ function anim(item, {anim}) {
 
 const face = {frame: ['head', {yaw: 14, up: .055, span: .36}], clip: 'relaxed-stand'};
 const groom = [[{id: 'waves'}, {id: 'brows-soft'}, {id: 'lashes-natural'}], [{id: 'curls-short'}, {id: 'short-beard'}, {id: 'brows-natural'}, {id: 'lashes-short'}]];
-const mood = ({id}, _, i) => ({
-  ...face, frame: ['head', {yaw: 10, up: .045, span: .3}],
-  spec: head(i % 2, {hair: groom[i % 2].filter(h => h.id !== 'short-beard'), expression: id === 'neutral' ? {} : {[id]: 1.2}}) // a beard would hide the mouth
-});
+const plainly = gender => head(gender, {hair: groom[gender].filter(h => h.id !== 'short-beard'), expression: {}}); // a beard would hide the mouth
+const mood = ({id}, _, i) => {
+  const spec = plainly(i % 2);
+  putFeeling(spec, id, 1.1);
+  return {...face, frame: ['head', {yaw: 10, up: .045, span: .32}], spec};
+};
+/** Parts of the face, near enough to see what makes them different; mostly measured from between the eyes. */
+const between = {bone: 'left_eye', aside: -.032};
+const NEAR = {
+  face: {yaw: 0, up: .045, span: .3}, eyes: {...between, yaw: 5, up: .004, span: .165}, brows: {...between, yaw: 5, up: .012, span: .175}, nose: {...between, yaw: 38, up: -.034, span: .14}, mouth: {...between, yaw: 12, up: -.07, span: .12},
+  cheeks: {...between, yaw: 26, up: -.026, span: .22}, jaw: {...between, yaw: 24, up: -.06, span: .22}, ears: {yaw: 62, up: .055, span: .2}
+};
+const shape = ({region, shape}) => {
+  const gender = ['brows', 'nose', 'jaw', 'ears'].includes(region) ? 1 : 0, spec = plainly(gender); // one person for each part, to compare
+  if (['face', 'cheeks', 'jaw', 'ears'].includes(region)) spec.hair[0].id = gender ? 'buzz' : 'bun'; // hair would hide it
+  putShape(spec, region, shape);
+  return {...face, frame: ['head', NEAR[region]], spec};
+};
 const light = ({id}) => ({...face, spec: head(1, {hair: groom[1]}), light: id, paper: '#6fb3c4'});
 
 /** Pictures of one group share their sheets, so that a list in the app only loads what it shows. */
 const GROUPS = {
   wear: ({slot}) => ({full: 'outfit', suit: 'outfit', dress: 'dress', top: 'top', bottom: 'bottom', outer: 'outer', shoes: 'shoes', head: 'head'}[slot] ?? 'small'),
   hair: ({kind}) => ({hair: 'hair', beard: 'beard', moustache: 'beard'}[kind] ?? 'face'),
-  anim: item => item.category, mood: () => 'face', light: () => 'face'
+  anim: item => item.category, mood: () => 'face', shape: ({region}) => region, light: () => 'face'
 };
 export const FOLDERS = Object.keys(GROUPS);
-const DRAWN = {wear, hair, anim, mood, light};
+const DRAWN = {wear, hair, anim, mood, shape, light};
 
-/** What the two short lists hold that no catalogue has. */
-export const lists = lights => ({mood: EXPRESSIONS.map(([id]) => ({id: id ?? 'neutral'})), light: lights});
+/** What the short lists hold that no catalogue has. */
+export const lists = lights => ({
+  mood: [{id: 'neutral'}, ...FEELINGS], light: lights,
+  shape: Object.entries(SHAPES).flatMap(([region, all]) => [['natural'], ...all].map(([shape]) => ({id: `${region}-${shape}`, region, shape})))
+});
 
 /** Everything there should be a picture of: [{folder, id, group, shot}], in the order of the catalogues. */
 export function shots(folder, catalogue) {

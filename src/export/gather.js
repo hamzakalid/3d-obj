@@ -24,9 +24,11 @@ import {BufferGeometry, BufferAttribute} from 'three/webgpu';
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import {normalsOf} from '../engine/body.js';
 import {finishNormals, follow} from '../engine/bound.js';
+import {shapeOf} from '../engine/build.js';
+import {atRest, lidsOf} from '../engine/face.js';
 import {Human} from '../engine/human.js';
 import {nearestHair} from '../engine/strand-styles.js';
-import {faceMoves, LASHES} from './faces.js';
+import {faceMoves, LASHES, moodOf} from './faces.js';
 import {hairLayers, withoutCovered} from './layers.js';
 import {boneName, hairName, ROLES, safeName, skirtName, twistName, unique} from './names.js';
 import {back, frozen, merged, rebind, restPlaces, rooted, sharedRoll, times, tPose} from './pose.js';
@@ -111,9 +113,9 @@ function bodyMorphs({model, vertices: V}, moves) {
 /** The same for brows, lashes and beards, which lie on the face. */
 function followMorphs({mesh: {geometry}, item: {pak}}, moves) {
   const P = geometry.attributes.position.array, N = geometry.attributes.normal.array, moved = new BufferGeometry(), {blink} = pak.arrays;
-  return moving(moves.map(({name, moves: D}) => {
-    const positions = follow(pak, D, new Float32Array(P.length)), side = LASHES[name];
-    if (blink && side !== undefined) for (let i = 0; i < P.length; i++) if (!side || P[i - i % 3] * side > 0) positions[i] += blink[i];
+  return moving(moves.map(({name, moves: D, shut = LASHES[name]}) => {
+    const positions = follow(pak, D, new Float32Array(P.length));
+    if (blink && shut) for (let i = 0; i < P.length; i++) positions[i] += blink[i] * shut[P[i - i % 3] > 0 ? 0 : 1];
     moved.setAttribute('position', new BufferAttribute(P.map((v, i) => v + positions[i]), 3));
     finishNormals(moved, pak);
     return {name, positions, normals: less(moved.attributes.normal.array, N)};
@@ -187,7 +189,8 @@ function tTurns({rig, model: {meta}}) {
  * clips: ids from anim/index.json. pose: how the bones rest: 'rest' (as the body was made, arms halfway down), 't' (arms
  * straight out) or 'now' (a still figure without bones, as it stands at `now`: {clip, time}). names: see names.js.
  * twist: 'fold' merges the twist helpers into the limbs. detail: 'full', 'game' or 'light'. face: 'neutral' leaves the
- * chosen expression out of the mesh; `expression` of the result then holds what to set. root: name of an extra bone on the floor.
+ * chosen expression out of the mesh; `expression` of the result then holds what to set, by the names of the face shapes. One that
+ * these cannot make, such as a smirk, comes along as a shape of its own, `ownFace`. root: name of an extra bone on the floor.
  */
 export async function gather(library, spec, {clips = [], pose = 'rest', names: naming = 'plain', twist = 'keep', detail = 'full', face = 'chosen',
   now = {clip: spec.animation, time: 1}, root = null, name = 'Character', onStep = () => {}, signal = null} = {}) {
@@ -195,8 +198,9 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
   human.lively = false; // or loops would not close
   try {
     await next('Building the person…');
-    const plain = await withoutStrands(library, spec), {blink = 0, ...mood} = plain.expression ?? {};
-    await human.build(face === 'neutral' ? {...plain, expression: {blink}} : plain);
+    const plain = await withoutStrands(library, spec), calm = face === 'neutral' ? atRest(plain) : plain;
+    if (calm !== plain) await library.body(plain);
+    await human.build(calm);
     const [wear, hair, anim] = await Promise.all(['wear', 'hair', 'anim'].map(f => library.index(f)));
     // Without a movement nothing would move the strings of a skirt, so then it follows the legs.
     const {figure, model} = human, lift = -figure.sole, strings = pose === 'now' || clips.length > 0, {bones, live} = readBones(human, lift, naming, strings);
@@ -217,7 +221,12 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
     }
 
     await next('Collecting the parts…');
-    const moves = faceMoves(model, figure.lids), about = (list, id) => list.find(i => i.id === id), once = make => { const known = new Map(); return i => known.get(i) ?? known.set(i, make(i)).get(i); };
+    const moves = faceMoves(model, figure.lids), expression = calm === plain ? {} : moodOf(plain) ?? {ownFace: 1};
+    if (expression.ownFace) {
+      const {wink_left, wink_right} = lidsOf(plain);
+      moves.push({name: 'ownFace', moves: less(shapeOf(model, plain).V, figure.vertices), shut: [wink_left, wink_right]});
+    }
+    const about = (list, id) => list.find(i => i.id === id), once = make => { const known = new Map(); return i => known.get(i) ?? known.set(i, make(i)).get(i); };
     const bodyKinds = [['Skin', 'skin'], ['Eyes', 'eye'], ['Mouth', 'mouth'], ['Tongue', 'mouth'], ['Lining', 'cloth'], ['Shirt_Hem', 'cloth']];
     const meshes = [{...readMesh(human.body, live, lift, {name: names.node('Body'), kind: 'body', layers: human.body.geometry.groups,
       material: once(i => materials.add(human.body.material[i], names.material(bodyKinds[i][0]), bodyKinds[i][1]))}), morphs: bodyMorphs(figure, moves)}];
@@ -250,7 +259,7 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
     const height = human.vertices.reduce((most, v, i) => (i % 3 === 1 && v > most ? v : most), 0) + lift;
     let character = {name, height, bones, meshes: meshes.map(compacted).filter(m => m.indices.length), materials: materials.list, clips: taped, props,
       springs: springsOf(swings, i => (bones[i].kind === 'twist' ? bones[i].parent : i)),
-      expression: face === 'neutral' ? mood : {}, credits: ['Body: GNM Body, Google, Apache-2.0', ...new Set(items.map(i => `${i.name}: ${i.author ?? i.source}, ${i.license}`))]};
+      expression, credits: ['Body: GNM Body, Google, Apache-2.0', ...new Set(items.map(i => `${i.name}: ${i.author ?? i.source}, ${i.license}`))]};
 
     if (twist === 'fold') character.clips = character.clips.map(clip => sharedRoll(clip, limbs(model.meta)));
     if (pose === 't') character = rebind(character, tTurns(human));

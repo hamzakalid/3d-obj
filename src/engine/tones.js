@@ -14,3 +14,6 @@ export const SKIN_TONES = [
   {name: 'Dark brown', color: '#583f2c'},
   {name: 'Ebony', color: '#473221'}
 ];
+
+/** How lined a skin is at some age when nobody says so: 0 .. 1. */
+export const linesAt = age => Math.min(1, Math.max(0, (age - 24) / 52));

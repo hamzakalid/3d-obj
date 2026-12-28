@@ -29,6 +29,17 @@ Face shapes in it, both made in `pipeline/looks.py` from GNM's own directions:
 Body shapes of our own among `meta.controls`: `belly_in` and `waist_in` flatten GNM's belly and draw in its waist
 (`bodyControls` gives less of them with weight and age), `head_slim` narrows its one head for women.
 
+## face/
+What a face can do beyond body.pak, built by `pipeline/s03_face.py` from Google's GNM alone and read by `src/engine/face.js`.
+A pack is loaded with the first person who needs it. `meta.sets` is `{set: {names, wide}}`; the first `wide` names of a set have
+their movements in 16 bits (`<set>_wide`), the others in 8 (`<set>_fine`), each with a `_scale` per name; `<set>_verts` are the vertices.
+- `sculpt.pak`: the sets `sculpt`, 66 traits such as `nose_wide` that `pipeline/sculpt.py` shapes (at -1 a trait is taken off instead
+  of put on), with `sculpt_joints` for the eyes that go along, and `muscles`, the 68 named muscles of GNM's head.
+- `google_head.pak`, `google_eyes.pak`, `google_mouth.pak`, `google_inside.pak`: all 636 directions of GNM as they are, by their own names.
+
+Labels, limits, ready-made parts, feelings and the main sliders, which move several traits at once, are in `src/app/faces.js`;
+`test/unit/faces.test.js` checks that they fit the packs.
+
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
 vertices; k is 8, more for loose cloth, so read it from the array's shape), `bindWeight` u16 n x k, `skinIndex` u8 n x 4 (the 92 bones), `skinWeight`
@@ -138,9 +149,14 @@ the arms are too short), and pushes arms and hands out of a wider body and its c
 See `pipeline/s10_skin.py` and `src/engine/skin.js`. `sites` in its `index.json` are the places where moles and
 other blemishes may be: `[[u, v, image widths per metre, zone]]` (`src/engine/blemishes.js`).
 
+`masks` (masks.webp) and `zones` (zones.webp) say where on those sheets the shape of each region lies: `[x, y, size]`, and for zones the
+share of the skin's image that it covers. Zones are parts of the face that differ in blood and melanin, or that a slider colours by
+itself: `nose`, `ears`, `under` the eyes, `forehead`, `lower` face, `lips_in`, `lips_soft`, and the patches `warm` and `cool`.
+`python pipeline/s10_skin.py zones` draws them again and needs nothing but GNM.
+
 ## thumbs/
-The small pictures the app shows for clothes, hair, movements, moods and lights. They are see-through and lie on
-sheets, `<wear|hair|anim|mood|light>-<sheet>.webp`: 20 to each (4 x 5, 320 x 400 pixels every 336 x 416; the numbers
+The small pictures the app shows for clothes, hair, movements, moods, parts of the face and lights. They are see-through and lie on
+sheets, `<wear|hair|anim|mood|shape|light>-<sheet>.webp`: 20 to each (4 x 5, 320 x 400 pixels every 336 x 416; the numbers
 are in `src/app/thumbs.js`), with things of one sort together (`wear-top-0`, `anim-dance-1`), so that a list only
 loads what it shows. `index.json` is `{folder: {id: [sheet, place, mark]}}`; the mark is a hash of the packs and of the
 description the picture was made from.
@@ -178,13 +194,20 @@ What the text parser produces, the panel edits and `Human.build` draws:
   skin: {color: '#c68d6b', freckles: 0, blemishes: 0, blush: 0, wrinkles: null, lips: null, shadow: null},
                                  // blemishes 0 .. 1: moles, spots, uneven colour, from .4 up also warts and broken veins;
                                  // and, if any, stubble: {amount: 0 .. 1, color} and
-                                 // scalp: {amount, color}, by default shaded in the hair's colour
-  eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint
+                                 // scalp: {amount, color}, by default shaded in the hair's colour. All of these are optional:
+                                 // 0 .. 1: variety (of colours over the face, .5), redness, nose_red, circles (under the eyes);
+                                 // -1 .. 1: shine, texture (pores), lip_tone (pale, dark), lip_rosy, lip_shine (dry, wet)
+  eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint; white: -1 tired .. 1 bright
   hair: [{id, color}],           // hair, brows, lashes, beard, each from hair/index.json
   strands: null,                 // {style, length: 'short'|'medium'|'long', color}: WebGPU strand hair instead of a
                                  // hair mesh, styles in src/engine/strand-styles.js. `hair` is worn without WebGPU
   wear: [{id, colors: {region: '#hex'}}],
   expression: {happy: 0.6},      // names in body.pak meta.expressions
+  sculpt: {nose_wide: -.3},      // traits of face/sculpt.pak, -1 .. 1; limits in TRAITS of src/app/faces.js
+  muscles: {jaw_drop: .4},       // optional: GNM's muscles, 0 .. 1; _l and _r are the person's own left and right
+  look: {eyes_up: .5},           // optional: eyes_side, eyes_up, head_turn, head_nod, head_tilt, -1 .. 1, on top of any movement;
+                                 // positive is right (as seen from the front) or up
+  google: {head_012: 1.5},       // optional: any of GNM's 636 directions, -3 .. 3
   animation: 'idle',             // id in anim/index.json
   props: false                   // only to hide the things a movement needs (chair, phone, tool); shown otherwise
 }
@@ -229,6 +252,9 @@ const {spec, chips, notes} = understand(text, {wear, hair, anim}, {seed, choices
 - `choices`: `{[chipId]: optionIndex | 'off'}`, the person's corrections. Chip ids depend only on
   the word and its position among equal words, so they survive edits elsewhere in the text.
 - `seed`: everything not mentioned is drawn from it; the same input always gives the same spec.
+
+What is said about parts of a face (`big nose`, `square jaw`, `عيون واسعة`) is read first, by `src/parse/features.js`, which holds the table of
+words and traits. `src/parse/proportions.js` draws the other traits for somebody of that origin, so that noses differ as much as measured ones do.
 
 The parser knows the catalogues by `name`, `keywords`, `slot`, `style`, `gender` and `regions`, never by id: a new
 garment, hairstyle or clip is used as soon as its keywords say what it is (`crown, king, royal`). Put the

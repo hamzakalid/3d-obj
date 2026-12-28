@@ -4,6 +4,7 @@ import {describe, test} from 'node:test';
 import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
 import {arabicForms} from '../../src/parse/arabic.js';
 import {LEATHER, PALETTES, QUIET, ROBES, SMART, SPORTY, SUITS_HER} from '../../src/parse/colors.js';
+import {TRAITS} from '../../src/app/faces.js';
 import {understand} from '../../src/parse/index.js';
 import {COMMON, SLURS} from '../../src/parse/ordinary.js';
 import {AVERAGE_WEIGHT, CUTS, TEXTURES} from '../../src/parse/people.js';
@@ -51,6 +52,7 @@ function assertComplete({spec, chips, notes}, catalogues, text) {
   ok(HEX.test(spec.skin.color) && within(spec.skin.freckles, 0, 1) && within(spec.skin.blemishes, 0, 1) && within(spec.skin.blush, 0, 1), 'skin');
   ok([spec.skin.lips, spec.skin.shadow].every(c => c === null || HEX.test(c)), 'make-up');
   ok(EYES.includes(spec.eyes.color), 'eyes');
+  ok(Object.entries(spec.sculpt).every(([k, v]) => TRAITS[k] && within(v, ...TRAITS[k])), 'proportions');
   ok(Object.entries(spec.expression).every(([k, v]) => FACES.includes(k) && within(v, 0, 1)), 'expression');
 
   const hair = byId(catalogues.hair), wear = byId(catalogues.wear), kinds = spec.hair.map(h => hair.get(h.id)?.kind);
@@ -203,7 +205,15 @@ group('skin, eyes, face', [
   ['not ugly', 'Looks: not ugly', p => p.features < 1.1], ['slightly ugly', 'Looks: slightly ugly', p => p.features > 1.2 && p.features < 1.5],
   ['very ugly old woman', 'Looks: very ugly; Age: old; Gender: woman', p => p.features > 1.9 && p.uneven > .95],
   ['beautiful', 'Looks: beautiful', p => p.features === .55 && p.uneven === 0 && p.skin.blemishes === 0], ['handsome', 'Looks: handsome', man],
-  ['man with a big nose', 'Gender: man', (p, r) => said(r, 'not possible yet: “big nose”')]
+  ['man with a big nose', 'Gender: man; Nose: big', p => p.sculpt.nose_out >= .7 && p.sculpt.nose_long >= .5 && p.weight < 1],
+  ['woman with a very small nose', 'Gender: woman; Nose: very small', p => p.sculpt.nose_long < -.6], ['her nose is long and thin', 'Gender: woman; Nose: long, thin', p => p.sculpt.nose_long === .9 && p.sculpt.nose_wide === -.6],
+  ['big brown eyes', 'Eyes: big; Eyes: brown', p => p.sculpt.eye_size >= .7 && p.eyes.color === 'brown'], ['not a big nose', 'Nose: not big', p => p.sculpt.nose_out < 0],
+  ['square jaw, thin lips', 'Jaw: square; Lips: thin', p => p.sculpt.jaw_square === .9 && p.sculpt.lip_upper === -.8], ['elf ears', 'Ears: elf', p => p.sculpt.ear_pointed === 1],
+  ['رجل بأنف كبير', 'Gender: man; Nose: big', p => p.sculpt.nose_out >= .7], ['بنت عيونها واسعة', 'Person: young woman; Eyes: big', p => p.sculpt.eye_size >= .7],
+  ['big red nose', 'Nose: big; Skin: red nose', p => p.sculpt.nose_out >= .7 && p.skin.nose_red > .7 && p.weight < 1], ['man with a red nose', 'Gender: man; Skin: red nose', p => p.skin.nose_red > .7],
+  ['dark circles under her eyes', 'Skin: dark circles', p => p.skin.circles > .7], ['هالات سوداء', 'Skin: dark circles', p => p.skin.circles > .7],
+  ['oily skin', 'Skin: shiny', p => p.skin.shine > .5], ['dry lips', 'Skin: dry lips', p => p.skin.lip_shine < -.5],
+  ['a strong man in round glasses', 'Build: muscular; Gender: man; Wearing: round glasses', p => p.muscle > .5 && worn(p, 'face')]
 ]);
 
 group('hair', [
@@ -368,13 +378,13 @@ group('whole sentences', [
     'Height: tall; Build: slim; Ancestry: Japanese; Gender: man; Age: late 40s; Hair: short, grey; Wearing: round glasses; Suit: navy; Action: standing; Action: arms crossed',
     p => isAsian(p) && p.age >= 47 && p.age <= 49 && worn(p, 'face') && worn(p, 'suit')],
   ['I would like to see a very old and very ugly woman with long white hair, a big nose, wrinkles and a black dress please',
-    'Age: very old; Looks: very ugly; Gender: woman; Hair: long, white; Skin: wrinkles; Dress: black', (p, r) => p.age >= 82 && said(r, 'big nose') && !said(r, 'not understood')],
+    'Age: very old; Looks: very ugly; Gender: woman; Hair: long, white; Nose: big; Skin: wrinkles; Dress: black', (p, r) => p.age >= 82 && p.sculpt.nose_out >= .7 && !said(r, 'not understood')],
   ['can you make me a short fat white guy with a red beard, plaid shirt, jeans and brown boots who is laughing',
     'Height: short; Build: fat; Ancestry: White; Gender: man; Beard: red; Shirt: checked; Wearing: jeans; Boots: brown; Mood: laughing', p => isWhite(p) && p.expression.happy === 1],
   ['half german half nigerian girl with curly hair and green eyes in a yellow summer dress',
     'Ancestry: half German; Ancestry: half Nigerian; Person: young woman; Hair: curly; Eyes: green; Summer dress: yellow', p => p.ancestry.white === .5 && called(worn(p, 'dress'), 'summer dress')],
   ['a young arab woman wearing a black abaya and white hijab, smiling', 'Age: young; Ancestry: Arab; Gender: woman; Abaya: black; Hijab: white; Mood: smiling', p => p.expression.happy > .5],
-  ['a tall dark haired man with a big nose wearing an ugly old sweater', 'Height: tall; Hair: dark; Gender: man; Wearing: sweater', p => p.features < 1.2 && p.age < 66],
+  ['a tall dark haired man with a big nose wearing an ugly old sweater', 'Height: tall; Hair: dark; Gender: man; Nose: big; Wearing: sweater', p => p.features < 1.2 && p.age < 66],
   ['fat ugly black woman', 'Build: fat; Looks: ugly; Ancestry: Black; Gender: woman', p => isBlack(p) && isUgly(p) && p.weight > 1.6]
 ]);
 
@@ -552,7 +562,7 @@ test('ugly changes the face and nothing else', () => {
 test('beautiful is not lighter, thinner or younger', () => {
   for (const seed of SEEDS) {
     const plain = read('black woman', seed).spec, looks = read('beautiful black woman', seed).spec;
-    assert.deepEqual(besideLooks(looks), besideLooks(plain));
+    assert.deepEqual(allBut(besideLooks(looks), ['sculpt']), allBut(besideLooks(plain), ['sculpt'])); // and its parts are nearer to the middle
   }
 });
 

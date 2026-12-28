@@ -35,7 +35,7 @@ class Face:
         return np.exp(-(d / soft) ** 2)
 
     def move(self, weight, x=0, y=0, z=0):
-        return np.stack([weight * np.asarray(q) for q in (x, y, z)], 1)
+        return np.stack([np.broadcast_to(weight * np.asarray(q, float), len(self.V)) for q in (x, y, z)], 1)
 
 
 def lid_edges(gnm):

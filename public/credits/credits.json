@@ -1,6 +1,6 @@
 {
   "works": [
-    {"name": "GNM Body", "author": "Google", "url": "https://github.com/google/GNM", "license": "gnm-apache-2.0", "use": "The body, face shapes, expressions and skeleton of every person. Changed: combined with MakeHuman's body shapes and packed for the browser."},
+    {"name": "GNM Body and Head", "author": "Google", "url": "https://github.com/google/GNM", "license": "gnm-apache-2.0", "use": "The body, face shapes, muscles, expressions and skeleton of every person. Changed: combined with MakeHuman's body shapes, reshaped into sliders for parts of the face, and packed for the browser."},
     {"name": "Hueman", "author": "Google", "url": "https://github.com/google/hueman", "license": "hueman-apache-2.0", "use": "The model of human skin colour from melanin and blood. Changed: its published coefficients are evaluated by our own code."},
     {"name": "Microsoft Rocketbox avatars", "author": "Microsoft", "url": "https://github.com/microsoft/Microsoft-Rocketbox", "license": "rocketbox-mit", "use": "Clothes, outfits and movements. Changed: taken off their original figures and fitted to GNM Body."},
     {"name": "MakeHuman and MPFB", "author": "the MakeHuman community", "url": "https://github.com/makehumancommunity/mpfb2", "license": "CC0-1.0", "use": "Body shapes for age, weight and muscle, skin textures, clothes and hair."},
