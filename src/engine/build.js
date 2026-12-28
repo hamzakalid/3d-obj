@@ -2,19 +2,20 @@
 // together out of sight, while the one before is still on the stage.
 import * as THREE from 'three/webgpu';
 import {normalsOf} from './body.js';
-import {boundGeometry, fitTo} from './bound.js';
-import {separating, toneOf} from './cloth.js';
+import {boundGeometry, fitTo, rimOf} from './bound.js';
+import {onChest, separating, toneOf} from './cloth.js';
 import {Contact} from './contact.js';
 import {blinkFor, bodyControls, closeLips, faceWeights, seatMouth, strongFeatures} from './figure.js';
 import {Hair} from './hair.js';
 import {Outline} from './outline.js';
-import {hangs, limbsOf, Skirt} from './skirt.js';
+import {hangs, heldBy, limbsOf, Skirt} from './skirt.js';
 
 // Movements that run on top of the chosen expression.
 export const LIVE = ['blink', 'talk_a', 'talk_o', 'talk_e'];
-// Heights on the average body: what a skirt never uncovers, down to where it hides other clothes, and what no shirt reaches.
-const WAIST = 1.04, FORK = .8, TAIL = .6;
-const SLIMMER = .012, LINED = .06, BAND = .04, NARROWER = .012; // metres
+// Heights on the average body: what a skirt never uncovers, down to where it hides other clothes, what no shirt reaches, and how low trousers may sit.
+const WAIST = 1.04, FORK = .8, TAIL = .6, LOW = .85;
+const SLIMMER = .012, LINED = .06, HEM = .04, BAND = .04, NARROWER = .012, EDGE = .026, SUNK = .01, OPEN = .004; // metres
+const FOREARM = /_(elbow|hand)/, WIDE = .045; // metres between the arm and a sleeve that has no room in another one
 const SECTORS = 12; // of a turn, in which a waist is measured
 const HIDDEN = 6000; // of 65535: what little of a vertex may show for it to count as covered
 
@@ -43,13 +44,13 @@ function shapeOf(model, spec) {
   // The face asks for Google's sampler, which takes a while; dragging a slider asks for the same face again and again.
   const key = JSON.stringify([spec.seed, spec.gender, spec.ancestry, spec.features, spec.uneven]);
   if (model.lastFace?.key !== key) model.lastFace = {key, face: faceWeights(model, spec)};
-  const {shapes, expression} = strongFeatures(spec), {blink = 0, ...mood} = spec.expression ?? {};
+  const {shapes, expression} = strongFeatures(spec), {blink = 0, wink_left = 0, wink_right = 0, ...mood} = spec.expression ?? {};
   const {V, J} = model.shape({controls: bodyControls(model, spec), face: model.lastFace.face, strong: shapes, expression});
-  closeLips(model, V);
-  if (Object.keys(shapes).length) seatMouth(model, V);
+  seatMouth(model, closeLips(model, V));
   model.addExpression(V, mood);
+  if (!mood.tongue) seatMouth(model, V); // a mouth drawn aside presses its cheek on the teeth
   const lids = blinkFor(model, V);
-  model.addExpression(V, {blink: blink * lids});
+  model.addExpression(V, {blink: blink * lids, wink_left: wink_left * lids, wink_right: wink_right * lids});
   return {V, J, lids};
 }
 
@@ -83,12 +84,53 @@ function coverOf(pak, model, from) {
   }) : cover;
 }
 
+/** The shirt that a jacket brings along: how low it hangs, and all its vertices. */
+function shirtOf(pak) {
+  return pak.shirt ??= (() => {
+    const {position: P, index, own} = pak.arrays, all = new Set();
+    let hem = 9;
+    for (let i = 0; i < index.length; i++) if (own[Math.floor(i / 3) >> 3] >> (Math.floor(i / 3) & 7) & 1) {
+      all.add(index[i]);
+      hem = Math.min(hem, P[index[i] * 3 + 1]);
+    }
+    return {hem, all};
+  })();
+}
+
+/** A robe with the wide sleeves cut off at the elbow, to be worn below a jacket. Any other garment as it is. */
+function narrow(pak, model, rig) {
+  return pak.narrow ??= (() => {
+    const {meta, arrays} = pak, {position: P, bindIndex, bindWeight, index, cover} = arrays, {a} = model, low = heldBy(rig, arrays, FOREARM, .5), k = bindIndex.shape[1], gaps = [];
+    low.forEach((yes, v) => {
+      if (!yes) return;
+      const to = [0, 0, 0];
+      let sum = 0;
+      for (let j = v * k; j < v * k + k; j++) {
+        sum += bindWeight[j];
+        for (let c = 0; c < 3; c++) to[c] += a.position[bindIndex[j] * 3 + c] * bindWeight[j];
+      }
+      gaps.push(Math.hypot(...to.map((x, c) => P[v * 3 + c] - x / sum)));
+    });
+    if (!gaps.length || gaps.sort((x, y) => x - y)[gaps.length >> 1] < WIDE) return pak;
+    const keep = [], bare = heldBy(rig, a, FOREARM, .5);
+    const groups = meta.groups.map(g => {
+      const start = keep.length;
+      for (let i = g.start; i < g.start + g.count; i += 3) if (!(low[index[i]] && low[index[i + 1]] && low[index[i + 2]])) keep.push(index[i], index[i + 1], index[i + 2]);
+      return {...g, start, count: keep.length - start};
+    });
+    return {meta: {...meta, groups}, arrays: {...arrays, index: index.constructor.from(keep), cover: cover.map((bits, i) => {
+      for (let b = 0; b < 8; b++) if (bare[i * 8 + b]) bits &= ~(1 << b);
+      return bits;
+    })}};
+  })();
+}
+
 const covered = covers => v => covers.some(c => c && (c[v >> 3] >> (v & 7)) & 1);
 
 export class Build {
   /** `rig` and `player` may already be moving somebody else; nothing of theirs changes before dress(). */
   constructor(model, spec, rig, player) {
-    Object.assign(this, {model, spec, rig, player, hair: [], worn: [], skirts: [], morphed: [], sole: 0, lining: new THREE.MeshPhysicalMaterial({name: 'lining'})});
+    Object.assign(this, {model, spec, rig, player, hair: [], worn: [], skirts: [], morphed: [], sole: 0, linings: ['skirt', 'shirt'].map(of => new THREE.MeshPhysicalMaterial({name: `lining of a ${of}`}))});
     this.group = new THREE.Group();
     const {V, J, lids} = shapeOf(model, spec);
     this.vertices = V;
@@ -103,8 +145,10 @@ export class Build {
    */
   async cut(wear, breath = null, stale = () => false) {
     const {model, vertices: V} = this, layer = w => w.pak.meta.layer ?? 0;
-    const cloth = wear.map(({id, pak}) => ({id, pak, geometry: boundGeometry(pak, model, V)})).sort((a, b) => layer(a) - layer(b));
-    const paks = wear.map(w => w.pak);
+    const jacket = Math.max(-1, ...wear.filter(({pak}) => onChest(pak) && !hangs(pak) && heldBy(this.rig, pak.arrays, FOREARM, .5).includes(1)).map(layer));
+    const cloth = wear.map(({id, pak}) => ({id, pak: hangs(pak) && pak.meta.layer < jacket ? narrow(pak, model, this.rig) : pak}))
+      .map(w => ({...w, geometry: boundGeometry(w.pak, model, V)})).sort((a, b) => layer(a) - layer(b));
+    const paks = cloth.map(w => w.pak);
     const tucks = cloth.map(w => tuckOf(w.pak, paks));
     cloth.forEach((w, i) => trim(w.geometry, w.pak, cloth.slice(i + 1).filter(o => layer(o) > layer(w)).map(o => coverOf(o.pak, model, hangs(o.pak) ? () => FORK : null)), tucks[i]));
     if (breath && (await breath(), stale())) return false;
@@ -128,13 +172,14 @@ export class Build {
     this.skeleton = rig.skeleton();
     this.addBody(skin, eyes, cloth.map(w => w.pak));
     this.line(wear);
-    const limbs = this.limbs();
     for (const {id, pak, geometry} of cloth) {
       const {colors, materials} = wear.find(w => w.id === id);
       geometry.computeBoundingBox();
       this.sole = Math.min(this.sole, geometry.boundingBox.min.y);
-      const skirt = hangs(pak) && new Skirt(rig, {id, pak, geometry}, limbs);
-      if (skirt) this.skirts.push(skirt);
+      if (hangs(pak)) this.skirts.push(new Skirt(rig, {id, pak, geometry}, this.limbs(pak)));
+      // A coat falls the way the skirt below it does, or the skirt would come through.
+      const skirt = this.skirts.findLast(s => s.pak === pak || s.pak.meta.layer < pak.meta.layer && !pak.meta.rigid && geometry.boundingBox.min.y < s.top);
+      if (skirt && skirt.pak !== pak) skirt.tie(geometry);
       const mesh = this.addSkinned(geometry, materials, skirt ? skirt.skeleton : this.skeleton, id);
       mesh.userData.wear = {id, colors, pak};
       this.worn.push({mesh, pak});
@@ -167,28 +212,34 @@ export class Build {
     return this.moves ??= [blink.map(d => d * this.lids), ...rest];
   }
 
-  /** What skirts lie on: the legs, as thick as whatever is worn on them. */
-  limbs() {
-    if (!this.cloth.some(w => hangs(w.pak))) return null;
+  /** What a skirt lies on: the legs, as thick as whatever is worn on them below it. */
+  limbs({meta: {layer: most}}) {
     if (!this.shapes) {
       const {a, meta, triangles} = this.model, {start, count} = meta.groups.find(g => g.name === 'skin'), use = new Uint8Array(a.position.length / 3);
       for (const v of triangles.subarray(start, start + count)) use[v] = 1;
-      this.shapes = [{skinIndex: a.skinIndex, skinWeight: a.skinWeight, use}, ...this.cloth.filter(w => !hangs(w.pak)).map(({geometry, pak: {arrays}}) =>
-        ({position: geometry.attributes.position.array, skinIndex: arrays.skinIndex, skinWeight: arrays.skinWeight}))];
+      this.shapes = [{layer: -1, skinIndex: a.skinIndex, skinWeight: a.skinWeight, use}, ...this.cloth.filter(w => !hangs(w.pak)).map(({geometry, pak: {arrays, meta: {layer}}}) =>
+        ({layer, position: geometry.attributes.position.array, skinIndex: arrays.skinIndex, skinWeight: arrays.skinWeight}))];
     }
     this.shapes[0].position = this.vertices;
-    return limbsOf(this.rig, this.shapes);
+    return limbsOf(this.rig, this.shapes.filter(s => s.layer < most));
   }
 
-  /** Which skin is lining: what others than skirts leave bare from the hips to just above the hem. A byte for each vertex. */
+  /**
+   * Which skin is lining, a byte for each vertex. 1, of a skirt: what others than skirts leave bare from the hips to just above the hem.
+   * 2, of a shirt that a jacket brings along: what it leaves bare above low trousers, as if it were tucked in.
+   */
   lined(paks) {
-    const {a: {position: P, skinIndex}, meta, triangles} = this.model, out = new Uint8Array(P.length / 3), skirts = paks.filter(hangs);
+    const {a: {position: P, skinIndex}, meta, triangles} = this.model, out = new Uint8Array(P.length / 3), skirts = paks.filter(hangs), shirt = paks.find(p => p.arrays.own);
+    if (shirt) {
+      const {hem} = shirtOf(shirt), belly = new Set(meta.bones.flatMap((name, i) => (/hips|spine|_leg/.test(name) ? [i] : [])));
+      for (let v = 0; v < out.length; v++) if (P[v * 3 + 1] > LOW && P[v * 3 + 1] < hem + HEM && belly.has(skinIndex[v * 4])) out[v] = 2;
+    }
     if (!skirts.length) return out;
     const hem = Math.min(...skirts.map(({arrays: {position}}) => position.reduce((least, y, i) => (i % 3 === 1 && y < least ? y : least), 9)));
     const under = covered(skirts.map(p => p.arrays.cover)), waists = skirts.map(waistOf), on = new Set(meta.bones.flatMap((name, i) => (/hips|spine|_leg|_knee/.test(name) ? [i] : [])));
     for (let v = 0; v < out.length; v++) {
       const y = P[v * 3 + 1];
-      out[v] = y > hem + LINED && y < WAIST && on.has(skinIndex[v * 4]) && (under(v) || waists.every(f => y < f(P[v * 3], P[v * 3 + 2])));
+      if (y > hem + LINED && y < WAIST && on.has(skinIndex[v * 4]) && (under(v) || waists.every(f => y < f(P[v * 3], P[v * 3 + 2])))) out[v] = 1;
     }
     // An even edge: points near it do as most of their neighbours do.
     const most = new Int8Array(out.length);
@@ -197,28 +248,58 @@ export class Build {
     return out;
   }
 
-  /** The lining is as plain cloth of the same colour, so where a knee presses against a skirt it looks like the skirt. */
+  /** A lining is as plain cloth of the same colour, so where a knee presses against a skirt it looks like the skirt. */
   line(wear) {
-    const skirt = this.cloth.find(w => hangs(w.pak));
-    if (!skirt) return;
-    const {position} = skirt.geometry.attributes, {materials} = wear.find(w => w.id === skirt.id), {roughness, sheen, sheenColor, sheenRoughness} = materials[0];
-    this.lining.setValues({roughness, sheen, sheenRoughness});
-    this.lining.sheenColor.copy(sheenColor);
-    toneOf(skirt.geometry, materials, v => position.getY(v) < this.joints[1] - .1, this.lining.color);
+    const skirt = this.cloth.find(w => hangs(w.pak)), jacket = this.cloth.find(w => w.pak.arrays.own);
+    const like = (lining, {id, geometry}, keep, ...most) => {
+      const {materials} = wear.find(w => w.id === id), {roughness, sheen, sheenColor, sheenRoughness} = materials[0];
+      lining.setValues({roughness, sheen, sheenRoughness});
+      lining.sheenColor.copy(sheenColor);
+      toneOf(geometry, materials, keep, lining.color, ...most);
+    };
+    if (skirt) like(this.linings[0], skirt, v => skirt.geometry.attributes.position.getY(v) < this.joints[1] - .1);
+    if (jacket) like(this.linings[1], jacket, v => shirtOf(jacket.pak).all.has(v), .5, .9); // not the shade in its folds, nor a tie
   }
 
-  /** A person's vertices with the legs a little thinner under a skirt, so that it can lie on them. Returns (V, normals) => vertices. */
+  /**
+   * A person's vertices, a little thinner where cloth lies on them: the legs under a skirt, so that it can lie on them, and the skin just
+   * inside the edge of other clothes, or a bent arm would press it through them. Returns (V, normals) => vertices.
+   */
   slim(paks) {
-    const {a: {position: P}} = this.model, skirts = paks.filter(p => hangs(p) && p.arrays.cover), under = covered(skirts.map(p => p.arrays.cover)), less = [];
-    if (!skirts.length) return V => V;
+    const {a: {position: P}} = this.model, skirts = paks.filter(p => hangs(p) && p.arrays.cover), under = covered(skirts.map(p => p.arrays.cover));
+    const less = this.edges(paks.filter(p => !hangs(p) && !p.meta.rigid));
     let hem = 9;
-    for (let v = 0; v < P.length / 3; v++) if (under(v)) hem = Math.min(hem, P[v * 3 + 1]);
-    for (let v = 0; v < P.length / 3; v++) if (under(v) && P[v * 3 + 1] < WAIST) less.push([v, Math.min(1, (P[v * 3 + 1] - hem) / .1) * SLIMMER]);
+    if (skirts.length) for (let v = 0; v < P.length / 3; v++) if (under(v)) hem = Math.min(hem, P[v * 3 + 1]);
+    if (skirts.length) for (let v = 0; v < P.length / 3; v++) if (under(v) && P[v * 3 + 1] < WAIST) less.set(v, Math.min(1, (P[v * 3 + 1] - hem) / .1) * SLIMMER);
     return (V, N) => {
       const out = V.slice();
       for (const [v, by] of less) for (let k = v * 3; k < v * 3 + 3; k++) out[k] -= N[k] * by;
       return out;
     };
+  }
+
+  /**
+   * Skin on show right beside what these clothes hide, where cloth still covers it: {vertex => metres it may sink}.
+   * Not where the cloth ends, or one could look in between a collar and the neck.
+   */
+  edges(paks) {
+    const {a: {position: P}, triangles, meta} = this.model, {start, count} = meta.groups.find(g => g.name === 'skin'), hidden = covered(paks.map(p => p.arrays.cover));
+    const apart = (v, Q, w) => Math.hypot(P[v * 3] - Q[w * 3], P[v * 3 + 1] - Q[w * 3 + 1], P[v * 3 + 2] - Q[w * 3 + 2]), far = new Map(), out = new Map();
+    for (let round = 0; round < 3; round++) for (let i = start; i < start + count; i++) {
+      const v = triangles[i], w = triangles[i % 3 < 2 ? i + 1 : i - 2];
+      for (const [from, to] of [[v, w], [w, v]]) {
+        if (hidden(to) || !(hidden(from) || far.has(from))) continue;
+        if (hidden(from)) far.set(from, 0);
+        const d = far.get(from) + apart(from, P, to);
+        if (d < EDGE && !(far.get(to) <= d)) far.set(to, d);
+      }
+    }
+    for (const [v, d] of far) {
+      let end = EDGE;
+      for (const pak of paks) for (const w of rimOf(pak)) end = Math.min(end, apart(v, pak.arrays.position, w));
+      if (end > OPEN) out.set(v, (1 - d / EDGE) * (end - OPEN) / (EDGE - OPEN) * SUNK);
+    }
+    return out;
   }
 
   /** How far it all reaches, for the camera. */
@@ -253,18 +334,21 @@ export class Build {
     geometry.morphAttributes.position = morphs.map(D => new THREE.BufferAttribute(D, 3));
 
     // Skin under clothes is left out, so nothing pokes through.
-    const under = covered(paks.map(p => coverOf(p, model, hangs(p) ? () => WAIST : tuckOf(p, paks)))), lined = this.lined(paks), index = [], own = [];
+    const under = covered(paks.map(p => coverOf(p, model, hangs(p) ? () => WAIST : tuckOf(p, paks)))), lined = this.lined(paks), index = [], linings = [[], []];
     for (const g of meta.groups) {
       const start = index.length;
       for (let i = g.start; i < g.start + g.count; i += 3) {
         const three = [triangles[i], triangles[i + 1], triangles[i + 2]], bare = g.name !== 'skin' || !three.every(v => under(v) || lined[v]);
         if (bare) index.push(a.index[i], a.index[i + 1], a.index[i + 2]);
-        else if (three.some(v => !under(v))) own.push(a.index[i], a.index[i + 1], a.index[i + 2]);
+        else if (!three.every(under)) linings[lined[three.find(v => !under(v))] - 1].push(a.index[i], a.index[i + 1], a.index[i + 2]);
       }
       geometry.addGroup(start, index.length - start, geometry.groups.length);
     }
-    if (own.length) geometry.addGroup(index.length, own.length, meta.groups.length);
-    geometry.setIndex([...index, ...own]);
+    linings.forEach((lining, i) => {
+      if (lining.length) geometry.addGroup(index.length, lining.length, meta.groups.length + i);
+      for (const v of lining) index.push(v);
+    });
+    geometry.setIndex(index);
     this.body = this.addSkinned(geometry, this.bodyMaterials(skin, eyes), this.skeleton, 'body');
     this.body.morphTargetDictionary = Object.fromEntries(LIVE.map((name, i) => [name, i]));
     this.morphed.push(this.body);
@@ -272,7 +356,7 @@ export class Build {
 
   bodyMaterials(skin, eyes) {
     const parts = {skin: skin.material, eyes: eyes.material, mouth: skin.mouth, tongue: skin.tongue};
-    return [...this.model.meta.groups.map(g => parts[g.name]), this.lining];
+    return [...this.model.meta.groups.map(g => parts[g.name]), ...this.linings];
   }
 
   /** Gives the parts on show new materials and touches nothing else. Returns the hair materials it replaced. */
@@ -314,8 +398,7 @@ export class Build {
     });
     for (const h of this.hair) h.refit(V);
     for (const {boneInverses} of new Set([skeleton, ...[...this.worn, ...this.hair].map(h => h.mesh.skeleton)])) rig.inverses.forEach((m, i) => boneInverses[i].copy(m));
-    const limbs = this.limbs();
-    for (const s of this.skirts) s.refit(limbs);
+    for (const s of this.skirts) s.refit(this.limbs(s.pak));
     this.outline = this.measure();
   }
 
@@ -330,7 +413,7 @@ export class Build {
       mesh?.geometry.dispose();
     }
     for (const s of this.skirts) s.dispose();
-    this.lining.dispose();
+    for (const lining of this.linings) lining.dispose();
     this.skeleton?.dispose();
   }
 }

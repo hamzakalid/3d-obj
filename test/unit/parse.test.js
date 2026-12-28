@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {describe, test} from 'node:test';
 import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
+import {arabicForms} from '../../src/parse/arabic.js';
 import {understand} from '../../src/parse/index.js';
+import {COMMON, SLURS} from '../../src/parse/ordinary.js';
 import {AVERAGE_WEIGHT, CUTS, TEXTURES} from '../../src/parse/people.js';
-import {LONGEST} from '../../src/parse/reader.js';
+import {LONGEST, Reader} from '../../src/parse/reader.js';
 import * as fixture from '../fixtures/catalogue.js';
 
 const FACES = ('surprise disgust suck squeeze open_wide happy squint grimace blow funnel grin sad pucker wink_left wink_right mouth_left mouth_right '
@@ -58,7 +60,8 @@ function assertComplete({spec, chips, notes}, catalogues, text) {
   const slots = spec.wear.map(w => wear.get(w.id)?.slot), has = s => slots.includes(s);
   ok(slots.every(Boolean) && new Set(slots).size === slots.length, `one garment a slot, not ${slots}`);
   const legs = has('bottom') || spec.wear.some(w => wear.get(w.id).slot === 'under' && called(wear.get(w.id), 'leggings|shorts|tights'));
-  ok(has('full') + has('suit') + has('dress') + (has('top') && legs) === 1, `one whole outfit, not ${slots}`);
+  const top = has('top') || spec.wear.some(w => wear.get(w.id).shirt); // some jackets bring their own
+  ok(has('full') + has('suit') + has('dress') + (top && legs) === 1, `one whole outfit, not ${slots}`);
   ok(!(has('full') || has('suit') || has('dress')) || !(has('top') || has('bottom')), `nothing double, not ${slots}`);
   // Barefoot if that was asked for, in nightwear, or for a movement or role like sleeping, swimming and karate.
   ok(has('shoes') || has('full') || chips.some(c => /^(Shoes|Boots|Sneakers|Heels|Sandals).*: none/.test(c.label) || ['action', 'role'].includes(c.kind) || /p[ya]jama|pjs|night|sleepwear|bath ?robe|dressing gown/i.test(c.label)), `shoes in ${slots}`);
@@ -147,7 +150,7 @@ group('the person', [
   ['very tall and skinny', 'Height: very tall; Build: very thin', p => p.weight < -1.8], ['super skinny', 'Build: extremely thin', p => p.weight < -2.2],
   ['tall man', 'Height: tall; Gender: man', p => p.heightCm > 180],
   ['short woman with short hair', 'Height: short; Gender: woman; Hair: short', p => p.heightCm < 160],
-  ['180cm 80 kg man', 'Height: 180 cm; Weight: 80 kg; Gender: man', p => p.heightCm === 180 && Math.abs(p.weight + .26) < .05],
+  ['180cm 80 kg man', 'Height: 180 cm; Weight: 80 kg; Gender: man', p => p.heightCm === 180 && Math.abs(p.weight + .16) < .05],
   ['1.8 m', 'Height: 180 cm', p => p.heightCm === 180], ["5'11", 'Height: 180 cm', p => p.heightCm === 180],
   ['5 ft 11 in, 180 lbs', 'Height: 180 cm; Weight: 82 kg'], ['1m75', 'Height: 175 cm', p => p.heightCm === 175],
   ['she is 60 years old', 'Gender: woman; Age: 60', p => p.age === 60 && woman(p)],
@@ -225,7 +228,7 @@ group('clothes', [
   ['navy suit with a red tie', 'Suit: navy; Tie: red', p => rgb(worn(p, 'suit').colors.tie)[0] > 150],
   ['biker in a leather jacket', 'Outfit: biker; Wearing: leather jacket', p => Boolean(worn(p, 'outer')) && !worn(p, 'suit')],
   ['man in a suit and a coat', 'Gender: man; Wearing: suit; Wearing: coat', p => Boolean(worn(p, 'suit') && worn(p, 'outer'))],
-  ['black suit white shirt', 'Suit: black; Shirt: white', p => light(worn(p, 'suit').colors.shirt) > 220 && light(worn(p, 'suit').colors.suit) < 40],
+  ['black suit white shirt', 'Suit: black; Shirt: white', p => light(['shirt', 'blouse', 'top'].map(r => worn(p, 'suit').colors[r]).find(Boolean)) > 220 && light(worn(p, 'suit').colors.suit) < 40],
   ['white t-shirt and grey sweatpants', 'T shirt: white; Sweatpants: grey', p => called(worn(p, 'top'), 't-shirt') && called(worn(p, 'bottom'), 'sweatpants')],
   ['leggings and pink hoodie', 'Wearing: leggings; Hoodie: pink', p => wears(p, 'leggings') && called(worn(p, 'top'), 'hoodie')],
   ['brown leather jacket', 'Leather jacket: brown', p => called(worn(p, 'outer'), 'leather jacket')],
@@ -258,6 +261,23 @@ group('roles', [
   ['astronaut without helmet', 'Outfit: astronaut; Helmet: none', dressed('space suit')], ['viking warrior', 'Outfit: viking; Outfit: warrior', dressed('viking tunic')]
 ]);
 
+group('what was asked for comes before the clothes of a role', [
+  ['a bouncer in a black suit', 'Outfit: bouncer; Suit: black', p => worn(p, 'suit')?.style.includes('formal')],
+  ['opera singer in a black gown', 'Outfit: opera singer; Gown: black', p => wears(p, 'gown')], ['a cowboy in a tuxedo', 'Outfit: cowboy; Wearing: tuxedo', p => called(worn(p, 'suit'), 'tuxedo')],
+  ['a chef in a suit', 'Outfit: chef; Wearing: suit', p => worn(p, 'suit')?.style.includes('formal')], ['an astronaut in a suit', 'Outfit: astronaut', dressed('space suit')],
+  ['a nurse in jeans', 'Outfit: nurse; Wearing: jeans', p => wears(p, 'jeans')], ['a soldier with black boots', 'Outfit: soldier; Boots: black', dressed('army')],
+  ['a hiker with boots', 'Outfit: hiker; Wearing: boots', p => called(worn(p, 'shoes'), 'boots')], ['a student in a school uniform', 'Outfit: student; Outfit: school uniform', p => called(worn(p, 'top'), 'white shirt|shirt')],
+  ['a rapper in a white tracksuit', 'Outfit: rapper; Tracksuit: white', p => called(worn(p, 'bottom'), 'track pants|tracksuit bottoms') && colorOf(worn(p, 'bottom')) === '#f2f0ea'],
+  ['a dancer in a golden sari', 'Outfit: dancer; Sari: gold', p => Boolean(worn(p, 'dress') || worn(p, 'suit'))],
+  ['فلاح بجلابية زرقاء', 'Outfit: farmer; Galabeya: blue', p => Boolean(worn(p, 'dress'))], ['a woman in a niqab', 'Gender: woman; Wearing: niqab', p => called(worn(p, 'dress'), 'abaya')],
+  ['short fat king', 'Height: short; Build: fat; Outfit: king', p => called(worn(p, 'dress'), 'monk robe')], ['grandma in slippers and a robe', 'Person: grandmother; Wearing: slippers; Wearing: robe', p => !wears(p, 'wizard')],
+  ['man in pyjamas', 'Gender: man; Wearing: pyjamas', (p, r) => !worn(p, 'shoes') && !said(r, 'wardrobe')], ['a frightened woman in a nightgown', 'Mood: scared; Gender: woman; Wearing: nightgown', p => worn(p, 'dress') && !worn(p, 'shoes')],
+  ['a street sweeper in a high-visibility vest', 'Outfit: street sweeper; Wearing: high-visibility vest', (p, r) => wears(p, 'high-visibility vest') || said(r, 'not in the wardrobe')],
+  ['a businesswoman in a grey skirt suit', 'Outfit: businesswoman; Skirt suit: grey', p => colorOf(worn(p, 'suit')) === '#84878c'], ['a violinist in a tuxedo', 'Outfit: violinist; Wearing: tuxedo', p => !worn(p, 'outer') && light(colorOf(worn(p, 'shoes'))) < 70],
+  ['a woman in a long orange dress and a headscarf', 'Gender: woman; Dress: long, orange; Wearing: headscarf', p => colorOf(worn(p, 'dress')) === '#d5692a' && called(worn(p, 'dress'), 'maxi dress|long dress') && worn(p, 'scarf')],
+  ['a clown at a birthday party', 'Outfit: clown; Outfit: birthday party', (p, r) => !said(r, 'one outfit at a time')]
+]);
+
 group('mood and movement', [
   ['happy', 'Mood: happy', p => p.expression.happy > .8], ['very sad old man', 'Mood: very sad; Age: old; Gender: man', p => p.expression.sad === 1 && called(clip(p), 'idle')],
   ['angry', 'Mood: angry', p => p.expression.angry > .9], ['surprised', 'Mood: surprised', p => p.expression.surprise > .8], ['scared', 'Mood: scared', p => p.expression.scared > .8],
@@ -268,6 +288,14 @@ group('mood and movement', [
   ['talking on the phone', 'Action: talking on the phone', p => called(clip(p), 'phone call')], ['playing guitar', 'Action: playing guitar', p => called(clip(p), 'guitar')],
   ['standing with arms crossed', 'Action: standing; Action: arms crossed', (p, r) => called(clip(p), 'arms crossed') && !r.notes.length],
   ['playing piano', 'Action: playing piano', (p, r) => clip(p).category === 'idle' && said(r, 'movement yet')], ['person', '', p => clip(p).category === 'idle']
+]);
+
+group('people who do what they are known for', [
+  ['a flamenco dancer', 'Outfit: flamenco dancer', p => called(clip(p), 'dance')], ['a hip hop dancer', 'Outfit: hip hop dancer', p => called(clip(p), 'street dance')], ['a dancer, sitting', 'Outfit: dancer; Action: sitting', p => !called(clip(p), 'dance')],
+  ['heavy metal drummer', 'Outfit: heavy metal; Outfit: drummer', (p, r) => p.weight < .5 && !said(r, 'one outfit')], ['a sad singer', 'Mood: sad; Outfit: singer', p => called(clip(p), 'singing')],
+  ['Santa Claus', 'Outfit: santa claus', p => p.weight > 1], ['a man falling asleep', 'Gender: man; Action: falling asleep', p => called(clip(p), 'sleeping')], ['Queen Victoria', 'Outfit: queen; Gender: woman', (p, r) => !said(r, 'read “')],
+  ['train conductor', 'Outfit: train conductor', (p, r) => !said(r, 'cannot be seen')], ['a waitress serving coffee', 'Outfit: waitress; Action: serving coffee', (p, r) => !said(r, 'read “')], ['lesbain', '', (p, r) => said(r, 'not understood')],
+  ['a boxer in training, punching', 'Outfit: boxer; Action: punching', p => called(clip(p), 'punch|boxing|fighting')], ['a clown juggling', 'Outfit: clown; Action: juggling', (p, r) => said(r, 'movement yet')]
 ]);
 
 group('Arabic', [
@@ -305,7 +333,7 @@ group('words that say nothing, words that disagree', [
 
 /** Lines "what is typed -> its chips | its notes", everything the parser has been read through for. */
 const TYPED = readFileSync(new URL('../fixtures/prompts.txt', import.meta.url), 'utf8').split('\n').filter(line => line.includes(' -> '));
-const ON_WORDS = /^(Read |Not understood|Not possible yet|Everyone here|People here always|Clothes here have no brand|One person at)/;
+const ON_WORDS = /^(Read |Not understood|Not possible yet|Everyone here|People here always|Clothes here have no brand|One person at|A word here)|cannot be seen/;
 
 describe('words as people type them', () => {
   for (const [name, catalogues, [seed]] of sets) test(`${TYPED.length} prompts with ${name}`, () => {
@@ -533,9 +561,79 @@ test('known words are never taken for others', () => {
   const words = 'the best nice sofa bright red bread hat hot cat boat goat short shirt skirt shoes shows think thin thick wear year hair fair pair beard board bored';
   for (const word of words.split(' ')) assert.ok(!read(word).notes.some(n => n.text.startsWith('Read ')), word);
   for (const [typed, meant] of [['agly', 'ugly'], ['blak', 'black'], ['jeens', 'jeans'], ['hijap', 'hijab'], ['glases', 'glasses'], ['muscel', 'muscle'], ['beutiful', 'beautiful'],
-    ['japenese', 'japanese'], ['yelow', 'yellow'], ['wite', 'white'], ['womman', 'woman'], ['jaket', 'jacket'], ['oragne', 'orange']]) {
+    ['japenese', 'japanese'], ['yelow', 'yellow'], ['wite', 'white'], ['womman', 'woman'], ['jaket', 'jacket'], ['oragne', 'orange'], ['owman', 'woman'], ['hsort', 'short'], ['afican', 'african'], ['teaher', 'teacher'], ['chines', 'chinese'], ['kniting', 'knitting'], ['قيمص', 'قميص']]) {
     assert.ok(said(read(typed), `“${typed}” as “${meant}`), `${typed}: ${JSON.stringify(read(typed).notes)}`);
   }
+});
+
+test('words that hurt never lead to a likeness', () => {
+  for (const word of [...SLURS.split(',')].map(w => w.trim())) {
+    const {spec, chips, notes} = read(word);
+    assert.deepEqual([chips, notes.map(n => n.text)], [[], ['A word here can hurt people, so it was left out. Describe the look instead.']], word);
+    assert.deepEqual(spec, read('').spec, word);
+  }
+  // A slip in such a word is not answered with the word itself.
+  for (const text of ['niggerr', 'fagot', 'midgett man']) assert.ok(!said(read(text), 'read “'), text);
+  for (const text of ['van dyke beard', 'jamaican man', 'spicy red dress', 'spick and span', 'man from niger', 'samba dancer', 'skirt with a slit', 'coin', 'عبد الله']) assert.ok(!said(read(text), 'hurt'), text);
+});
+
+test('a part of an Arabic phrase keeps its own meaning elsewhere', () => {
+  const hidden = [...Reader.base.words].filter(([word, use]) => use === 1 && /[\u0600-\u06ff]/.test(word) && !Reader.base.meaning(word)).map(([word]) => word);
+  assert.ok(hidden.length > 50);
+  for (const word of hidden) {
+    const form = arabicForms(word).slice(1).find(w => ['part', 'color', 'garment', 'beard'].includes(Reader.base.meaning(w)?.k));
+    if (form) assert.equal(labels(read(word)), labels(read(form)), word);
+  }
+});
+
+test('moods and eyes that go together, and those that do not', () => {
+  const both = read('sad and tired man');
+  assert.ok(both.spec.expression.sad > .5 && both.spec.expression.tired > .5 && !both.notes.length);
+  assert.ok(said(read('happy and sad man'), 'do not go together'));
+  assert.ok(said(read('one blue eye one brown eye'), 'same colour'));
+  assert.ok(said(read('hello'), 'nothing here says'));
+});
+
+test('Arabic in Latin letters is told from English', () => {
+  for (const [text, chips] of [['doctor bi nadarat', 'Outfit: doctor; Wearing: glasses'], ['bent btidhak', 'Person: young woman; Mood: laughing'], ['rijjal 3ajooz w tkhin', 'Person: grandfather; Build: fat'],
+    ["shab b thob w shma3'", 'Person: young man; Wearing: thobe; Wearing: shmagh']]) assert.equal(labels(read(text)), chips);
+  for (const [text, chips] of [['a tuple and a gondola', ''], ['old man bent over', 'Age: old; Gender: man; Action: crouching'], ['mp3 player man', 'Gender: man'], ['girl w hat', 'Person: young woman; Wearing: hat']]) assert.equal(labels(read(text)), chips);
+});
+
+test('one slip in a common word is mended', () => {
+  let slips = 0, missed = 0;
+  for (const word of COMMON.split(/\s+/).filter(w => /^[a-z]{4,}$/.test(w))) for (let i = 1; i < word.length; i++) {
+    const typed = word.slice(0, i) + word.slice(i + 1);
+    if (Reader.base.words.has(typed)) continue;
+    slips++;
+    if (labels(read(typed)) !== labels(read(word))) missed++;
+  }
+  assert.ok(slips > 400 && missed < slips * .05, `${missed} of ${slips}`);
+  assert.equal(labels(read('sooo tallll, cuuute, طوييييل')), 'Height: very tall; Looks: beautiful; Height: tall');
+});
+
+test('a slip is read by the words beside it', () => {
+  for (const [text, want] of [
+    ['yellow shrt', 'Shirt: yellow'], ['shrt hair', 'Hair: short'], ['ugy man', 'Looks: ugly; Gender: man'], ['guy drinking bear', 'Gender: man; Action: drinking beer'],
+    ['man with bear', 'Gender: man; Facial hair: beard']
+  ]) assert.equal(labels(read(text)), want, text);
+});
+
+test('each noun gets its own words', () => {
+  for (const [text, want] of [
+    ['shirt white black pants', 'Shirt: white; Pants: black'], ['hat red long blue dress', 'Hat: red; Dress: long, blue'],
+    ['fur hat long blond hair', 'Wearing: fur hat; Hair: long, blonde'], ['dress red and black shoes', 'Wearing: dress; Shoes: red, black'],
+    ['woman police sunglasses', 'Gender: woman; Outfit: police; Wearing: sunglasses'], ['girl school uniform glasses', 'Person: young woman; Outfit: school uniform; Wearing: glasses'],
+    ['man in red short', 'Gender: man; Shorts: red'], ['hoodie and short', 'Wearing: hoodie; Wearing: shorts'], ['man with short hair', 'Gender: man; Hair: short'],
+    ['witch green face', 'Outfit: witch; Skin: green'], ['man beard glasses coffee', 'Gender: man; Facial hair: beard; Wearing: glasses; Action: drinking coffee'],
+    ['woman dress coffee', 'Gender: woman; Dress: coffee'], ['girl coffee skin', 'Person: young woman; Skin: coffee'],
+    ['school girl uniform', 'Person: young woman; Outfit: school uniform'], ['nurse mask', 'Outfit: nurse; Wearing: surgical mask'],
+    ['man with nerd glasses', 'Gender: man; Wearing: nerd glasses'], ['girl in army boots', 'Person: young woman; Boots: army']
+  ]) assert.equal(labels(read(text)), want, text);
+});
+
+test('words that JavaScript knows are only words', () => {
+  for (const word of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) assert.equal(labels(read(`${word} man`)), 'Gender: man', word);
 });
 
 test('every strand style named by a word exists', () => {
@@ -548,6 +646,24 @@ test('grey hair comes with age', () => {
   // The other way round, unless an age was given.
   everyone(['man with white beard', 'woman, grey hair'], p => p.age >= 46);
   everyone(['white hair girl', 'grey eyes man', 'hair not grey', '25 year old with silver hair'], p => p.age < 55);
+});
+
+test('light hair and light eyes go with fair skin, though not always', () => {
+  const light = {hair: [0, 0], eyes: [0, 0]}, count = [0, 0];
+  for (const people of ['Mexican man, 30', 'Lebanese woman, 30', 'mixed race woman, 30']) for (let seed = 1; seed <= 150; seed++) {
+    const {spec} = read(people, seed), [r, g, b] = [1, 3, 5].map(i => parseInt(spec.skin.color.slice(i, i + 2), 16)), i = +(.3 * r + .6 * g + .1 * b < 135);
+    count[i]++;
+    light.hair[i] += parseInt(spec.hair[0].color.slice(1, 3), 16) > 0x65;
+    light.eyes[i] += ['green', 'blue', 'grey'].includes(spec.eyes.color);
+  }
+  assert.ok(count[1] > 40, `${count}`);
+  for (const [name, [fair, dark]] of Object.entries(light)) assert.ok(dark / count[1] < .07 && dark / count[1] < fair / count[0] / 2, `${name}: ${dark} of ${count[1]} dark, ${fair} of ${count[0]} fair`);
+});
+
+test('women wear their hair shorter with the years', {skip: !real}, () => {
+  const long = text => Array.from({length: 120}, (_, seed) => read(text, seed + 1, {}, real).spec.hair).filter(hair => hair.some(h => HAIR.get(h.id).length === 'long')).length;
+  assert.ok(long('woman, 25') > 40 && long('woman, 85') < 12, `${long('woman, 25')} and ${long('woman, 85')} of 120`);
+  assert.equal(long('woman, 85, long hair'), 120);
 });
 
 test('long texts are read quickly', () => {
@@ -607,4 +723,27 @@ test('emojis and other signs are no words', () => {
   }
   assert.deepEqual(read('\u{1F3B8}\uFE0F tall man').notes, []);
   assert.deepEqual(read('  ').notes, []);
+});
+
+test('clothes that go together', {skip: !real}, () => {
+  const wear = (text, seed) => read(text, seed, {}, real).spec, own = spec => spec.wear.some(w => real.wear.find(i => i.id === w.id).shirt);
+  for (const seed of SEEDS) {
+    for (const text of ['business woman, blazer and pencil skirt', 'doctor in a white coat', 'woman in a winter coat', 'man in a denim jacket']) {
+      const spec = wear(text, seed);
+      assert.ok(own(spec) && !worn(spec, 'top'), `${text}: a second shirt below the one of the jacket`);
+    }
+    assert.ok(worn(wear('woman in a blazer over a red t-shirt', seed), 'top'), 'a shirt that was asked for is worn');
+    assert.ok(worn(wear('man in a leather jacket', seed), 'top'), 'the leather jacket brings none that covers the chest');
+    for (const text of ['pakistani man in shalwar kameez', 'indian woman salwar kameez']) assert.equal(worn(wear(text, seed), 'suit')?.id, 'rb_shalwar_kameez', `${text}: a headscarf nobody asked for`);
+    assert.equal(worn(wear('woman in a long tunic and hijab', seed), 'suit')?.id, 'rb_tunic_hijab');
+    for (const text of ['man with a hat', 'woman in a black suit, hat']) assert.ok(!wears(wear(text, seed), 'cowboy'), `${text}: a cowboy hat`);
+    assert.ok(wears(wear('surgeon', seed), 'scrubs') && !wears(wear('woman, office clothes', seed), 'party'));
+    assert.ok(!wears(wear('soldier with a helmet', seed), 'motorcycle'));
+    for (const text of ['very muscular bald man, vest', 'very muscular man', 'fat woman', 'very skinny man']) {
+      assert.ok(!wears(wear(text, seed), 'hoodie|sweatshirt|sweater|cardigan'), `${text}: nobody sees the body`);
+    }
+    assert.ok(wears(wear('muscular man in a hoodie', seed), 'hoodie'));
+    const robe = wear('woman in abaya and denim jacket', seed);
+    assert.ok(worn(robe, 'dress') && worn(robe, 'outer') && !robe.wear.some(w => w.id === 'rb_abaya'), 'a jacket over a khimar');
+  }
 });

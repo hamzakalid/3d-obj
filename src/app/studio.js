@@ -5,7 +5,7 @@ import {Pick} from '../engine/pick.js';
 import {Portraits} from '../engine/portraits.js';
 import {LIGHTS} from '../engine/set.js';
 import {graphicsSupport} from '../engine/stage.js';
-import {parsePak} from '../lib/pak.js';
+import {load, parsePak} from '../lib/pak.js';
 import {carryOver, findCode, isAmendment, packLink} from './character.js';
 import {still} from './dom.js';
 import {frame} from './frame.js';
@@ -16,10 +16,8 @@ import {Store} from './store.js';
 import {thumbs} from './thumbs.js';
 import {Viewer} from './viewer.js';
 
-async function loadBody(library, tell) {
-  const response = await fetch(`${library.base}body.pak`);
-  if (!response.ok) throw new Error(`Could not load body.pak (${response.status})`);
-  const total = Number(response.headers.get('content-length')) || 8.4e6, reader = response.body.getReader(), parts = [];
+const loadBody = (library, tell) => load(`${library.base}body.pak`, async response => {
+  const total = Number(response.headers.get('content-length')) || 6.8e6, reader = response.body.getReader(), parts = [];
   let got = 0;
   for (;;) {
     const {done, value} = await reader.read();
@@ -29,24 +27,26 @@ async function loadBody(library, tell) {
     tell(Math.min(1, got / total) * .9);
   }
   return parsePak(await new Blob(parts).arrayBuffer());
-}
+});
 
 /**
  * Loads everything and resolves with the app. tell(share): how far it is, 0 .. 1.
  * first: a promise for whom to show first, {packed} or {text}, so that their things can be loaded meanwhile.
+ * lost(): called when the graphics card stops answering, which happens on small devices while things are still coming in, too.
  * page: what the page has already: {say, theme, kept, people, credits, home}.
  */
-export async function studio({canvas, first, tell, page}) {
+export async function studio({canvas, first, lost, tell, page}) {
   const support = await graphicsSupport();
   if (!support) throw new Error('no 3D');
   const library = new Library(), viewer = new Viewer(canvas, library), store = new Store();
   const body = library.once('body.pak', () => loadBody(library, tell));
-  const engine = viewer.init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'});
+  const engine = viewer.init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'})
+    .then(() => { viewer.stage.renderer.onDeviceLost = lost; });
   const lists = Promise.all(['wear', 'hair', 'anim'].map(name => library.index(name))).then(([wear, hair, anim]) => new PersonReader({wear, hair, anim}, LIGHTS.map(l => l.id)));
   first.then(async who => {
     const reader = await lists, {spec} = who.packed ? await reader.unpack(who.packed) : reader.read(who.text, who.seed, {});
     viewer.human.prepare(spec);
-    await library.pak(`anim/${spec.animation}.pak`);
+    await library.movement(spec.animation);
   }).catch(() => {}); // whoever shows them hears of it
   const [reader, thumb] = await Promise.all([lists, thumbs(library), engine, body]);
   tell(.95);
@@ -69,7 +69,7 @@ class App {
 
   /** Puts somebody on the stage: {packed}, or {text, seed}. */
   async show({packed, text, seed = newSeed()}) {
-    const {store, reader} = this, state = packed ? await reader.unpack(packed).catch(cause => { throw new Error('damaged', {cause}); }) : reader.fresh(text, seed, store.state?.scene);
+    const {store, reader} = this, state = packed ? await reader.unpack(packed) : reader.fresh(text, seed, store.state?.scene);
     if (store.state) store.set(state);
     else {
       store.state = state;
@@ -113,7 +113,8 @@ class App {
   take(i) {
     const {store, reader} = this, {text, choices, seed: old, spec, six} = store.state, {seed, spec: own} = six[i];
     if (seed === old) return;
-    store.set({...store.state, seed, spec: own ?? reader.read(text, seed, choices).spec, six: six.map(p => p.seed === old ? {seed: old, spec} : p)});
+    const {notes, spec: read} = reader.read(text, seed, choices); // a note may name the nearest thing there is, and each gets another one
+    store.set({...store.state, seed, notes, spec: own ?? read, six: six.map(p => p.seed === old ? {seed: old, spec} : p)});
   }
 
   /** Another reading of a word: its number, 'off', or null for the usual one. */
@@ -172,14 +173,13 @@ class App {
     let picture;
     if (code !== this.code || this.viewer.work) { // not on the stage, or not yet
       const {spec, scene} = await this.reader.unpack(findCode(code));
-      picture = await this.portraits.of(spec, {...size, ...scene});
+      picture = await this.portraits.of(spec, {...size, ...scene, priority: -1}); // the contact sheet goes first
     } else for await (picture of this.portraits.frames(this.viewer.human, {...size, count: 1, ...this.store.state.scene}));
     const reader = new FileReader();
     return new Promise((done, fail) => { reader.onload = () => done(reader.result); reader.onerror = fail; reader.readAsDataURL(picture); });
   }
 
   open(id, detail) { this.frame.open(id, detail); }
-  close() { this.frame.close(); }
 
   /** Opens 'people', 'credits', 'code' or 'desk', the export. */
   async room(name) {
@@ -188,8 +188,8 @@ class App {
     else if (name === 'code') (this.codes ??= codeWindow({code: () => this.code, bring: packed => this.show({packed}).then(() => true, () => false)}))();
     else {
       try {
-        this.desk ??= (await import('./export-desk.js')).exportDesk(this);
-        await this.desk.open();
+        this.desk ??= import('./export-desk.js').then(m => m.exportDesk(this), error => { this.desk = null; throw error; });
+        await (await this.desk).open();
       } catch (error) {
         console.error(error);
         this.say('The export did not load. Check the connection.', {bad: true, retry: () => this.room(name)});

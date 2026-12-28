@@ -6,6 +6,7 @@ import {Drape} from './drape.js';
 
 const CREASE = .115; // metres from the hip joint up to where strings begin: above the crease of a bent hip
 const FORK = .82, SHORTEST = .08, UNEVEN = .12; // height of the fork on the average body; what ends less than this below it is a top; how far a hem may go up and down
+const ARM = /_(arm|elbow|hand|shoulder)/;
 const HOLD = .07; // metres below its upper edge within which a waistband holds on to the body
 const LINK = .14, ACROSS = .125, MOST_BONES = 160; // metres between the points of the drape
 const INNER = .72; // of the way out to the oval: cloth further in is a flap or a lining
@@ -26,6 +27,17 @@ export function hangs(pak) {
     }
     return Math.max(front, back) < Math.min(FORK - SHORTEST, hem + UNEVEN);
   })();
+}
+
+/** A byte for each point that hangs on bones with such names. Sleeves may reach as low as a skirt. */
+export function heldBy({bones}, {skinIndex, skinWeight}, names, least = .3) {
+  const those = bones.map(b => names.test(b.name)), out = new Uint8Array(skinIndex.length / 4);
+  for (let v = 0; v < out.length; v++) {
+    let share = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) if (those[skinIndex[k]]) share += skinWeight[k] / 65535;
+    if (share > least) out[v] = 1;
+  }
+  return out;
 }
 
 /** Which points of a shape {position, skinIndex, skinWeight, use} are around the hips and which belong to each part of the legs. Fits the shape at any size. */
@@ -102,17 +114,10 @@ export class Skirt {
 
   /** Lays strings of points over the cloth and ties every vertex to the links around it. */
   cut() {
-    const {rig, pak, geometry} = this, {rest, at} = rig, P = geometry.attributes.position.array, {skinIndex, skinWeight} = pak.arrays, n = P.length / 3;
-    const hip = rest[at.left_leg * 3 + 1], arms = new Set(rig.bones.flatMap(({name}, i) => (/_(arm|elbow|hand|shoulder)/.test(name) ? [i] : [])));
-    const top = this.top = hip + CREASE;
-    const free = new Uint8Array(n); // sleeves may hang as low
+    const {rig: {rest, at}, pak, geometry} = this, P = geometry.attributes.position.array, n = P.length / 3, free = heldBy(this.rig, pak.arrays, ARM);
+    const top = this.top = rest[at.left_leg * 3 + 1] + CREASE;
     let hem = Infinity;
-    for (let v = 0; v < n; v++) {
-      let arm = 0;
-      for (let k = v * 4; k < v * 4 + 4; k++) if (arms.has(skinIndex[k])) arm += skinWeight[k] / 65535;
-      if (arm > .3) { free[v] = 1; continue; }
-      hem = Math.min(hem, P[v * 3 + 1]);
-    }
+    for (let v = 0; v < n; v++) if (!free[v]) hem = Math.min(hem, P[v * 3 + 1]);
     const loose = v => !free[v] && P[v * 3 + 1] < top + LINK / 2, wide = v => P[v * 3 + 1] < hem + .06;
     const rows = this.rows = Math.max(2, Math.round((top - hem) / LINK)), high = (top - hem) / rows, count = rows + 1;
     // Every height has its own oval, about which the strings are spread evenly.
@@ -134,7 +139,8 @@ export class Skirt {
     }
     const oval = w => { const s = clamp(w, 0, rows), r = Math.min(rows - 1, Math.floor(s)); return ovals[r].map((v, k) => v + (ovals[r + 1][k] - v) * (s - r)); };
     const columns = this.columns = Math.min(Math.floor(MOST_BONES / rows), Math.max(rows > 4 ? 18 : 14, Math.round(TURN * across * .85 / ACROSS)));
-    const place = v => {
+    /** Where a point lies: how far around in strings, how far down in links, and how far out. */
+    this.place = (P, v) => {
       const w = (top - P[v * 3 + 1]) / high, [a, b, x0, z0] = oval(w), x = (P[v * 3] - x0) / a, z = (P[v * 3 + 2] - z0) / b;
       return [((Math.atan2(x, z) / TURN + 1) % 1) * columns, w, Math.hypot(x, z)];
     };
@@ -142,7 +148,7 @@ export class Skirt {
     const R = new Float32Array(columns * count).fill(Infinity);
     for (let v = 0; v < n; v++) {
       if (!loose(v)) continue;
-      const [u, w, r] = place(v), row = clamp(Math.round(w), 0, rows);
+      const [u, w, r] = this.place(P, v), row = clamp(Math.round(w), 0, rows);
       if (r < INNER) continue;
       for (const c of new Set([Math.floor(u - .1), Math.ceil(u + .1), Math.round(u)])) {
         const i = ((c % columns) + columns) % columns * count + row;
@@ -165,14 +171,21 @@ export class Skirt {
       }
       return [best, x - P[best * 3], y - P[best * 3 + 1], z - P[best * 3 + 2]];
     });
-    const waist = new Float32Array(columns);
+    this.waist = new Float32Array(columns);
     for (let v = 0; v < n; v++) if (!free[v]) {
-      const c = Math.round(place(v)[0]) % columns;
-      waist[c] = Math.max(waist[c], P[v * 3 + 1]);
+      const c = Math.round(this.place(P, v)[0]) % columns;
+      this.waist[c] = Math.max(this.waist[c], P[v * 3 + 1]);
     }
+    this.tie(geometry);
+  }
+
+  /** Ties the points of a garment, this one or one worn over it, to the links around them. The higher up, the more they keep of the bones they had. */
+  tie(geometry) {
+    const {position: {array: P}, skinIndex: {array: skinIndex}, skinWeight: {array: skinWeight}} = geometry.attributes;
+    const {rig, rows, columns, waist} = this, n = P.length / 3, free = heldBy(rig, {skinIndex, skinWeight}, ARM);
     const index = new Uint8Array(n * 4), weight = new Uint16Array(n * 4), first = rig.bones.length;
     for (let v = 0; v < n; v++) {
-      const [u, w] = place(v), left = Math.floor(u) % columns, all = new Map();
+      const [u, w] = this.place(P, v), left = Math.floor(u) % columns, all = new Map();
       const edge = waist[left] + (waist[(left + 1) % columns] - waist[left]) * (u % 1), share = free[v] ? 0 : soft(-.35, .5, w) * soft(0, HOLD, edge - P[v * 3 + 1]);
       const add = (bone, amount) => { if (amount > 0) all.set(bone, (all.get(bone) ?? 0) + amount); };
       for (let k = v * 4; k < v * 4 + 4; k++) add(skinIndex[k], skinWeight[k] / 65535 * (1 - share));

@@ -3,7 +3,7 @@
 // gives the same folds: the strings start out along the legs, fall as far as legs, seat and floor
 // let them, and never stretch. While somebody moves, the cloth on show swings after that.
 // No three.js here; all positions are in metres in the world.
-const ROUNDS = 20, FALL = .025, SWIFT = 18, CALM = .35, STEP = .012, WIDEST = 1.04, NARROWEST = .45, FLOOR = .006, NEAR = .1, FAR = .6, BULGE = .015, EDGE = .015; // metres that cloth hangs off the edges of a seat
+const ROUNDS = 20, FALL = .025, SWIFT = 18, CALM = .35, STEP = .012, WIDEST = 1.04, NARROWEST = .45, FLOOR = .006, NEAR = .1, FAR = .6, BULGE = .015, WAIST = .04, EDGE = .015; // metres that cloth hangs off the edges of a seat
 const length3 = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z); // much faster than Math.hypot
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const soft = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -32,6 +32,7 @@ export class Drape {
     this.length = f(n); this.wide = f(n); this.bulge = f(n);
     this.measure();
     this.limb = f(limbs.length * 8);
+    this.ball = new Float64Array(limbs.length * 4); // one around each limb and what is NEAR it: its middle, and its radius squared
     this.coarse = this.scatter(2); this.fine = this.scatter(4);
   }
 
@@ -74,13 +75,17 @@ export class Drape {
     return Object.assign(set, {slack: this.loosen(set)});
   }
 
-  /** How deep each sample may be in each limb: cloth that touches the legs in the first place may go on doing so. */
+  /**
+   * How deep each sample may be in the limbs: cloth that touches the legs in the first place may go on doing so.
+   * Just below the waistband the body stays with the hips rather than the legs, and a push there would throw the next points out sideways.
+   */
   loosen({list, count}) {
-    const {limbs, limb, rest, away, rows} = this, m = limbs.length, p = [0, 0, 0], step = rows + 1, slack = new Float32Array(count * m);
+    const {limbs, limb, rest, away, rows} = this, m = limbs.length, p = [0, 0, 0], step = rows + 1, slack = new Float32Array(count);
     limbs.forEach(({a, b, ra, rb}, i) => limb.set([...a, ra, ...b, rb], i * 8));
-    for (let j = 0; j < count; j++) {
-      read(list, j * 8, p, rest, away);
-      for (let i = 0; i < m; i++) if ((limbs[i].bone || list[j * 8] % step < 2) && inFront(limb, i * 8, p)) slack[j * m + i] = Math.max(0, depth(limb, i * 8, p));
+    for (let j = 0, s = 0; j < count; j++, s += 8) {
+      read(list, s, p, rest, away);
+      for (let i = 0; i < m; i++) if ((limbs[i].bone || list[s] % step < 2) && inFront(limb, i * 8, p)) slack[j] = Math.max(slack[j], depth(limb, i * 8, p));
+      for (let k = 0; k < 4; k++) if (list[s + k] % step === 0) slack[j] += WAIST * list[s + 4 + k];
     }
     return slack;
   }
@@ -237,7 +242,15 @@ export class Drape {
       turn(m, b[0] - at[0], b[1] - at[1], b[2] - at[2], limb, o + 4);
       for (let k = 0; k < 3; k++) { limb[o + k] += m[12 + k]; limb[o + 4 + k] += m[12 + k]; }
       limb[o + 3] = ra; limb[o + 7] = rb;
+      this.around(i);
     });
+  }
+
+  /** The ball around limb i, for meet(). */
+  around(i) {
+    const {limb, ball} = this, o = i * 8, b = i * 4;
+    for (let k = 0; k < 3; k++) ball[b + k] = (limb[o + k] + limb[o + 4 + k]) / 2;
+    ball[b + 3] = (length3(limb[o + 4] - limb[o], limb[o + 5] - limb[o + 1], limb[o + 6] - limb[o + 2]) / 2 + Math.max(limb[o + 3], limb[o + 7]) + NEAR) ** 2;
   }
 
   /** Every point sinks to where its link would like to have it, at most `most` metres. No link changes its length. */
@@ -295,33 +308,40 @@ export class Drape {
       const o = list[s * 8] * 3;
       let most = 0;
       for (let k = 0; k < 3; k++) { p[k] = x[o + k]; O[k] = out[o + k]; }
-      for (let j = 0; j < m; j++) most = Math.max(most, inTheWay(limb, j * 8, p, -slack[s * m + j]));
+      for (let j = 0; j < m; j++) most = Math.max(most, inTheWay(limb, j * 8, p, -slack[s]));
       for (let k = 0; k < 3 && most > 0; k++) x[o + k] += O[k] * most;
     }
   }
 
   /** Notes which limbs each sample could touch in the next rounds. */
   meet({list, count, touch, touches}) {
-    const {limb, x, out} = this, p = [0, 0, 0];
+    const {ball, x} = this, m = ball.length / 4, p = [0, 0, 0];
     let n = 0;
-    for (let j = 0; j < count; j++) {
+    for (let j = 0, s = 0; j < count; j++, s += 8) {
       touches[j] = n;
-      read(list, j * 8, p, x, out);
-      for (let i = 0; i < limb.length; i += 8) if (near(limb, i, p)) touch[n++] = i / 8;
+      blend(list, s, p, x);
+      const [X, Y, Z] = p;
+      for (let i = 0, b = 0; i < m; i++, b += 4) {
+        const dx = X - ball[b], dy = Y - ball[b + 1], dz = Z - ball[b + 2];
+        if (dx * dx + dy * dy + dz * dz < ball[b + 3]) touch[n++] = i;
+      }
     }
     touches[count] = n;
   }
 
   /** Brings the cloth out of the legs, always to the side it is worn on. */
   clear({list, count, slack, touch, touches}) {
-    const {limb, x, out} = this, p = [0, 0, 0], m = limb.length / 8;
+    const {limb, x, out} = this, p = [0, 0, 0];
     for (let j = 0; j < count; j++) {
       const from = touches[j], to = touches[j + 1], s = j * 8;
       if (from === to) continue;
+      blend(list, s, p, x);
+      let most = 0, X = 0, Y = 0, Z = 0, k = from;
+      while (k < to && !inside(limb, touch[k] * 8, p)) k++;
+      if (k === to) continue;
       read(list, s, p, x, out);
-      let most = 0, X = 0, Y = 0, Z = 0;
-      for (let k = from; k < to; k++) {
-        const deep = depth(limb, touch[k] * 8, p) - slack[j * m + touch[k]];
+      for (; k < to; k++) {
+        const deep = depth(limb, touch[k] * 8, p) - slack[j];
         if (deep > most) { most = deep; X = D[0]; Y = D[1]; Z = D[2]; }
       }
       if (Y < 0) most *= soft(0, .08, p[1] - this.under(p)); // what somebody sits on stays where it is
@@ -377,22 +397,20 @@ const O = [0, 0, 0], D = [0, 0, 0];
 
 /** The sample at list[s] of the points x: p becomes where it is, O the way out there. */
 function read(list, s, p, x, out) {
-  p[0] = p[1] = p[2] = O[0] = O[1] = O[2] = 0;
-  for (let k = 0; k < 4; k++) {
-    const w = list[s + 4 + k], o = list[s + k] * 3;
-    if (!w) continue;
-    p[0] += w * x[o]; p[1] += w * x[o + 1]; p[2] += w * x[o + 2];
-    O[0] += w * out[o]; O[1] += w * out[o + 1]; O[2] += w * out[o + 2];
-  }
+  blend(list, s, p, x);
+  blend(list, s, O, out);
   const l = length3(O[0], O[1], O[2]) || 1;
   O[0] /= l; O[1] /= l; O[2] /= l;
 }
 
-/** True if p is in a limb or not much further than NEAR from it. */
-function near(limb, o, p) {
-  const x = p[0] - (limb[o] + limb[o + 4]) / 2, y = p[1] - (limb[o + 1] + limb[o + 5]) / 2, z = p[2] - (limb[o + 2] + limb[o + 6]) / 2;
-  const reach = length3(limb[o + 4] - limb[o], limb[o + 5] - limb[o + 1], limb[o + 6] - limb[o + 2]) / 2 + Math.max(limb[o + 3], limb[o + 7]) + NEAR;
-  return x * x + y * y + z * z < reach * reach;
+/** The blend of the 4 points of x that the sample at list[s] lies between. */
+function blend(list, s, p, x) {
+  let X = 0, Y = 0, Z = 0;
+  for (let k = s; k < s + 4; k++) {
+    const w = list[k + 4], o = list[k] * 3;
+    X += w * x[o]; Y += w * x[o + 1]; Z += w * x[o + 2];
+  }
+  p[0] = X; p[1] = Y; p[2] = Z;
 }
 
 /** True if p lies on the side of a limb that O points to. */
@@ -400,6 +418,15 @@ function inFront(limb, o, p) {
   const dx = limb[o + 4] - limb[o], dy = limb[o + 5] - limb[o + 1], dz = limb[o + 6] - limb[o + 2], x = p[0] - limb[o], y = p[1] - limb[o + 1], z = p[2] - limb[o + 2];
   const t = clamp((x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
   return (x - t * dx) * O[0] + (y - t * dy) * O[1] + (z - t * dz) * O[2] >= 0;
+}
+
+/** Whether depth() would be above 0, found out without O. Most samples are in no limb, and this is asked tens of thousands of times a frame. */
+function inside(limb, o, p) {
+  const ax = limb[o], ay = limb[o + 1], az = limb[o + 2], ra = limb[o + 3], dx = limb[o + 4] - ax, dy = limb[o + 5] - ay, dz = limb[o + 6] - az;
+  let x = p[0] - ax, y = p[1] - ay, z = p[2] - az;
+  const u = (x * dx + y * dy + z * dz) / (dx * dx + dy * dy + dz * dz), t = u > 0 ? u < 1 ? u : 1 : 0, r = ra + (limb[o + 7] - ra) * t;
+  x -= t * dx; y -= t * dy; z -= t * dz;
+  return x * x + y * y + z * z < r * r;
 }
 
 /** How deep p is in a limb, or how far from it if below 0; D is the way out, turning to O near the middle of the limb. */

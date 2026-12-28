@@ -366,7 +366,7 @@ def cape(hem=.42, flare=.14, wide=.25, shoulder=.175, fold=(5, .035), gap=.016, 
     side, falls = np.linspace(-1, 1, columns), np.linspace(0, 1, rows)
     P = np.zeros((rows, columns, 3))
     for k, u in enumerate(side):
-        v, sign, turn = abs(u), 1 if u > 0 else -1, np.pi * .985 * abs(u) ** .8  # 0 is behind
+        v, sign, turn = abs(u), 1 if u > 0 else -1, np.pi * 1.06 * abs(u) ** .8  # 0 is behind; in front the two ends cross under the brooch
         out = np.array([np.sin(turn), -np.cos(turn)])
         start = centre + out * (np.quantile((neck[:, [0, 2]] * [sign, 1] - centre) @ out, .985) + .008)
         far = np.array([wide * v, -.62])

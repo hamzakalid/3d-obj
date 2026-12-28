@@ -1,5 +1,5 @@
 // Loads and caches everything under public/data.
-import {loadPak, packedImage} from '../lib/pak.js';
+import {load, loadPak, openBundle, packedImage, parsePak} from '../lib/pak.js';
 import {BodyModel} from './body.js';
 import {Clip} from './motion.js';
 
@@ -46,22 +46,18 @@ export class Library {
     }
   }
 
-  json(path) {
-    return this.once(path, async () => {
-      const response = await fetch(this.base + path);
-      if (!response.ok) throw new Error(`Could not load ${path} (${response.status})`);
-      return response.json();
-    });
-  }
+  json(path) { return this.once(path, () => load(this.base + path, response => response.json())); }
 
   pak(path) { return this.once(path, () => loadPak(this.base + path)); }
 
-  image(path) {
-    return this.once(path, async () => {
-      const response = await fetch(this.base + path);
-      if (!response.ok) throw new Error(`Could not load ${path} (${response.status})`);
-      return createImageBitmap(await response.blob());
-    });
+  image(path) { return this.once(path, () => load(this.base + path, async response => createImageBitmap(await response.blob()))); }
+
+  /** The pack of a movement: a file of its own, or in the finished app one of several in a bundle, which the catalogue names. */
+  async movement(id) {
+    const {bundle} = (await this.index('anim')).find(item => item.id === id) ?? {};
+    if (!bundle) return this.pak(`anim/${id}.pak`);
+    const all = await this.once(`anim/${bundle}`, () => load(`${this.base}anim/${bundle}`, async response => openBundle(await response.arrayBuffer())));
+    return this.once(`anim/${id}.pak`, () => parsePak(all[id].slice().buffer));
   }
 
   /** Image i of a pack's meta.images. */
@@ -77,7 +73,7 @@ export class Library {
   async clip(id) {
     const model = await this.body();
     return this.once(`clip ${id}`, async () => {
-      const [pak, index] = await Promise.all([this.pak(`anim/${id}.pak`), this.index('anim')]);
+      const [pak, index] = await Promise.all([this.movement(id), this.index('anim')]);
       return new Clip(pak, model, index.find(item => item.id === id));
     });
   }

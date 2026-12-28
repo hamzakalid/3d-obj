@@ -115,10 +115,13 @@ export class Portraits {
         return job();
       } finally {
         player.tracks = tracks;
-        human.update(0);
       }
     };
-    return skirts.reduce((next, s) => () => s.unchanged(next), posed)();
+    try {
+      return player.contact.unchanged(skirts.reduce((next, s) => () => s.unchanged(next), posed));
+    } finally {
+      human.again();
+    }
   }
 
   /** Draws `human` at once. Resolves with the pixels: {data, width, height}. */
@@ -176,11 +179,5 @@ export class Portraits {
     const canvas = globalThis.OffscreenCanvas ? new OffscreenCanvas(width, height) : Object.assign(document.createElement('canvas'), {width, height});
     canvas.getContext('2d').putImageData(image, 0, 0);
     return canvas.convertToBlob?.({type, quality}) ?? new Promise(done => canvas.toBlob(done, type, quality));
-  }
-
-  dispose() {
-    this.waiting.splice(0).forEach(job => job.fail(new DOMException('No longer needed', 'AbortError')));
-    this.wings.removeFromParent();
-    this.rest();
   }
 }

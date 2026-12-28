@@ -96,7 +96,10 @@ export class Player {
     this.apply(this.tracks, dt, this.life);
   }
 
-  /** Poses the body as `clip` has it at `time`, whatever is playing; the next update() undoes it. */
+  /** The pose of the last update() once more, after others were tried. */
+  again() { if (this.tracks.length) this.apply(this.tracks, null, this.life); }
+
+  /** Poses the body as `clip` has it at `time`, whatever is playing; the next update() or again() undoes it. */
   still(clip, time) { this.apply([{clip, time, weight: 1}], 0); }
 
   apply(tracks, dt, life = null) {

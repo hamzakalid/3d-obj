@@ -1,7 +1,10 @@
 // The colours of the page: light or dark, and the paper that tints the wall behind it.
+import {recall, retain} from './storage.js';
+
 const KEY = 'theme', KINDS = ['light', 'dark', 'auto'], DARK = matchMedia('(prefers-color-scheme: dark)');
 
-const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+/** '#rrggbb' -> [red, green, blue], 0 .. 1. */
+export const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 /** How much light a colour gives back, 0 .. 1. */
 export const lightness = hex => {
   const [r, g, b] = channels(hex).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
@@ -17,8 +20,7 @@ const INKS = ['#17191b', '#f4f5f4', '#000000', '#ffffff']; // for words on the p
 export class Theme extends EventTarget {
   constructor() {
     super();
-    let saved = null;
-    try { saved = localStorage.getItem(KEY); } catch { /* storage can be switched off */ }
+    const saved = recall(KEY);
     this.choice = KINDS.includes(saved) ? saved : 'auto';
     this.paper = '#6fb3c4';
     DARK.addEventListener('change', () => this.apply());
@@ -30,7 +32,7 @@ export class Theme extends EventTarget {
   /** 'light', 'dark' or 'auto': like the device. */
   choose(choice) {
     this.choice = choice;
-    try { localStorage.setItem(KEY, choice); } catch { /* lasts for this visit then */ }
+    retain(KEY, choice);
     this.apply();
   }
 

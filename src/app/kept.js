@@ -1,6 +1,7 @@
 // The people somebody pressed Keep for: [{code, name, wide, picture}], the newest first, in this browser only.
 // code: 'p-…' (character.js); wide: how wide the letters of the name are; picture: a data URL, or null until there is one.
 import {findCode} from './character.js';
+import {recall, retain} from './storage.js';
 
 const KEY = 'people', MOST = 200;
 const short = name => [...name].slice(0, 80).join(''); // never half an emoji
@@ -16,8 +17,8 @@ export class Kept extends EventTarget {
   }
 
   read() {
-    let saved;
-    try { saved = localStorage.getItem(KEY); } catch { this.lasting = false; }
+    const saved = recall(KEY);
+    if (saved === undefined) this.lasting = false;
     try {
       const raw = JSON.parse(saved ?? '[]');
       this.list = (Array.isArray(raw) ? raw : []).filter(p => p && typeof p.name === 'string' && findCode(String(p.code)))
@@ -31,10 +32,7 @@ export class Kept extends EventTarget {
     // When the browser is full, the oldest people lose their pictures: those can be made again, people cannot.
     this.lasting = false;
     for (let shown = this.list.length; !this.lasting && shown >= 0; shown = shown ? Math.floor(shown * .7) : -1) {
-      try {
-        localStorage.setItem(KEY, JSON.stringify(this.list.map((p, i) => i < shown ? p : {...p, picture: null})));
-        this.lasting = true;
-      } catch { /* once more with fewer pictures */ }
+      this.lasting = retain(KEY, JSON.stringify(this.list.map((p, i) => i < shown ? p : {...p, picture: null})));
     }
     this.tell();
   }

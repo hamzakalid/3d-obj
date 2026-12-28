@@ -11,13 +11,18 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 import {findCode, packLink, unpackLink} from '../../src/app/character.js';
+import {understand} from '../../src/parse/index.js';
 
 const {chromium} = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), flag = name => { const i = args.indexOf(`--${name}`); return i < 0 ? null : args[i + 1]; };
 const out = flag('out') ?? mkdtempSync(join(tmpdir(), 'app-')), webgpu = args.includes('--webgpu');
 mkdirSync(out, {recursive: true});
 
-const server = await createServer({root: fileURLToPath(new URL('../..', import.meta.url)), logLevel: 'silent', server: {port: 0, hmr: false}});
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const catalogues = Object.fromEntries(['wear', 'hair', 'anim'].map(kind => [kind, JSON.parse(readFileSync(join(root, `public/data/${kind}/index.json`)))]));
+const server = await createServer({ // with a cache of its own, so that no other server changes it on the way
+  root, logLevel: 'silent', server: {port: 0, hmr: false}, cacheDir: join(root, 'node_modules/.vite-e2e'), optimizeDeps: {include: ['three/addons/loaders/GLTFLoader.js']}
+});
 await server.listen();
 const local = `http://localhost:${server.httpServer.address().port}/`, base = (flag('url') ?? local) + (webgpu ? '' : '?gl=webgl');
 const browser = await chromium.launch({args: webgpu
@@ -47,11 +52,12 @@ function watch(page) {
   return page;
 }
 /** A page of its own. moving: with animation; without, the page only draws when something changes, which leaves time for the rest. */
-async function open(width, height, {hash = '', app = 'studio', moving = false} = {}) {
+async function open(width, height, {hash = '', app = 'studio', moving = false, letters = '100%'} = {}) {
   const context = await browser.newContext({
     viewport: {width, height}, hasTouch: width < 800, colorScheme: args.includes('--dark') ? 'dark' : 'light', acceptDownloads: true, reducedMotion: moving ? 'no-preference' : 'reduce'
   });
   const page = watch(await context.newPage());
+  if (letters !== '100%') await page.addInitScript(size => document.addEventListener('readystatechange', () => { document.documentElement.style.fontSize = size; }, {once: true}), letters);
   await page.goto(base + hash);
   await page.waitForSelector(`html[data-app=${app}]`, {state: 'attached', timeout: PATIENCE});
   return page;
@@ -129,8 +135,7 @@ try {
 
   await step('first visit: letters twice as large cover nobody', async () => {
     for (const [width, height] of [[1280, 800], [1024, 768], [390, 844]]) {
-      const other = await open(width, height, {app: 'first'});
-      await other.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      const other = await open(width, height, {app: 'first', letters: '200%'});
       await other.waitForTimeout(300);
       const [words, heads] = await other.evaluate(() => [document.querySelector('.help').getBoundingClientRect().bottom, Math.min(...[...document.querySelectorAll('.line img')].filter(i => i.checkVisibility()).map(i => i.getBoundingClientRect().top))]);
       assert.ok(words <= heads + 4, `${width} × ${height}: the words end at ${words}, the heads begin at ${heads}`);
@@ -147,6 +152,8 @@ try {
     await box.fill('old man');
     for (let i = 0; i < 4; i++) await other.keyboard.press('Enter');
     assert.equal(await other.locator('.loading').count(), 1);
+    await other.locator('.studio').waitFor({state: 'attached'});
+    assert.ok(await other.evaluate(() => !document.querySelector('.loading') || document.querySelector('.studio').inert), 'the keyboard reaches the studio behind the paper');
     await ready(other);
     assert.equal(await other.locator('.loading').count(), 0);
     assert.ok(await other.getByRole('button', {name: 'Undo'}).isDisabled(), 'there is something to undo already');
@@ -168,8 +175,11 @@ try {
     await sheet(page, 6);
     await picture(page, '03-words');
     const before = state, third = page.locator('.six button').nth(2);
+    await page.locator('#description').fill('Asia, black, ugly, hat');
     await third.click();
     state = await current(page);
+    assert.equal(await page.locator('#description').inputValue(), 'Asia, black, ugly, hat', 'words that were not sent yet are lost');
+    await page.locator('#description').fill(state.text);
     assert.notEqual(state.seed, before.seed);
     assert.equal(state.text, before.text);
     assert.equal(await third.getAttribute('aria-pressed'), 'true');
@@ -179,6 +189,35 @@ try {
     await page.getByRole('button', {name: 'Six more'}).click();
     state = await current(page);
     assert.notEqual(state.seed, before.seed);
+  });
+
+  await step('words: everybody on the contact sheet keeps their own picture and remarks', async () => {
+    const who = {text: 'scottish man kilt', choices: {}, scene: {paper: '#6fb3c4', light: 'soft'}, seed: 1};
+    const other = await open(1280, 800, {hash: `#p-${await packLink({...who, spec: understand(who.text, catalogues, {seed: 1}).spec})}`}), cells = other.locator('.six button');
+    const pictures = async () => {
+      await sheet(other, 6);
+      await other.waitForTimeout(5000);
+      return other.locator('.six canvas, .pic canvas').evaluateAll(all => all.map(c => c.toDataURL()));
+    };
+    const before = await pictures();
+    await other.evaluate(() => { // back to the first while the pictures of the second are being taken
+      const pic = document.querySelector('.pic.hair'), look = () => pic.firstChild.toDataURL(), first = look();
+      new MutationObserver((_, all) => {
+        if (look() === first) return;
+        all.disconnect();
+        document.querySelector('button[aria-label=Undo]').click();
+      }).observe(pic, {childList: true});
+      document.querySelectorAll('.six button')[1].click();
+    });
+    await other.waitForFunction(() => document.querySelector('button[aria-label=Undo]').disabled && !document.querySelector('button[aria-label=Redo]').disabled);
+    await current(other);
+    assert.deepEqual((await pictures()).map((p, i) => p === before[i]), before.map(() => true), 'pictures of somebody else');
+    for (const i of [3, 5]) {
+      await cells.nth(i).click();
+      const {seed} = await current(other);
+      assert.deepEqual(await other.locator('.notes p').allTextContents(), understand(who.text, catalogues, {seed}).notes.map(n => n.text), `the remarks for number ${i + 1} are about somebody else`);
+    }
+    await other.context().close();
   });
 
   await step('words: switches what “black” means', async () => {
@@ -233,7 +272,8 @@ try {
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     assert.equal((await current(page)).spec.heightCm, before + 4);
     await picture(page, '07-body');
-    for (let i = 0; i < 4; i++) await page.keyboard.press('Control+z');
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+    await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'ئ', code: 'KeyZ', ctrlKey: true, bubbles: true}))); // the same key on an Arabic keyboard
     assert.equal((await current(page)).spec.heightCm, before);
   });
 
@@ -284,11 +324,12 @@ try {
     await start();
     await page.keyboard.press('Escape');
     if (await page.locator('.panel:visible').count()) await page.locator('.panel:visible').getByRole('button', {name: 'Close', exact: true}).click();
-    const {x, y, width, height} = await page.locator('#person').boundingBox(), chest = [x + width / 2, y + height * .4];
-    await page.mouse.move(...chest);
+    await page.waitForFunction(() => document.querySelector('#person').width > innerWidth * .9); // it got the room of the panel
+    const {x, y, width, height} = await page.locator('#person').boundingBox(), belly = [x + width / 2, y + height * .52]; // everybody wears something there, higher up it can be a low neckline
+    await page.mouse.move(...belly);
     await page.locator('.pointed').waitFor();
     await picture(page, '10-touch');
-    await page.mouse.click(...chest);
+    await page.mouse.click(...belly);
     await page.locator('.panel.clothes').waitFor();
     await page.keyboard.press('Escape');
     await page.locator('.panel.clothes').waitFor({state: 'hidden'});
@@ -347,6 +388,9 @@ try {
     await page.getByText('They hang in My people').waitFor();
     const people = page.locator('.studio .head').getByRole('button', {name: /My people/});
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('people'))[0].picture);
+    await page.getByRole('button', {name: 'Kept'}).dblclick(); // two clicks are meant as one
+    await page.getByText('was taken off your wall').waitFor();
+    await page.locator('.toast').getByRole('button', {name: 'Undo'}).click();
     await people.click();
     const name = page.getByRole('textbox', {name: 'Name'});
     await name.fill('Amara, head chef');
@@ -371,8 +415,9 @@ try {
 
   await step('export: a picture without the background', async () => {
     await start();
-    await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('button', {name: 'Export', exact: true}).evaluate(button => { button.click(); button.click(); });
     await page.getByRole('radio', {name: /Picture/}).check({force: true});
+    assert.equal(await page.locator('dialog.export').count(), 1, 'two clicks open two windows');
     await page.getByRole('switch', {name: /See-through/}).check({force: true});
     const png = await saved(page, 'Save picture', 'person.png');
     assert.equal(png.toString('latin1', 1, 4), 'PNG');
@@ -383,6 +428,10 @@ try {
   await step('export: can be stopped, and then nothing is saved', async () => {
     await start();
     if (!await page.locator('dialog.export').isVisible()) await page.getByRole('button', {name: 'Export', exact: true}).click();
+    await page.getByRole('radio', {name: /VRM avatar/}).check({force: true});
+    await page.getByRole('radio', {name: 'VRM 1.0'}).focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.value), 'vrm0', 'the keyboard is lost');
     await page.getByRole('radio', {name: /Unity/}).check({force: true});
     let files = 0;
     const count = () => files++;
@@ -442,8 +491,6 @@ try {
     const stranger = await open(1280, 800, {hash: '#p-abc', app: 'first'}); // most of it got lost
     await stranger.getByText('damaged or incomplete').waitFor();
     await stranger.context().close();
-    // The browser may report what the code did not unpack to; the page has said so.
-    for (let i = problems.length; i--;) if (/damaged/.test(problems[i])) problems.splice(i, 1);
   });
 
   await step('words: speaks Arabic with those who write it', async () => {
@@ -525,6 +572,11 @@ try {
       await phone.locator('.card').filter({hasText: name}).locator('input').check({force: true});
       assert.equal(await phone.evaluate(() => document.querySelector('.docket').previousElementSibling.querySelector('b').textContent), name, 'the options are under another card');
     }
+    await phone.getByRole('button', {name: 'Back to the studio'}).click();
+    await phone.getByRole('button', {name: 'Anybody', exact: true}).click();
+    await phone.locator('.line button').first().click();
+    await phone.locator('.line').waitFor({state: 'detached'});
+    assert.ok(await phone.evaluate(() => document.activeElement !== document.body), 'the keyboard is lost');
     await phone.context().close();
   });
 
@@ -555,13 +607,15 @@ try {
     await page.close();
     page = null;
     const {outer, frame, context} = await inside();
-    const code = `p-${await packLink(state)}`;
+    let packed, who = state;
+    while (!(packed = await packLink(who)).includes('p-')) who = {...who, seed: who.seed + 1};
+    const code = `p-${packed}`;
     await meet(frame, 'old bald man');
     await frame.getByRole('button', {name: 'Copy or paste a code'}).click();
     await frame.getByRole('textbox', {name: 'Paste a code'}).fill('p-nonsense');
     await frame.getByRole('button', {name: 'Bring this person back'}).click();
     await frame.getByText('not a whole code').waitFor();
-    await frame.getByRole('textbox', {name: 'Paste a code'}).fill(code);
+    await frame.getByRole('textbox', {name: 'Paste a code'}).fill(packed); // its first letters are easily missed, and may be inside of it once more
     await picture(outer, '19-code');
     await frame.getByRole('button', {name: 'Bring this person back'}).click();
     await frame.locator('dialog[open]').waitFor({state: 'detached'}); // the code has to be unpacked first
@@ -608,12 +662,31 @@ try {
     await frame.getByText('Nothing was saved, as you chose').waitFor();
     await frame.getByRole('radio', {name: /Blender/}).check({force: true});
     await frame.getByRole('button', {name: 'Save for Blender'}).click();
-    await frame.getByText(/^Saved as .*zip/).waitFor({timeout: PATIENCE});
+    await frame.getByText(/^Saved as .*-glb\.zip/).waitFor({timeout: PATIENCE});
     const kept = await frame.evaluate(() => window.kept);
     assert.deepEqual(kept.map(([name, blob, head]) => [name.split('.').at(-1), blob, head]), [['png', true, '137,80,78,71'], ['zip', true, '80,75,3,4']]);
     await context.close();
   });
   around.close();
+
+  if (!webgpu) await step('trouble: says so when the graphics card stops, also while things are still coming in', async () => {
+    const context = await browser.newContext({viewport: {width: 700, height: 500}, reducedMotion: 'reduce'}), lone = await context.newPage(); // its errors are expected
+    let go;
+    const held = new Promise(done => { go = done; });
+    await lone.route('**/data/hair/*.pak', async route => { await held; await route.continue(); });
+    await lone.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const own = real.call(this, kind, ...more); if (kind === 'webgl2') window.card = own; return own; };
+    });
+    await lone.goto(`${base}#p-${await packLink({text: 'someone', seed: 1, choices: {}, spec: {seed: 1, gender: 0, hair: [{id: 'bob'}], wear: [], animation: 'idle-female'}, scene: {paper: '#6fb3c4', light: 'soft'}})}`);
+    await lone.waitForFunction(() => window.card, null, {timeout: PATIENCE});
+    await lone.waitForRequest(/data\/hair\/.*\.pak/, {timeout: PATIENCE});
+    await lone.evaluate(() => { window.card.getExtension('WEBGL_lose_context').loseContext(); });
+    await lone.getByRole('heading', {name: 'The 3D view has stopped'}).waitFor({timeout: PATIENCE});
+    assert.equal(await lone.locator('.blocked').count(), 1);
+    go();
+    await context.close();
+  });
 
   await step('no errors in the console', async () => { assert.deepEqual(problems, []); });
 } finally {

@@ -3,6 +3,11 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {parsePak} from '../../src/lib/pak.js';
 
+globalThis.self ??= globalThis; // three.js expects a browser
+const {BufferAttribute, BufferGeometry} = await import('three/webgpu');
+const {BodyModel} = await import('../../src/engine/body.js');
+const {Hair} = await import('../../src/engine/hair.js');
+
 const read = file => readFileSync(new URL(`../../public/data/hair/${file}`, import.meta.url));
 const items = JSON.parse(read('index.json')), hair = items.filter(i => i.kind === 'hair' && i.length !== 'bald');
 const pak = async id => { const file = read(`${id}.pak`); return parsePak(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)); };
@@ -19,10 +24,29 @@ function covers({position: p, index}, x, y, z) {
   return false;
 }
 
+/** Points seen from the left side as if from the front. */
+const turned = p => p.map((_, i) => i % 3 === 0 ? -p[i + 2] : i % 3 === 1 ? p[i] : p[i - 2]);
+
 test('no hairstyle hides an eye', async () => {
   for (const {id} of hair) {
     const {arrays} = await pak(id);
     for (const x of [-.0315, .0315]) assert.ok(!covers(arrays, x, 1.605, .07), `${id} lies over an eye`);
+  }
+});
+
+test('hair that hangs over the ears still does under a hat', async () => {
+  const shape = ({position, index}) => new BufferGeometry().setAttribute('position', new BufferAttribute(position.slice(), 3)).setIndex(new BufferAttribute(index, 1));
+  const model = new BodyModel(await pak('../body')), V = model.a.position;
+  for (const [id, cap] of [['bob', 'rb_beret'], ['long-waves', 'rb_cap'], ['long-straight', 'beanie'], ['curls-long', 'beanie']]) {
+    const [item, hat] = [await pak(id), await pak(`../wear/${cap}`)], geometry = shape(item.arrays);
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(item.arrays.position.length), 3));
+    const worn = {userData: {wear: {pak: hat}}, geometry: shape(hat.arrays)};
+    const wearer = Object.assign(Object.create(Hair.prototype), {human: {model, group: {children: [worn]}}, item: {pak: item}, geometry});
+    wearer.clearHead(V, true);
+    const seen = [geometry, worn.geometry].map(g => ({position: turned(g.attributes.position.array), index: g.index.array}));
+    const ear = model.headSkin.filter(v => V[v * 3] > .08 && V[v * 3 + 1] > 1.55 && V[v * 3 + 1] < 1.615 && V[v * 3 + 2] < .07);
+    const bare = ear.filter(v => !seen.some(g => covers(g, ...turned(V.subarray(v * 3, v * 3 + 3)))));
+    assert.ok(bare.length < ear.length * .1, `${id} with ${cap}: ${bare.length} of ${ear.length} points of the ear stick out`);
   }
 });
 

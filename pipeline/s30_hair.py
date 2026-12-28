@@ -15,6 +15,7 @@ import io
 import json
 import struct
 import sys
+from functools import partial
 
 import numpy as np
 from numba import njit, prange
@@ -29,7 +30,7 @@ from bind import Host, attach, save_bound, thin, top, weld
 from common import CACHE, HM_BODY, OUT, SRC, Surface, dump_json, rbf, smoothstep
 from hair_items import ITEMS
 from pak import read_pak
-from rope_pictures import PITCH, locks, normal_map, rope
+from rope_pictures import PITCH, locks, normal_map, ringlets, rope
 import ropes
 
 VRM = SRC / 'vrm-avatar-maker' / 'web' / 'assets'
@@ -147,6 +148,13 @@ class Head:
         s, out = self.height(P)
         far = np.maximum(s, 0)
         return P - out * ((far - most * np.tanh(far / most)) * smoothstep(1.6, 1.66, P[:, 1]))[:, None]
+
+    def press_sides(self, P, most):
+        """Presses hair beside the temples and over the ears down to about `most` metres."""
+        s, out = self.height(P)
+        far = np.maximum(s, 0)
+        near = smoothstep(1.715, 1.645, P[:, 1]) * smoothstep(.035, .06, np.abs(P[:, 0]))
+        return P - out * ((far - most * np.tanh(far / most)) * near)[:, None]
 
     def beside(self, P, start):
         """Lets the front of a bob hang beside the jaw instead of curling in under the chin, below height `start`."""
@@ -682,8 +690,8 @@ def tail(tie, m, end=.98, low=.17, **motion):
 
 STYLES = [
     # id, source, options
-    ('short-side-part', (read_vrm, 'short02'), dict(reach=1 / 40, reshape=stretch(1.585, .68), taper=1.61)),
-    ('short-swept', (read_vrm, 'short01'), dict(reach=1 / 48, reshape=stretch(1.585, .68), taper=1.61)),
+    ('short-side-part', (read_vrm, 'short02'), dict(sides=.006, reach=1 / 40, reshape=stretch(1.585, .68), taper=1.61)),
+    ('short-swept', (read_vrm, 'short01'), dict(sides=.0035, reach=1 / 48, reshape=stretch(1.585, .68), taper=1.61)),
     ('short-fringe', (read_vrm, 'short03'), dict(part=-1, reshape=stretch(1.585, .68), taper=1.6)),
     ('cropped', (read_vrm, 'short04'), dict(close=1.5, reshape=stretch(1.6, .62), taper=1.62)),
     ('bob', (read_vrm, 'bob02'), dict(over_ears=True, reshape=stretch(1.57, .55), beside=1.57, reach=1 / 44, part=-1, chains=hang(1.57, n=10))),
@@ -1337,7 +1345,8 @@ def rope_mesh(head, lines, look, rng):
 
 def rope_images(kind, width, strength=1., tall=448, even=0.):
     """The strands and the bumps of a rope. even: 0..1, how much of the shading in it is left out."""
-    light, alpha, relief = locks(width, tall) if kind == 'lock' else rope(kind, width)
+    loose = {'lock': locks, 'ringlet': ringlets, 'wave': partial(locks, wave=.22)}
+    light, alpha, relief = loose[kind](width, tall) if kind in loose else rope(kind, width)
     light = light + (.8 - light) * even
     bumps = Image.fromarray(np.round(normal_map(relief, width, strength) * 255).astype(np.uint8))
     b = io.BytesIO()
@@ -1480,14 +1489,15 @@ def build_cornrows(head, id, look):
 BRAID = dict(aside=True, kind='braid', cut=lambda P: ropes.bricks(.0205, .17), width=.0105, firm=.94, up=.6)
 LOC = dict(aside=True, kind='loc', cut=lambda P: ropes.free(.0225, P), width=.0142, vary=.2, flat=.85, firm=.95, wild=.18, up=.7, gloss=.2)
 TWIST = dict(aside=True, kind='twist', cut=lambda P: ropes.bricks(.0195), width=.0108, flat=.85, firm=.95, wild=.12, up=.8, gloss=.35)
-CURL = dict(kind='curl', across=.03, cover=.0065, ragged=.12, cut=lambda P: ropes.free(.0200, P), width=.0168, vary=.25, flat=.85, firm=.93, wild=.3, up=1.1, room=.42, line=0, scalp=.6, gloss=.6, aside=True)
+CURL = dict(kind='ringlet', picture=96, cut=lambda P: ropes.free(.0172, P), width=.036, vary=.3, flat=.32, sides=4, whole=[0, 1, 2, 3], uneven=.85, tip=.95, root=.6, step=.024,
+            firm=.93, wild=.3, up=.9, room=.17, ragged=.12, across=.03, cover=.0065, waves=(.004, .08), line=0, scalp=.7, gloss=.6, relief=.5, aside=True)
 LAYERS = dict(kind='lock', picture=112, cut=lambda P: ropes.free(.0165, P), width=.030, vary=.35, flat=.1, tip=.5, root=.8, step=.026, whole=[0, 1, 2, 3], uneven=.9, line=0, scalp=.7, gloss=.8, relief=.4, comb=messy, swings=False)
-WAVES = dict(LAYERS, comb=None, cut=lambda P: ropes.free(.0200, P), width=.044, step=.026, sides=4, length=.34, even=.5, room=.12, firm=.95, up=.2, root=.5, tip=.8, waves=(.012, .13), aside=True, gloss=.55, tall=896, swings=True)
+WAVES = dict(LAYERS, kind='wave', comb=None, cut=lambda P: ropes.free(.0184, P), width=.046, step=.026, sides=4, length=.34, even=.5, room=.1, firm=.95, up=.2, root=.5, tip=.9, waves=(.007, .13), aside=True, gloss=.55, tall=896, swings=True)
 ROW_COUNT = 19
 ROPES = [
     ('box-braids-bob', dict(BRAID, length=.185, even=.5)), ('box-braids', dict(BRAID, length=.30)), ('box-braids-long', dict(BRAID, length=.50, step=.05)),
     ('locs-short', dict(LOC, length=.12, even=.2)), ('locs', dict(LOC, length=.25)), ('locs-long', dict(LOC, length=.42, step=.038)),
-    ('curls-short', dict(CURL, length=.10, even=.15)), ('curls', dict(CURL, length=.20)), ('curls-long', dict(CURL, length=.34, step=.036)),
+    ('curls-short', dict(CURL, length=.115, even=.15, tall=304)), ('curls', dict(CURL, length=.21, tall=560)), ('curls-long', dict(CURL, length=.35, step=.032, tall=880)),
     ('layered', LAYERS), ('waves', dict(WAVES, length=.19, even=.35, step=.021, tall=640)), ('long-waves', WAVES),
     ('locs-thick', dict(LOC, cut=lambda P: ropes.free(.034, P), width=.0215, length=.23)),
     ('twists-short', dict(TWIST, length=.105, even=.15)), ('twists', dict(TWIST, length=.2)), ('twists-long', dict(TWIST, length=.36, step=.041)),
@@ -1527,6 +1537,8 @@ def build_hair(head, id, source, options):
     light = shade(P, F)
     if 'close' in options:
         P = Hairline(head, P, F, uv, picture).close(P, options['close'])
+    if 'sides' in options:
+        P = head.press_sides(P, options['sides'])
     if 'taper' in options:
         P = head.taper(P, options['taper'])
     links = head.bind(P, F)

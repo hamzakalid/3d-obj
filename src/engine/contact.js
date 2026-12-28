@@ -161,7 +161,7 @@ export class Contact {
   /**
    * Call after posing the rig. `low`: how high the lowest point should be, in hip heights;
    * feet, hands: the same for the left and the right one, of which only hands near the ground carry weight;
-   * dt: seconds since the last call, 0 for a pose that has nothing to do with it;
+   * dt: seconds since the last call, 0 for a pose that has nothing to do with it, null for the same pose once more;
    * seat: the height of the lowest point that is no hand and no foot, if it comes near the ground.
    */
   fit(low, feet, hands, dt = 0, seat = 1) {
@@ -287,14 +287,14 @@ export class Contact {
   /** Runs `look`, which may pose the body, without a trace in how the arms ease from pose to pose. */
   unchanged(look) {
     const kept = this.arms.map(arm => arm.eased.map(q => q.clone()));
-    const result = look();
-    this.arms.forEach((arm, i) => arm.eased.forEach((q, j) => q.copy(kept[i][j])));
-    return result;
+    try {
+      return look();
+    } finally {
+      this.arms.forEach((arm, i) => arm.eased.forEach((q, j) => q.copy(kept[i][j])));
+    }
   }
 
   /** Bends one arm so that its hand moves by `by` and keeps facing the way it does. Needs solve() before and after. */
-  moveHand(side, by) { this.moveEnd(this.arms[side === 'left' ? 0 : 1], by); }
-
   moveEnd(arm, by) {
     const {quat, pos} = this, {upper, fore, hand, turn} = arm, {bones} = this.rig;
     if (by.lengthSq() < 1e-8) return;
@@ -385,7 +385,7 @@ export class Contact {
         this.place(arm, together);
       }
     }
-    const {bones} = this.rig, ease = dt ? 1 - Math.exp(-14 * dt) : 1;
+    const {bones} = this.rig, ease = dt === null ? 0 : dt ? 1 - Math.exp(-14 * dt) : 1;
     for (const {turn, shoulder, upper, fore, hand, eased} of arms) {
       turn.upper.multiply(quat[upper]);
       turn.fore.multiply(quat[fore]);

@@ -6,9 +6,10 @@ import {framed} from './share.js';
 /** Inside another page a link may be blocked from opening a window, so the address can also be read and copied. */
 const outside = (href, text) => [h('a', {href, target: '_blank', rel: 'noopener'}, text), framed && h('small.address', ` ${href.replace(/^https?:\/\//, '')}`)];
 
-/** Puts the text of a licence under its name when that is opened. */
+/** Puts the text of a licence under its name when that is opened. What did not load is tried again the next time. */
 async function read(details, url) {
-  if (!details.open || details.children.length > 1) return;
+  if (!details.open || details.querySelector('pre')) return;
+  details.querySelector('p')?.remove();
   const box = h('pre.licence', {tabIndex: 0}, 'Loading…');
   details.append(box);
   try {
@@ -16,8 +17,7 @@ async function read(details, url) {
     if (!response.ok) throw new Error(response.status);
     box.textContent = await response.text();
   } catch {
-    box.remove();
-    details.open = false;
+    box.replaceWith(h('p.soft', {role: 'alert'}, 'This text could not be loaded. Close it and open it again to try once more.'));
   }
 }
 

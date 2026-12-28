@@ -29,8 +29,10 @@ test('a blink closes every eye completely', () => {
   }
 });
 
-test('strong features come with the dials, differ by seed and never touch an ordinary face', () => {
-  assert.deepEqual(strongFeatures({seed: 5, features: 1, uneven: .3}), {shapes: {}, expression: {}});
+test('strong features come with the dials, differ by seed and leave an ordinary face its open eyes and a woman her softer bones', () => {
+  const ordinary = gender => strongFeatures({seed: 5, features: 1, uneven: .3, gender});
+  assert.deepEqual([Object.keys(ordinary(1).shapes), ordinary(1).expression], [['eyes_open'], {}]);
+  assert.ok(ordinary(0).shapes.jaw_wide < 0 && ordinary(0).shapes.brow_heavy < 0 && Object.values(ordinary(0).shapes).every(w => Math.abs(w) < 1.3));
   const strength = (seed, f, u) => Object.values(strongFeatures({seed, features: f, uneven: u}).shapes).reduce((sum, w) => sum + Math.abs(w), 0);
   for (let seed = 1; seed < 30; seed++) {
     assert.ok(strength(seed, 1.7, .9) > 5, 'ugly is obvious');
@@ -76,10 +78,53 @@ test('lips meet on every face, all along the mouth', () => {
   for (const spec of people) assert.ok(widest(shaped(spec)) < .3, `seed ${spec.seed}, features ${spec.features}: ${widest(shaped(spec))} mm`);
 });
 
+test('eyes are open: the upper lid stays off the pupil, on nobody it shows all of the iris', () => {
+  for (const spec of people.slice(0, 8)) for (const open of lidGaps(model, shaped(spec)).map(gaps => Math.max(...gaps) * 1000)) {
+    assert.ok(open > 7.5 && open < 13, `seed ${spec.seed}: ${open} mm`);
+  }
+});
+
+test('the rows of teeth touch, the upper one a little over the lower one, and the tongue lies between them', () => {
+  const {triangles: T, a: {position: P}, meta: {groups: [, , mouth, tongue]}} = model;
+  const points = ({start, count}) => [...new Set(T.subarray(start, start + count))], y = v => P[v * 3 + 1] * 1000;
+  const open = model.addExpression(new Float32Array(P), {open_wide: 1}), falls = v => P[v * 3 + 1] - open[v * 3 + 1] > .002;
+  const front = points(mouth).filter(v => Math.abs(P[v * 3]) < .014 && P[v * 3 + 2] > .115);
+  const edge = Math.min(...front.filter(v => !falls(v)).map(y)), under = Math.max(...front.filter(falls).map(y));
+  assert.ok(under - edge > .5 && under - edge < 4, `${under - edge} mm`);
+  assert.ok(Math.max(...points(tongue).filter(v => P[v * 3 + 2] > .115).map(y)) < under + 1.5, 'the tip of the tongue');
+});
+
+test("a woman's head is narrower than a man's", () => {
+  const width = gender => {
+    const spec = {seed: 4, gender, age: 30, features: 1, uneven: .3, ancestry: {white: 1}}, V = shaped(spec), {start, count} = model.meta.groups[0], P = model.a.position;
+    return Math.max(...[...new Set(model.triangles.subarray(start, start + count))].flatMap(v => Math.abs(P[v * 3 + 1] - 1.665) < .01 ? [V[v * 3]] : [])) * 2000;
+  };
+  assert.ok(width(0) < width(1) - 2 && width(0) > 130, `${width(0)} and ${width(1)} mm`);
+});
+
+test('the belly of a woman of usual weight stays behind her bust; a very heavy one has a belly', () => {
+  const {start, count} = model.meta.groups[0], P = model.a.position, skin = [...new Set(model.triangles.subarray(start, start + count))];
+  const beyond = weight => {
+    const {V} = model.shape({controls: bodyControls(model, {seed: 3, gender: 0, age: 28, weight, muscle: .2, heightCm: 165})});
+    const front = (low, high) => Math.max(...skin.flatMap(v => Math.abs(P[v * 3]) < .12 && P[v * 3 + 1] > low && P[v * 3 + 1] < high ? [V[v * 3 + 2]] : [])) * 1000;
+    return front(.9, 1.08) - front(1.18, 1.3);
+  };
+  for (const weight of [-1.4, -1, -.7, -.4]) assert.ok(beyond(weight) < -15, `weight ${weight}: ${beyond(weight)} mm`);
+  assert.ok(beyond(1.5) > 5, `${beyond(1.5)} mm`);
+});
+
 test('teeth and gums stay inside a closed mouth', () => {
   for (const spec of people) {
     const poke = mouthPokes(model, seatMouth(model, shaped(spec)));
     assert.ok(poke < -.0008, `seed ${spec.seed}, features ${spec.features}: ${poke * 1000} mm`);
+  }
+});
+
+test('teeth stay behind the skin of a mouth that opens, smiles or is drawn aside', () => {
+  for (const spec of people.slice(0, 12)) for (const mood of ['open_wide', 'happy', 'mouth_right', 'mouth_left', 'pucker']) {
+    const V = model.addExpression(seatMouth(model, shaped(spec)), {[mood]: 1}), before = mouthPokes(model, V), poke = mouthPokes(model, seatMouth(model, V));
+    assert.ok(before < .009, `${mood}, seed ${spec.seed}: ${before * 1000} mm, so the inside of the mouth was taken for its skin`);
+    assert.ok(poke < -.0008, `${mood}, seed ${spec.seed}: ${poke * 1000} mm`);
   }
 });
 

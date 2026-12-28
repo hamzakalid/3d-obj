@@ -5,6 +5,8 @@ Everything is asked for as a target (move this, hold that) and answered with the
 mix of GNM's directions, which is what keeps lids, lips and nostrils from folding.
 """
 import numpy as np
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from common import smoothstep
@@ -59,6 +61,53 @@ def lid_edges(gnm):
     return out
 
 
+def teeth_of(gnm, jaw):
+    """The teeth of one jaw ('upper' or 'lower') as lists of vertices, from right to left."""
+    at = gnm.group('teeth') & gnm.group(f'{jaw}_teeth_and_gums')
+    f = gnm.F[at[gnm.F].all(1)]
+    e, n = np.r_[f[:, :2], f[:, 1:]], len(gnm.V)
+    piece = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)), directed=False)[1]
+    teeth = [np.where((piece == k) & at)[0] for k in np.unique(piece[at])]
+    middle = [gnm.V[t].mean(0) for t in teeth]
+    return [teeth[i] for i in np.argsort([np.arctan2(x, z - .09) for x, _, z in middle])]
+
+
+def closed_rows(gnm, drop={'upper': .0016, 'lower': .0007}, overlap=.00012, square=.78):
+    """Vertices with teeth as they stand in most mouths. GNM's stand apart and edge to edge, so that a smile shows
+    dark lines between them. Here each one is a little squarer and wide enough to touch its neighbours,
+    and they stand `drop` metres lower: the upper row over the edges of the other, which lips mostly hide."""
+    V, F = gnm.V.copy(), gnm.F
+    for jaw in ('upper', 'lower'):
+        teeth, part = teeth_of(gnm, jaw), gnm.group(f'{jaw}_teeth_and_gums')
+        middle = np.array([gnm.V[t].mean(0) for t in teeth])
+        way = np.gradient(middle, axis=0) * [1, 0, 1]
+        way /= np.linalg.norm(way, axis=1)[:, None]
+        reach = [(gnm.V[t] - m) @ w for t, m, w in zip(teeth, middle, way)]
+        # the space to each neighbour, half of which either takes
+        room = [max(0, np.linalg.norm(middle[i + 1] - middle[i]) - reach[i].max() + reach[i + 1].min()) / 2 for i in range(len(teeth) - 1)]
+        move = np.zeros_like(V)
+        for i, (t, w, s) in enumerate(zip(teeth, way, reach)):
+            left, right = s.min(), s.max()
+            to = np.where(s < 0, left - overlap - (room[i - 1] if i else 0), right + overlap + (room[i] if i < len(room) else 0))
+            share = s / np.where(s < 0, left, right)
+            move[t] = (to * share ** square - s)[:, None] * w
+        # gums go along with the necks of the teeth
+        gum, fixed = part & ~gnm.group('teeth'), np.zeros(len(V), bool)
+        fixed[np.concatenate(teeth)] = True
+        f = F[part[F].all(1)]
+        e = np.r_[f[:, :2], f[:, 1:], f[:, ::2]]
+        e = np.unique(np.r_[e, e[:, ::-1]], axis=0)
+        links = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(V), len(V))).tocsr()
+        mean = diags(1 / np.maximum(np.asarray(links.sum(1)).ravel(), 1)) @ links
+        for _ in range(12):
+            move[gum] = .9 * (mean @ move)[gum]
+        V += move
+        V[part, 1] -= drop[jaw]
+    tongue = gnm.group('tongue')
+    V[tongue] = V[tongue] * [.92, 1, 1] - [0, drop['upper'], 0]  # clear of the row above it
+    return V
+
+
 def solve(basis, wants, ridge=1., start=None):
     """The smallest coefficients whose shape meets `wants`: [(vertices, displacement, weight)], in the
     basis' units. `start`: coefficients to stay close to instead of zero."""
@@ -89,13 +138,13 @@ class Movements:
         d, k = cKDTree(f.V[low]).query(f.V[up])
         self.lips = up[d < 1.2], low[k[d < 1.2]]
 
-    def brows(self, inner, middle, outer, draw=0., lids=0.):
-        """Lifts (mm) of the inner end, middle and outer end of both brows; `draw` pulls them together, `lids` opens the eyes."""
+    def brows(self, inner, middle, outer, draw=0., lids=0., below=0.):
+        """Lifts (mm) of the inner end, middle and outer end of both brows; `draw` pulls them together, `lids` opens the eyes, `below` lifts the lower lids."""
         f, at = self.f, self.brow
         lift = np.interp(f.AX[at], [12, 36, 60], [inner, middle, outer])
         together = -f.side[at] * draw * np.interp(f.AX[at], [4, 14, 45], [.3, 1, .1])
         want = np.stack([together, lift, np.zeros(len(at))], 1)
-        rims = [(np.r_[u], [0, lids, 0], 3.) for u, _ in self.lids] + [(np.r_[l], [0, 0, 0], 3.) for _, l in self.lids]
+        rims = [(np.r_[u], [0, lids, 0], 3.) for u, _ in self.lids] + [(np.r_[l], [0, below, 0], 3.) for _, l in self.lids]
         c = np.zeros(len(self.B))
         c[self.eye] = solve(self.B[self.eye], [(at, want, 5.), *rims], .25)
         return c

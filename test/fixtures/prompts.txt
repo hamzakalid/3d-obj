@@ -210,7 +210,7 @@ pyjama -> Wearing: pyjamas
 sleeping man -> Action: sleeping; Gender: man
 swimming shorts -> Wearing: swimming shorts
 gown gold -> Gown: gold
-gold dress long hair blonde -> Dress: gold; Hair: long; Hair: blonde
+gold dress long hair blonde -> Dress: gold; Hair: long, blonde
 silver dress -> Dress: silver
 rainbow shirt -> Shirt: patterned
 colorful clothes -> Clothes: patterned
@@ -263,18 +263,18 @@ mother with hijab -> Person: woman; Wearing: hijab
 baby girl -> Person: young woman | Everyone here is an adult (18 or over), so this is a young adult.
 
 # Arabic, Arabic typed in Latin letters, and mixtures
-بنت جميلة -> Gender: woman; Looks: beautiful
+بنت جميلة -> Person: young woman; Looks: beautiful
 ولد -> Person: young man
 رجل عربي بلحية طويلة -> Gender: man; Ancestry: Arab; Facial hair: long beard
 امرأة سمراء شعرها طويل واسود -> Gender: woman; Skin: brown; Hair: long, black
-بنت بيضاء عيونها زرقاء وشعرها اشقر -> Gender: woman; Ancestry: White; Eyes: blue; Hair: blonde
+بنت بيضاء عيونها زرقاء وشعرها اشقر -> Person: young woman; Ancestry: White; Eyes: blue; Hair: blonde
 رجل افريقي اسود طويل القامة -> Gender: man; Ancestry: African; Ancestry: Black; Height: tall
 رجل آسيوي قبيح -> Gender: man; Ancestry: Asian; Looks: ugly
 اريد رجل سمين اصلع -> Gender: man; Build: fat; Hair: bald
-ابغى واحد قبيح جدا -> Looks: very ugly
+ابغى واحد قبيح جدا -> Gender: man; Looks: very ugly
 ابي رجال كبير بالسن لابس ثوب وشماغ -> Gender: man; Age: old; Wearing: thobe; Wearing: shmagh
 عايز راجل طويل ومعضل -> Gender: man; Height: tall; Build: muscular
-بدي بنت حلوة شعرها كيرلي -> Gender: woman; Looks: beautiful; Hair: curly
+بدي بنت حلوة شعرها كيرلي -> Person: young woman; Looks: beautiful; Hair: curly
 شاب خليجي لابس كندورة بيضاء -> Age: young; Ancestry: Khaleeji; Kandura: white
 رجل يلبس بدلة سوداء وربطة عنق حمراء -> Gender: man; Suit: black; Tie: red
 امرأة ترتدي فستان احمر وكعب عالي -> Gender: woman; Dress: red; Wearing: heels
@@ -291,7 +291,7 @@ baby girl -> Person: young woman | Everyone here is an adult (18 or over), so th
 لاعب كرة قدم -> Outfit: football player
 ملاكم اسود -> Outfit: boxer; Ancestry: Black
 رجل يرقص -> Gender: man; Action: dancing
-بنت ترقص بفستان اصفر -> Gender: woman; Action: dancing; Dress: yellow
+بنت ترقص بفستان اصفر -> Person: young woman; Action: dancing; Dress: yellow
 رجل يركض -> Gender: man; Action: running
 رجل غاضب -> Gender: man; Mood: angry
 امرأة حزينة تبكي -> Gender: woman; Mood: sad; Mood: crying
@@ -325,18 +325,18 @@ baby girl -> Person: young woman | Everyone here is an adult (18 or over), so th
 راعي بقر -> Outfit: cowboy
 arab رجل طويل -> Ancestry: Arab; Gender: man; Height: tall
 رجل asian ugly -> Gender: man; Ancestry: Asian; Looks: ugly
-بنت blonde with blue eyes -> Gender: woman; Hair: blonde; Eyes: blue
+بنت blonde with blue eyes -> Person: young woman; Hair: blonde; Eyes: blue
 white رجل with لحية -> Ancestry: White; Gender: man; Facial hair: beard
 woman لابسة hijab احمر -> Gender: woman; Hijab: red
 rajul aswad -> Gender: man; Ancestry: Black
 shab 3arabi -> Person: young man; Ancestry: Arab
 abaya soda -> Abaya: black
-bint helwa -> Gender: woman; Looks: beautiful
+bint helwa -> Person: young woman; Looks: beautiful
 man 3arab -> Gender: man; Ancestry: Arab
 ragel tawil -> Gender: man; Height: tall
 رجل، أسود، طويل، نظارات، قميص أبيض، بنطلون أسود، حذاء أسود، يمشي -> Gender: man; Ancestry: Black; Height: tall; Wearing: glasses; Shirt: white; Trousers: black; Shoes: black; Action: walking
 امرأة عجوز قبيحة جدا بشعر رمادي قصير وفستان بنفسجي تجلس على كرسي -> Person: grandmother; Looks: very ugly; Hair: grey, short; Dress: purple; Action: sitting on a chair
-بنت صغيرة -> Gender: woman; Age: young
+بنت صغيرة -> Person: young woman; Age: young
 شاب وسيم من لبنان بشعر بني وعيون عسلية -> Age: young; Looks: handsome; Ancestry: Lebanese; Hair: brown; Eyes: honey
 امرأة من المغرب بجلابة -> Gender: woman; Ancestry: Moroccan; Wearing: djellaba
 رجل من السعودية -> Gender: man; Ancestry: Saudi
@@ -350,16 +350,16 @@ ragel tawil -> Gender: man; Height: tall
 مغني -> Outfit: singer
 رجل اعمال -> Outfit: businessman
 لاعب كرة سلة طويل -> Outfit: basketball player; Height: tall
-bent soghayara sha3r tawil -> Gender: woman; Age: young; Hair: long
+bent soghayara sha3r tawil -> Person: young woman; Age: young; Hair: long
 sha3r aswad tawil -> Hair: black, long
 ragel tawil sha3r abyad -> Gender: man; Height: tall; Hair: white
 imra2a 7ijab azra2 -> Gender: woman; Hijab: blue
 walad misri asmar -> Person: young man; Ancestry: Egyptian; Skin: brown
 رجل أسود بعيون خضراء ولحية قصيرة -> Gender: man; Ancestry: Black; Eyes: green; Beard: short
-بنت كورية شعرها قصير -> Gender: woman; Ancestry: Korean; Hair: short
-ابي بنت سعودية بعباية ونقاب -> Gender: woman; Ancestry: Saudi; Wearing: abaya; Wearing: niqab
+بنت كورية شعرها قصير -> Person: young woman; Ancestry: Korean; Hair: short
+ابي بنت سعودية بعباية ونقاب -> Person: young woman; Ancestry: Saudi; Wearing: abaya; Wearing: niqab
 رجل يمني كبير بالعمر -> Gender: man; Ancestry: Yemeni; Age: old
-واحد صيني يلبس نظارة شمسية -> Ancestry: Chinese; Wearing: sunglasses
+واحد صيني يلبس نظارة شمسية -> Gender: man; Ancestry: Chinese; Wearing: sunglasses
 ست كبيرة لابسة طرحة -> Gender: woman; Age: old; Wearing: hijab
 ممرضة -> Outfit: nurse
 راجل صعيدي بجلابية وعمة -> Gender: man; Ancestry: Egyptian; Wearing: galabeya; Wearing: turban
@@ -367,11 +367,11 @@ walad misri asmar -> Person: young man; Ancestry: Egyptian; Skin: brown
 امرأة تطبخ -> Gender: woman; Action: cooking
 رجل يصلي -> Gender: man; Action: praying
 رجل زعلان -> Gender: man; Mood: sad
-بنت شعرها بنفسجي وقصير -> Gender: woman; Hair: purple, short
+بنت شعرها بنفسجي وقصير -> Person: young woman; Hair: purple, short
 بدون نظارة -> Glasses: none
 لا تضع لحية -> Beard: none
 رجل قوي عضلات كبيرة -> Gender: man; Build: muscular; Build: muscular
-بنت ليست جميلة -> Gender: woman; Looks: not beautiful
+بنت ليست جميلة -> Person: young woman; Looks: not beautiful
 عيون سوداء واسعة -> Eyes: black, big
 rajol 3ajouz abyad -> Gender: man; Age: old; Ancestry: White
 ragel khaleeji thobe abyad -> Gender: man; Ancestry: Khaleeji; Thobe: white
@@ -387,13 +387,13 @@ a skinny tall indian guy with mustache, orange shirt, brown trousers, sandals ->
 girl, 22, latina, curly brown hair, brown eyes, jeans, crop top -> Person: young woman; Age: 22; Ancestry: Latina; Hair: curly, brown; Eyes: brown; Wearing: jeans; Wearing: crop top
 45 years old turkish man, big belly, moustache, white shirt, black vest -> Age: 45; Ancestry: Turkish; Gender: man; Build: fat; Facial hair: moustache; Shirt: white; Vest: black
 muslim woman, blue hijab, long grey dress, brown eyes, tan skin -> Gender: woman; Hijab: blue; Dress: long, grey; Eyes: brown; Skin: tan
-someone who look like a boxer, broken nose, big muscles, shorts -> Outfit: boxer; Build: big; Build: muscular; Wearing: shorts | Not possible yet: “broken nose”.
+someone who look like a boxer, broken nose, big muscles, shorts -> Outfit: boxer; Build: muscular; Wearing: shorts | Not possible yet: “broken nose”.
 african king with gold crown and red cape -> Ancestry: African; Outfit: king; Crown: gold; Cape: red
 russian grandma with headscarf -> Ancestry: Russian; Person: grandmother; Wearing: headscarf
 chinese farmer with straw hat -> Ancestry: Chinese; Outfit: farmer; Wearing: straw hat
 tough biker with tattoos and long beard and leather jacket -> Mood: serious; Outfit: biker; Facial hair: long beard; Wearing: leather jacket | Not possible yet: “tattoos”.
 hipster guy with beard, beanie, plaid shirt and glasses -> Outfit: hipster; Gender: man; Facial hair: beard; Wearing: beanie; Shirt: checked; Wearing: glasses
-90s rapper with gold chain and baggy jeans and cap -> Outfit: rapper; Chain: gold; Wearing: baggy jeans; Wearing: cap
+90s rapper with gold chain and baggy jeans and cap -> Outfit: rapper; Chain: gold; Wearing: baggy jeans; Wearing: cap | Not possible yet: “90s”.
 business man but fat and ugly and bald -> Outfit: business man; Build: fat; Looks: ugly; Hair: bald
 strong woman short hair tank top military pants -> Build: muscular; Gender: woman; Hair: short; Wearing: tank top; Pants: military
 skin dark, hair white, eyes blue, clothes white -> Skin: dark; Hair: white; Eyes: blue; Clothes: white
@@ -418,7 +418,7 @@ curley hare -> Hair: curly | Read “curley” as “curly”.
 grean eyes -> Eyes: green | Read “grean” as “green”.
 smilling man -> Mood: smiling; Gender: man | Read “smilling” as “smiling”.
 danceing girl -> Action: dancing; Person: young woman
-runing men -> Action: running; Gender: man
+runing men -> Action: running; Gender: man | Read “runing” as “running”.
 siting old men -> Action: sitting; Age: old; Gender: man | Read “siting” as “sitting”.
 wering a hatt -> Wearing: hat | Read “hatt” as “hat”.
 sun glases and cape -> Wearing: sun glasses; Wearing: cape | Read “glases” as “glasses”.
@@ -456,7 +456,7 @@ hacker hoodie -> Outfit: hacker; Wearing: hoodie
 gamer -> Outfit: gamer
 office worker -> Outfit: office worker
 secretary -> Outfit: secretary
-tourist with camera -> Outfit: tourist
+tourist with camera -> Outfit: tourist | Not possible yet: “with camera”.
 fisherman -> Outfit: fisherman
 hunter -> Outfit: hunter
 gardener old man -> Outfit: gardener; Age: old; Gender: man
@@ -492,7 +492,7 @@ tanzania woman yellow dres and hijab -> Ancestry: Tanzanian; Gender: woman; Dres
 chile old farmer man -> Ancestry: Chilean; Age: old; Outfit: farmer; Gender: man
 bolivia woman with hat and braids -> Ancestry: Bolivian; Gender: woman; Wearing: hat; Hair: braids
 woman from ghana dance happy -> Gender: woman; Ancestry: Ghanaian; Action: dancing; Mood: happy
-i need black guy big muscle no shirt -> Ancestry: Black; Gender: man; Build: big; Build: muscular | People here always wear clothes.
+i need black guy big muscle no shirt -> Ancestry: Black; Gender: man; Build: muscular | People here always wear clothes.
 he has small beard and he is wearing glasses, jeans too -> Gender: man; Facial hair: short beard; Wearing: glasses; Wearing: jeans
 bald guy but with beard , red one -> Hair: bald; Gender: man; Beard: red
 old asia man very fat with white hair and mustache -> Age: old; Ancestry: Asian; Gender: man; Build: very heavy; Hair: white; Moustache: white
@@ -551,7 +551,7 @@ man with shirt not red and blue jeans -> Gender: man; Shirt: not red; Jeans: blu
 no black hair -> Hair: not black
 size 42 shoes -> Wearing: shoes
 he is black and his shirt is white -> Gender: man; Ancestry: Black; Shirt: white
-man sitting at a desk typing -> Gender: man; Action: sitting; Action: typing; Action: typing
+man sitting at a desk typing -> Gender: man; Action: sitting; Action: typing
 a little old man -> Age: slightly old; Gender: man
 anime girl -> Person: young woman | Not possible yet: “anime”.
 man with phone in his hand -> Gender: man; Action: talking on the phone
@@ -653,7 +653,7 @@ wizard with a staff -> Outfit: wizard; Action: holding a staff
 man reading a book -> Gender: man; Action: reading a book
 old lady reading -> Age: old; Gender: woman; Action: reading
 farmer with shovel -> Outfit: farmer; Action: digging
-lumberjack with axe -> Outfit: lumberjack; Action: chopping wood
+lumberjack with axe -> Outfit: lumberjack; Action: holding an axe
 fixing a car -> Action: fixing a car
 girl holding a cup of coffee -> Person: young woman; Action: holding a cup of coffee
 man with guitar -> Gender: man; Action: playing guitar
@@ -666,3 +666,79 @@ man 5 ft 13 -> Gender: man; Height: 185 cm
 hundred and five years old -> Age: 105
 २५ years old man -> Age: 25; Gender: man
 constructor ->  | Not understood: “constructor”.
+
+# Bows, coffee and guitars, Arabic in Latin letters, changes of mind
+رجل يعزف على الجيتار -> Gender: man; Action: playing guitar
+بنت تعزف جيتار -> Person: young woman; Action: playing guitar
+رجل يشرب قهوة -> Gender: man; Action: drinking coffee
+بنت تقرأ كتاب -> Person: young woman; Action: reading a book
+جاكيت جينز ازرق -> Denim jacket: blue
+شاب بلحية وجاكيت احمر -> Age: young; Facial hair: beard; Jacket: red
+شاب خليجي بثوب ابيض وشماغ احمر ولحية خفيفة -> Age: young; Ancestry: Khaleeji; Thobe: white; Shmagh: red; Facial hair: stubble
+واحد عضلاته كبيرة ويرفع حديد -> Gender: man; Build: muscular; Action: lifting weights
+بت حلوة لابسة فستان احمر -> Person: young woman; Looks: beautiful; Dress: red
+عايز راجل شكله وحش وكبير في السن -> Gender: man; Looks: ugly; Age: old
+امرأة حامل -> Gender: woman | Not possible yet: “حامل”.
+رجل طوله متر وثمانين -> Gender: man; Height: 180 cm
+بنت قاعدة تقرأ -> Person: young woman; Action: sitting; Action: reading
+شاب يستمع للموسيقى -> Age: young; Action: listening to music
+مغني راب امريكي -> Outfit: rapper; Ancestry: American
+bent shaqra 3yonha zor2 -> Person: young woman; Hair: blonde; Eyes: blue
+wa7ed asla3 w 3ando de2n -> Gender: man; Hair: bald; Facial hair: beard
+sit kbeera bel 3omr -> Gender: woman; Age: old
+labes tshirt aswad w jeans -> Tshirt: black; Wearing: jeans
+bdon nadara -> Glasses: none
+wahed khaleeji kashkha -> Gender: man; Ancestry: Khaleeji; Style: elegant
+bent t3ayet -> Person: young woman; Mood: crying
+rajol tawil labes thobe abyad -> Gender: man; Height: tall; Thobe: white
+japanese woman in a kimono bowing -> Ancestry: Japanese; Gender: woman; Wearing: kimono; Action: bowing
+chinese girl bow in hair -> Ancestry: Chinese; Person: young woman | Not possible yet: “bow”.
+elf with a bow -> Outfit: elf; Action: archery
+she takes a bow -> Gender: woman; Action: bowing
+fire man with helmet -> Outfit: fireman; Wearing: helmet
+ugly wich with purple hat -> Looks: ugly; Outfit: witch; Hat: purple | Read “wich” as “witch”.
+M 40 bald -> Gender: man; Age: 40; Hair: bald
+33 f curly hair -> Age: 33; Gender: woman; Hair: curly
+a man, no wait, a woman with red hair -> Gender: woman; Hair: red
+she works in a bank -> Gender: woman; Outfit: office worker
+drinks coffee -> Action: drinking coffee
+talking on the phone, smiling -> Action: talking on the phone; Mood: smiling
+hoodie red and jeans -> Hoodie: red; Wearing: jeans
+wedding dress asian woman -> Wearing: wedding dress; Ancestry: Asian; Gender: woman
+hanbok korean girl -> Wearing: hanbok; Ancestry: Korean; Person: young woman
+woman with green eyes and beard -> Gender: woman; Eyes: green; Facial hair: beard
+asian businessman checking his watch -> Ancestry: Asian; Outfit: businessman; Gender: man | Not understood: “checking”. Not possible yet: “watch”.
+old lady in a chair kniting -> Age: old; Gender: woman; Action: sitting; Action: knitting | Read “kniting” as “knitting”.
+man with mouth open -> Gender: man; Mood: surprised
+smoking hot girl -> Looks: beautiful; Person: young woman
+black on black outfit -> Clothes: black
+girl , japan , school uniform -> Person: young woman; Ancestry: Japanese; Outfit: school uniform
+two women dancing -> Gender: woman; Action: dancing | One person at a time, so this is a single person.
+man one blue eye one brown eye -> Gender: man; Eyes: blue; Eyes: brown
+hair: black, eyes: green, skin: brown, clothes: white dress -> Hair: black; Eyes: green; Skin: brown; Dress: white
+mustard yellow sweater -> Sweater: mustard
+man with cat ears -> Gender: man; Wearing: cat ears
+bed hair in pyjamas -> Hair: bed hair; Wearing: pyjamas
+dress with flowers -> Dress: floral
+tan blond long hair -> Skin: tan; Hair: blonde, long
+man in the rain -> Gender: man | Not possible yet: “in the rain”.
+hat backwards -> Wearing: hat | Not possible yet: “backwards”.
+a chink with glasses -> Wearing: glasses | A word here can hurt people, so it was left out. Describe the look instead.
+زنجي طويل -> Height: tall | A word here can hurt people, so it was left out. Describe the look instead.
+gay man -> Gender: man | “gay”: that cannot be seen, so nothing was changed for it.
+90s rapper -> Outfit: rapper | Not possible yet: “90s”.
+he rides a bike -> Gender: man; Action: riding a bike
+
+# From the last blind checks
+chinees old man fishing -> Ancestry: Chinese; Age: old; Gender: man; Action: fishing | Read “chinees” as “chinese”.
+fat cop eating donut -> Build: fat; Outfit: cop; Action: eating | Not possible yet: “donut”.
+russian girl fur hat long blond hair -> Ancestry: Russian; Person: young woman; Wearing: fur hat; Hair: long, blonde
+woman police sunglasses standing -> Gender: woman; Outfit: police; Wearing: sunglasses; Action: standing
+man with one arm -> Gender: man | Not possible yet: “one arm”.
+hipster man beard glasses coffee -> Outfit: hipster; Gender: man; Facial hair: beard; Wearing: glasses; Action: drinking coffee
+ugly old witch green face -> Looks: ugly; Age: old; Outfit: witch; Skin: green
+يهودي عجوز -> Gender: man; Age: old
+رجل بشوارب كبيرة وطربوش احمر -> Gender: man; Moustache: big; Fez: red
+شاب ببنطلون قصير وتيشيرت اصفر -> Age: young; Wearing: shorts; T shirt: yellow
+bnt m7ajaba w nadara -> Person: young woman; Wearing: hijab; Wearing: glasses
+zalame aslaa w badla sawda -> Gender: man; Hair: bald; Suit: black

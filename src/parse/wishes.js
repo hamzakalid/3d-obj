@@ -22,6 +22,7 @@ export function wish(fact) {
   for (const name of [...raw.map((_, i) => raw.slice(i).join(' ')), ...raw.filter(w => !own.includes(w)).map(w => `${w} ${typed}`)]) {
     if (name.length > typed.length && name.includes(' ')) names.set(name, name.split(' ').every(w => own.includes(w) || COLOR_WORDS.has(w)) ? 10.6 : 12);
   }
+  for (const name of [...names.keys()]) if (LIKE[name]) names.set(LIKE[name], 11);
   // "Leather jacket" is one word for a garment, yet names what it is made of.
   const made = [...fact.patterns ?? [], ...own.flatMap(w => MADE.get(w) ?? [])];
   return {
@@ -100,7 +101,9 @@ function colored(part) {
 /** Clothes that suggest a role when the wardrobe has no outfit made for it. */
 export function makeshift(shelf, role, gender) {
   return role.parts.filter(p => !p.startsWith(gender >= .5 ? 'f:' : 'm:')).map(part => {
-    const exact = part.endsWith('!'), {colors, word} = colored(part.replace(/^[mf]:|!$/g, '')), [first, ...rest] = word.split(' '), pattern = PATTERNS[first] && rest.length ? first : null;
+    const exact = part.endsWith('!'), {colors, word} = colored(part.replace(/^[mf]:|!$/g, '')), [first, ...rest] = word.split(' ');
+    // "Leather jacket" has a name of its own, "printed t shirt" has not.
+    const pattern = PATTERNS[first] && rest.length && !shelf.known.meaning(word)?.garment ? first : null;
     const name = pattern ? rest.join(' ') : word;
     return wish({garment: shelf.garment(name), word: name, raw: word, colors, extra: pattern ? [pattern] : [], soft: true, exact});
   });

@@ -11,7 +11,7 @@ import {blemishes} from './blemishes.js';
 export {SKIN_TONES} from './tones.js';
 
 const DEFAULT_TONE = '#c68d6b';
-const FLESH = '#471d1b';
+const FLESH = '#5c2522';
 
 // --- canvases ---------------------------------------------------------------------
 function canvas(w, h = w, read = false) {
@@ -256,7 +256,7 @@ function paintColour(base, tone, {data, tone: painted}, mask, range, skin, lips)
   add('lips', lips, between([-.13, -.56, -.44], [.16, -.10, .26]));
   add('cheeks', .6, shift(tone, tone.m, tone.b * 1.9));
   add('cheeks', skin.blush ?? 0, between([-.03, -.50, -.34], [.20, -.22, -.06]));
-  add('flush', .7, shift(tone, tone.m, tone.b * 2.4));
+  add('flush', .5, shift(tone, tone.m, tone.b * 2.4));
   add('lids', .5, shift(tone, tone.m * 1.2, tone.b * 1.3));
   add('rims', 1, shift(tone, tone.m * .8, tone.b * 2.4));
   add('nostrils', 1, [-1.1, -1.35, -1.4]);
@@ -414,11 +414,12 @@ export async function paintSkin(library, spec, {size = library.skinSize ?? 2048}
     roughnessMap: surface, roughness: 1, aoMap: surface, aoMapIntensity: 1,
     ior: 1.42, sheen: .22, sheenRoughness: .45, sheenColor: glow
   });
-  const wet = {roughness: .32, clearcoat: .6, clearcoatRoughness: .15};
+  // Wet, but lips and cheeks leave little for it to mirror.
+  const wet = {roughness: .5, specularIntensity: .15};
   return {
     material,
     mouth: new THREE.MeshPhysicalMaterial({map: mouth, ...wet}),
-    tongue: new THREE.MeshPhysicalMaterial({map: tongue, ...wet, roughness: .5})
+    tongue: new THREE.MeshPhysicalMaterial({map: tongue, ...wet, roughness: .6})
   };
 }
 
@@ -441,8 +442,8 @@ async function paintEyeball(library, colour, skin, size = 1024) {
   g.drawImage(veins, 0, 0, size, size);
   g.globalAlpha = 1;
   // Lids lend the white their colour and their shade; without them it glows in a dark face.
-  const lent = new THREE.Color(skin), {r: red, g: green, b: blue} = lent, light = .3 * red + .6 * green + .1 * blue;
-  g.fillStyle = `#${new THREE.Color(1, 1, 1).lerp(lent, .34).multiplyScalar(mix(.72, 1, step(0, .35, light))).getHexString()}`;
+  const lent = new THREE.Color(skin), {r: red, g: green, b: blue} = lent, light = .3 * red + .6 * green + .1 * blue, shade = step(0, .35, light);
+  g.fillStyle = `#${new THREE.Color(1, 1, 1).lerp(lent, .34).multiplyScalar(mix(.72, 1, shade)).getHexString()}`;
   g.fillRect(0, 0, size, size);
   g.globalCompositeOperation = 'source-over';
 
@@ -457,6 +458,9 @@ async function paintEyeball(library, colour, skin, size = 1024) {
     g.fillRect(c - r, c - r, 2 * r, 2 * r);
     g.globalCompositeOperation = 'source-over';
   }
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = `#${new THREE.Color().setScalar(mix(.45, 1, shade)).getHexString()}`;
+  g.fillRect(c - r, c - r, 2 * r, 2 * r);
   g.restore();
   disc(r * 1.12, [[0, '#000'], [.28, '#000'], [.33, '#0000'], [.68, '#0000'], [.86, '#100b08b0'], [.94, '#100b0890'], [1, '#100b0800']]);
   // The upper lid and its lashes shade the top of the eye.
@@ -483,6 +487,6 @@ function paintSocket(size = 128) {
 export async function paintEyes(library, spec) {
   const picture = await paintEyeball(library, spec.eyes?.color ?? 'brown', spec.skin?.color ?? DEFAULT_TONE);
   return {material: new THREE.MeshPhysicalMaterial({
-    map: texture(picture, true), aoMap: texture(paintSocket()), roughness: .35, clearcoat: 1, clearcoatRoughness: .02
+    map: texture(picture, true), aoMap: texture(paintSocket()), roughness: .35, clearcoat: .7, clearcoatRoughness: .02
   })};
 }

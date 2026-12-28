@@ -57,19 +57,19 @@ add('gown', 'Satin ball gown', 'dress', 3.1,
     'gown, ball gown, evening gown, evening dress, princess dress, prom dress, wedding dress, bridal gown, satin dress, princess, queen',
     'formal fantasy', {'gown': '#1f3a5f'}, dict(shape='dress', neck='v', deep=.09, wide=.052, hem=.02, flare=.42, fold=(11, .06), shoulder=.135),
     'satin', 'silk', gender='female')
-add('abaya', 'Abaya', 'dress', 6, 'abaya, black abaya, modest dress, islamic dress, burqa, long robe, khimar', 'modest traditional',
+add('abaya', 'Abaya', 'dress', 3.1, 'abaya, black abaya, modest dress, islamic dress, burqa, long robe, khimar', 'modest traditional',
     {'abaya': '#1b1b1f'}, dict(shape='robe', sleeve=.535, hem=.05, flare=.12, fold=(8, .04), cuff=.045), 'crepe', 'crepe', gender='female')
-add('jalabiya', 'Jalabiya', 'dress', 6, 'jalabiya, djellaba, kaftan, caftan, galabeya, white robe, galabiyya', 'modest traditional',
+add('jalabiya', 'Jalabiya', 'dress', 3.1, 'jalabiya, djellaba, kaftan, caftan, galabeya, white robe, galabiyya', 'modest traditional',
     {'robe': '#e8e4da'}, dict(shape='robe', neck='v', deep=.09, wide=.035, sleeve=.53, cuff=.035), 'crepe', 'crepe')
-add('kimono', 'Kimono', 'dress', 6, 'kimono, yukata, japanese robe, dressing gown, bathrobe, robe, silk robe, geisha', 'traditional modest sleep',
+add('kimono', 'Kimono', 'dress', 3.1, 'kimono, yukata, japanese robe, dressing gown, bathrobe, robe, silk robe, geisha', 'traditional modest sleep',
     {'robe': '#a8484f', 'trim': '#efe3d0', 'sash': '#2e3350'},
     dict(shape='robe', neck='v', deep=.13, wide=.055, sleeve=.45, hem=.1, cuff=.06, droop=2.2, flare=.07, fold=(5, .012), ease=.016,
          belt=(.985, 1.105, .006)), 'satin', 'silk', trims=[('neck', .035, 1), ('belt', .0605, 2)])
-add('robe_monk', "Monk's robe", 'dress', 6, 'monk robe, monk, friar, habit, brown robe, cassock, priest, robe, medieval robe',
+add('robe_monk', "Monk's robe", 'dress', 3.1, 'monk robe, monk, friar, habit, brown robe, cassock, priest, robe, medieval robe',
     'traditional fantasy modest', {'robe': '#4a352a', 'rope': '#ae9674'},
     dict(shape='robe', sleeve=.52, hem=.06, cuff=.055, flare=.1, fold=(9, .035), belt=(1.02, 1.045, .007)), 'felt', 'wool', tile=.12,
     weaves=['felt', 'rib'], trims=[('belt', .013, 1)])
-add('robe_wizard', "Wizard's robe", 'dress', 6, 'wizard robe, wizard, sorcerer, witch, magician, mage, warlock, star robe, merlin', 'fantasy',
+add('robe_wizard', "Wizard's robe", 'dress', 3.1, 'wizard robe, wizard, sorcerer, witch, magician, mage, warlock, star robe, merlin', 'fantasy',
     {'robe': '#1a1850', 'stars': '#d8a93c'}, dict(shape='robe', sleeve=.52, hem=.05, cuff=.08, droop=1.8, flare=.14, fold=(9, .045),
                                                   belt=(1.0, 1.045, .006)),
     'satin', 'silk', tile=.5, print=('stars', 9, 5), print_region=1,

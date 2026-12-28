@@ -37,7 +37,6 @@ const SHAPES = {
   more: 'M12 5.5v.1M12 12v.1M12 18.5v.1',
   name: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
-  dice: 'M4.5 8L12 4l7.5 4v8L12 20l-7.5-4zM4.5 8l7.5 4 7.5-4M12 12v8',
   grid: 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z',
   check: 'M5 12.5l4.5 4.5L19 7.5'
 };

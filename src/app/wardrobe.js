@@ -35,26 +35,31 @@ const REPLACES = {
 };
 // Hats, hoods that are up and headscarves: one at a time.
 const onHead = item => item?.slot === 'head' || Boolean(item?.hood);
+// A dress with a headscarf that lies over the shoulders and arms: no jacket goes over that.
+const wideTop = item => item?.slot === 'dress' && Boolean(item.hood);
+const clash = (a, b) => (onHead(a) && onHead(b)) || (a.slot === 'outer' && wideTop(b)) || (wideTop(a) && b?.slot === 'outer');
 /** Whether something was made for somebody like this. */
 export const fits = (item, gender) => !item.gender || item.gender === 'any' || (item.gender === 'male') === (gender >= .5);
 
 /** Which halves of the body an item covers. Thin layers under the clothes tell by their words. */
 function covers(item) {
   if (['full', 'suit', 'dress'].includes(item?.slot)) return ['top', 'bottom'];
+  if (item?.shirt) return [item.slot, 'top'];
+  if (item?.open) return [];
   if (item?.slot !== 'under') return [item?.slot];
   return [/\b(shorts|briefs|leggings|tights|stockings)\b/i.test([item.name, ...(item.keywords ?? [])].join(' ')) ? 'bottom' : 'top'];
 }
 
-/** The plainest of `list`: everyday, and made for this body if possible. */
-function plain(list, gender) {
-  const score = i => (fits(i, gender) ? 4 : 0) + (i.style?.includes('casual') ? 2 : 0) + (i.style?.length === 1 ? 1 : 0);
+/** The plainest of `list`: everyday, and made for this body if possible, but most of all in the style of what it takes the place of. */
+function plain(list, gender, last) {
+  const score = i => (fits(i, gender) ? 4 : 0) + (last?.style ?? []).filter(s => i.style?.includes(s)).length * 4 + (i.style?.includes('casual') ? 2 : 0) + (i.style?.length === 1 ? 1 : 0);
   return [...list].sort((a, b) => score(b) - score(a))[0];
 }
 
-/** Nobody goes without: underwear, or else something plain, covers what would be bare. Men may show the chest. */
+/** Nobody goes without: underwear, or else something plain, covers what would be bare. Men may show the chest, but not in a hoodie. */
 export function dressed(wear, all, gender) {
-  const covered = new Set(wear.flatMap(w => covers(all.find(i => i.id === w.id))));
-  const extra = ['bottom', 'top'].filter(half => !covered.has(half) && (half === 'bottom' || gender < .6))
+  const items = wear.map(w => all.find(i => i.id === w.id)), covered = new Set(items.flatMap(covers)), open = items.some(i => i?.open);
+  const extra = ['bottom', 'top'].filter(half => !covered.has(half) && (half === 'bottom' || gender < .6 || open))
     .map(half => plain(all.filter(i => i.slot === 'under' && covers(i)[0] === half), gender) ?? plain(all.filter(i => i.slot === half), gender));
   const add = extra.filter(Boolean).map(i => ({id: i.id}));
   return add.length ? [...add, ...wear] : wear;
@@ -67,9 +72,9 @@ export function putOn(wear, item, all, gender) {
   const stopgap = w => item.slot !== 'under' && slotOf(w) === 'under' && covers(of(w)).some(half => covers(item).includes(half))
     && dressed(wear.filter(i => i !== w), all, gender).some(i => i.id === w.id);
   const next = wear.filter(w => !gone.includes(slotOf(w)) && !stopgap(w)).flatMap(w => {
-    if (!onHead(item) || !onHead(of(w))) return [w];
+    if (!clash(item, of(w))) return [w];
     // A hoodie makes room for a hat, but something else has to take its place.
-    const instead = covers(of(w)).some(half => half !== 'head' && half !== 'scarf') && plain(all.filter(i => i.slot === slotOf(w) && !i.hood), gender);
+    const instead = slotOf(w) !== 'outer' && covers(of(w)).some(half => half !== 'head' && half !== 'scarf') && plain(all.filter(i => i.slot === slotOf(w) && !i.hood), gender, of(w));
     return instead ? [{id: instead.id}] : [];
   });
   // Swapping a whole outfit for one half of one needs the other half too.

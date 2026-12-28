@@ -4,7 +4,8 @@ import {controls, searchItems} from './controls.js';
 import {room} from './dialogs.js';
 import {h, icon, iconButton, narrow, still} from './dom.js';
 import {movesFor} from './reader.js';
-import {framed, picky, saveFile} from './share.js';
+import {picky, saveFile} from './share.js';
+import {recall, retain} from './storage.js';
 
 const PICTURE = {
   id: 'picture', name: 'Picture', file: 'PNG file', blurb: 'To post, print or send. With the paper behind the person, or see-through.',
@@ -18,7 +19,7 @@ const MANY = 12, KEY = 'export'; // movements from which on a file gets big; whe
 
 const SMALL = new Set(['a', 'an', 'the', 'and', 'with', 'in', 'on', 'of', 'who', 'is', 'has', 'wearing']); // words that say nothing in the name of a file
 
-const wordsOf = text => (text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter(w => !SMALL.has(w)).slice(0, 5);
+const wordsOf = text => (text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter(w => !SMALL.has(w)).slice(0, 5).map(w => [...w].slice(0, 20).join('')); // names of files may only be so long
 const fileName = text => wordsOf(text).join('-') || 'person';
 /** For files whose names have to be in Latin letters: of words in Arabic, what they were read as. */
 const inLatin = (text, chips) => (/[a-z]/i.test(text) ? text : chips.filter(c => c.chosen !== 'off').map(c => c.label.split(': ').at(-1)).join(' '));
@@ -34,9 +35,8 @@ function trouble(error) {
 
 export function exportDesk(app) {
   const {store, catalogues, library, viewer, thumb, say} = app, ui = controls(store), {anim} = catalogues;
-  const own = {target: null, version: 'vrm', shape: 'portrait', print: false, clear: false, pose: 'rest', detail: new Map(), clips: []};
-  let picked = false; // whether somebody chose a card: before that a phone shows them all, one under the other
-  try { picked = Boolean(own.target = localStorage.getItem(KEY)); } catch { /* storage can be switched off */ }
+  const own = {target: recall(KEY) ?? null, version: 'vrm', shape: 'portrait', print: false, clear: false, pose: 'rest', detail: new Map(), clips: []};
+  let picked = Boolean(own.target); // whether somebody chose a card: before that a phone shows them all, one under the other
   let targets = [], followed = null, job = null, made = null; // followed: the movement that was chosen because it was on the stage
 
   const shot = h('div.shot'), caption = h('figcaption.big', {dir: 'auto'}), parts = h('ul'), cards = h('div.cards', {role: 'radiogroup'});
@@ -73,7 +73,7 @@ export function exportDesk(app) {
     view: ui.choice({label: 'View', options: [['body', 'Whole person'], ['face', 'Face']], get: () => viewer.stage.frameName, choose: v => { viewer.stage.frame(v, {seconds: 0}); showPrint(); }}),
     print: ui.choice({label: 'Size', options: [['screen', 'For screens'], ['print', 'For print']], get: () => (own.print ? 'print' : 'screen'), choose: v => { own.print = v === 'print'; tell(); }}),
     clear: ui.toggle({label: 'See-through background', get: () => own.clear, set: on => { own.clear = on; showPrint(); tell(); }}),
-    version: ui.choice({label: 'Version', options: Object.entries(VERSIONS), get: () => own.version, choose: v => { own.version = v; fill(); }}),
+    version: ui.choice({label: 'Version', options: Object.entries(VERSIONS), get: () => own.version, choose: v => { own.version = v; forget(); fill(); }}),
     detail: ui.choice({label: 'Detail', options: Object.entries(DETAILS).map(([id, [name]]) => [id, name]), get: detail, choose: v => { own.detail.set(own.target, v); explain(); }}),
     pose: ui.choice({label: 'Arms at rest', options: POSES, get: () => own.pose, choose: v => { own.pose = v; }})
   };
@@ -97,12 +97,13 @@ export function exportDesk(app) {
 
   /** Fills the docket for the chosen card. */
   function fill() {
-    const now = target();
+    const now = target(), held = document.activeElement;
     title.textContent = now.name;
     blurb.textContent = now.blurb;
     options.replaceChildren(...(isPicture() ? ['view', 'shape', 'print', 'clear'] : [own.target === 'vrm' && 'version', can('detail') && 'detail', can('pose') && 'pose'].filter(Boolean)).map(name => field(views[name].node, name === 'detail' && meaning)));
     if (can('clips')) options.prepend(field(movements.node));
     options.hidden = !options.childElementCount;
+    if (options.contains(held)) held.focus({preventScroll: true}); // it was out of the page for a moment
     for (const v of Object.values(views)) v.sync(store.state.spec);
     if (can('detail')) explain();
     movements.sync();
@@ -110,7 +111,6 @@ export function exportDesk(app) {
     packed.hidden = !zipped;
     packed.textContent = zipped ? `This page can only hand out ZIP files, so the ${now.file} comes inside one.` : '';
     steps.replaceChildren(...[zipped && 'Unpack the ZIP file.', ...now.steps].filter(Boolean).map(s => h('li', h('span', s))));
-    outcome.replaceChildren();
     label();
     tell();
   }
@@ -139,8 +139,8 @@ export function exportDesk(app) {
   function choose(id) {
     own.target = id;
     picked = true;
-    made = null;
-    try { localStorage.setItem(KEY, id); } catch { /* storage can be switched off */ }
+    retain(KEY, id);
+    forget();
     fill();
     place();
     showPrint();
@@ -153,18 +153,23 @@ export function exportDesk(app) {
 
   // Making and saving the file
 
+  /** The last file, and what was said about it. */
+  function forget() {
+    if (made?.url) URL.revokeObjectURL(made.url);
+    made = null;
+    outcome.replaceChildren();
+  }
   const report = (text, ...more) => outcome.replaceChildren(h('p', text), ...more.filter(Boolean));
   const savedAs = (filename, size) => ['Saved as ', h('bdi', filename), `, ${size}.`]; // names in Arabic run the other way
   const again = (name, act) => h('button.button', {type: 'button', onclick: act}, name);
 
   async function run() {
     if (job) return;
-    const {spec} = store.state, {called} = app, now = target(), own2 = {clips: [...own.clips], detail: own.detail.get(own.target), pose: own.pose};
-    made = null;
+    const {spec} = store.state, {called} = app, now = target(), wanted = {clips: [...own.clips], detail: own.detail.get(own.target), pose: own.pose};
+    forget();
     if (isPicture()) return savePicture(`${fileName(called)}.png`);
-    const mine = job = {stop: new AbortController()}, {signal} = mine.stop, expected = 5 + (can('clips') ? own2.clips.length * (now.id === 'unreal' ? 2 : 1) : 0);
+    const mine = job = {stop: new AbortController()}, {signal} = mine.stop, expected = 5 + (can('clips') ? wanted.clips.length * (now.id === 'unreal' ? 2 : 1) : 0);
     let done = 0;
-    outcome.replaceChildren();
     const onStep = words => {
       const share = Math.round(Math.min(.97, done++ / expected) * 100);
       bar.style.width = `${share}%`;
@@ -175,16 +180,16 @@ export function exportDesk(app) {
     onStep('Getting ready…');
     try {
       const {exportFor} = await import('../export/targets.js');
-      const {blob, filename, notes} = await exportFor(now.id, library, spec, {...own2, name: wordsOf(inLatin(called, store.state.chips)).join(' ') || 'Person', signal, onStep,
+      const {blob, filename, notes} = await exportFor(now.id, library, spec, {...wanted, name: wordsOf(inLatin(called, store.state.chips)).join(' ') || 'Person', signal, onStep,
         now: {clip: spec.animation, time: viewer.moment?.time ?? 1}});
-      signal.throwIfAborted();
-      const [, base, type] = /^(.*)\.(\w+)$/.exec(filename);
-      made = {target: now.name, data: blob, filename, notes};
+      const [, base, type] = /^(.*)\.(\w+)$/.exec(filename), file = {target: now.name, data: blob, filename, notes};
       // Pages that save files in this one's stead let few kinds through; a ZIP file is one of them.
       if (picky() && type !== 'zip') {
         const {zip} = await import('../export/zip.js');
-        Object.assign(made, {data: await zip([{path: filename, bytes: new Uint8Array(await blob.arrayBuffer())}]), filename: `${base}.zip`, inside: type.toUpperCase()});
+        Object.assign(file, {data: await zip([{path: filename, bytes: new Uint8Array(await blob.arrayBuffer())}]), filename: `${base}-${type}.zip`, inside: type.toUpperCase()});
       }
+      signal.throwIfAborted();
+      made = file;
       await save();
     } catch (error) {
       if (signal.aborted) report('Stopped. Nothing was saved.');
@@ -201,19 +206,21 @@ export function exportDesk(app) {
 
   /** Hands over what was made. Also when somebody asks for it once more, which needs no second export. */
   async function save() {
-    const {data, filename, notes, inside, target: name} = made, size = megabytes(data.size), {saved, why} = await saveFile(data, filename);
+    const file = made, {data, filename, notes, inside, target: name} = file, size = megabytes(data.size), {saved, why} = await saveFile(data, filename);
+    if (!node.open) say(saved ? `Saved for ${name}, ${size}.` : why ?? 'The file is ready.');
+    if (made !== file) return; // another card was chosen meanwhile
     const more = [inside && `Unpack it to get the ${inside} file.`, ...notes].filter(Boolean).map(n => h('p.soft', n));
-    if (saved) report(savedAs(filename, size), ...more, quickLook(data, filename));
+    if (saved) report(savedAs(filename, size), ...more, quickLook(file));
     else report(why ?? `The file is ready (${size}). If it did not arrive, the page around this one does not allow saving: open Anybody in its own tab.`, ...more);
     outcome.append(again('Save it once more', save));
-    if (!node.open) say(saved ? `Saved for ${name}, ${size}.` : why ?? 'The file is ready.');
   }
 
   /** iPhones and iPads can put the person into the room straight from here. */
-  function quickLook(blob, filename) {
-    if (!filename.endsWith('.usdz') || !h('a').relList.supports('ar')) return null;
+  function quickLook(file) {
+    if (!file.filename.endsWith('.usdz') || !h('a').relList.supports('ar')) return null;
     const small = shot.firstChild.toDataURL('image/jpeg', .8); // the system asks for a picture inside the link
-    return h('a.button', {rel: 'ar', href: URL.createObjectURL(blob), download: filename}, h('img', {src: small, alt: 'See them in your room'}));
+    file.url ??= URL.createObjectURL(file.data);
+    return h('a.button', {rel: 'ar', href: file.url, download: file.filename}, h('img', {src: small, alt: 'See them in your room'}));
   }
 
   async function savePicture(filename) {
@@ -256,7 +263,7 @@ export function exportDesk(app) {
   function closed() {
     viewer.rest(false);
     movements.close();
-    if (!job) made = null;
+    if (!job) forget();
   }
   return {node, open, close};
 }

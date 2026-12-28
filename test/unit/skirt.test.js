@@ -62,7 +62,7 @@ test('cloth keeps its length, stays above the floor and out of the legs in any p
         for (let i = 0; i < limb.length; i += 8) {
           const d = [0, 1, 2].map(k => limb[i + 4 + k] - limb[i + k]), v = at.map((c, k) => c - limb[i + k]);
           const t = Math.max(0, Math.min(1, (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2)));
-          deep = Math.max(deep, limb[i + 3] + (limb[i + 7] - limb[i + 3]) * t - Math.hypot(...v.map((c, k) => c - t * d[k])) - fine.slack[s * limb.length / 8 + i / 8]);
+          deep = Math.max(deep, limb[i + 3] + (limb[i + 7] - limb[i + 3]) * t - Math.hypot(...v.map((c, k) => c - t * d[k])) - fine.slack[s]);
         }
       }
       assert.ok(deep < .03, `${what}: ${deep} m inside a leg`);
@@ -85,4 +85,12 @@ test('a skirt follows a body that is reshaped', async () => {
   const [a, b] = [quick, slow].map(it => pose(it, [30, 10], [-20, 30]).x);
   const off = Math.max(...a.map((v, i) => Math.abs(v - b[i])));
   assert.ok(off < .08, `${off} m off`);
+});
+
+test('a step does not push cloth off the hips', async () => {
+  for (const id of ['skirt_plain', 'dress_plain']) {
+    const it = await wearing(id), {x, rest, rows, columns} = pose(it, [20, 20], [-15, 10]), [hx] = it.rig.rest, side = Math.round(columns / 4) * (rows + 1) + 1;
+    const out = x[side * 3] - it.rig.root.matrixWorld.elements[12] - (rest[side * 3] - hx);
+    assert.ok(Math.abs(out) < .006, `${id}: ${out} m`);
+  }
 });

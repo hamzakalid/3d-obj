@@ -63,3 +63,15 @@ test('a patch changes the rest of the state, one key of the scene at a time', ()
   store.undo();
   assert.equal(store.state.scene.light, 'soft');
 });
+
+test('what changes nothing is no step, and leaves the redo list alone', () => {
+  const {store, set, now} = started();
+  set(1); set(2);
+  store.undo();
+  set(1);
+  set(5, {live: true}); set(1, {live: true}); store.commit();
+  store.redo();
+  assert.equal(now(), 2, 'nothing was done since the undo');
+  store.undo(); store.undo();
+  assert.equal(now(), 0);
+});

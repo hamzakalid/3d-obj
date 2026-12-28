@@ -11,6 +11,7 @@ erase    boxes of the texture (x0, y0, x1, y1, brightness) where dark brand mark
 light    exponent below 1 that brightens a texture that is too dark to recolour
 dye      {region: colour} it gets instead of its own; no two regions the same
 zip      width of slits below the neck that are closed
+collar   (its piece, the pieces of the tie, metres) by which it is drawn up the throat
 hem      (height, top[, turn]): the hem is made level at `height`, by drawing out the cloth below `top`; turn: only
          so many degrees to each side of the front
 short    metres that come off the hem of a drape over the arms
@@ -71,7 +72,7 @@ ITEMS = [
          **{**UNDER, 'layer': .25, 'fabric': 'knit'}),
     dict(id='gloves', name='Gloves', src='body:gloves', slot='hands', color='#2b2320', region='gloves',
          carve=dict(tile=.05, offset=.0014, relax=2), style=['casual', 'formal', 'work'],
-         words=['gloves', 'leather gloves', 'winter gloves', 'mittens'], **{**UNDER, 'layer': 4, 'fabric': 'leather'}),
+         words=['gloves', 'leather gloves', 'winter gloves', 'mittens'], **{**UNDER, 'layer': 3.5, 'fabric': 'leather'}),
     dict(id='skullcap', name='Skullcap', src='body:skullcap', slot='head', color='#f1efe9', region='cap', hair='cap',
          carve=dict(tile=.03, offset=.006, relax=20, rim=.001, flare=(-.005, .012)), style=['modest', 'traditional'],
          words=['skullcap', 'taqiyah', 'kufi', 'prayer cap', 'topi', 'kippah', 'yarmulke'], **{**UNDER, 'layer': 8}),
@@ -103,9 +104,9 @@ ITEMS = [
          words=['jacket', 'field jacket', 'utility jacket', 'green jacket', 'military jacket', 'parka', 'winter jacket']),
     dict(id='tuxedo', name='Dinner jacket and bow tie', src='forge:toigo_suit_with_dinner_jacket', dye={'jacket': '#26272d'},
          regions=[dict(name='jacket', like=[(234, 234, 232)], parts=[0]), dict(name='trousers', parts=[1]),
-                  dict(name='shirt', parts=[4, 15])],
+                  dict(name='shirt', parts=[4, 15])], collar=(4, [2, 3, 5], .032),
          words=['tuxedo', 'dinner jacket', 'white tuxedo', 'bow tie', 'black tie', 'wedding suit', 'groom', 'waiter',
-                'smoking'], slot='suit', layer=5, fabric='wool', style=['formal', 'work'], author=TOIGO, triangles=9500, gap=.006),
+                'smoking'], slot='suit', layer=4.5, fabric='wool', style=['formal', 'work'], author=TOIGO, triangles=9500, gap=.006),
     dict(id='dungarees', name='Dungarees and T-shirt', src='avatar:male_worksuit01', slot='suit', layer=2.5,
          fabric='denim', style=['work', 'casual'], fit='loose', triangles=7000,
          regions=[dict(name='dungarees', parts=[0], like=[(97, 137, 202), (70, 100, 175)]), dict(name='shirt', parts=[1])],

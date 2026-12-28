@@ -13,6 +13,12 @@ const saturate = (color, by) => {
 const RAMP = ['#f4dacc', '#efc8b2', '#e6b99c', '#d9a684', '#c8906b', '#b27a55', '#965f40', '#74482f', '#553322', '#3b2419'];
 const DARKEST = RAMP.length - 1;
 
+/** 0 for dark skin to 1 for fair: light eyes and light hair nearly always come with it. */
+export function fairness(color) {
+  const [r, g, b] = rgb(color);
+  return clamp(((.3 * r + .6 * g + .1 * b) / 255 - .47) / .2, 0, 1);
+}
+
 /** tone 0 (lightest) .. 9 (darkest); undertone -1 (rosy) .. 1 (golden). */
 export function skinColor(tone, undertone = 0) {
   const t = clamp(tone, 0, DARKEST), i = Math.min(DARKEST - 1, Math.floor(t));
@@ -69,7 +75,13 @@ const TABLE = {
 };
 export const COLORS = Object.fromEntries(Object.entries(TABLE).map(([name, [cloth, hair, eyes]]) => [name, {name, cloth, hair, eyes}]));
 
+/** "Mustard yellow" is mustard and "emerald green" is emerald. */
+const FAMILIES = {
+  red: 'burgundy wine maroon crimson scarlet rust coral', pink: 'salmon coral rose peach magenta', green: 'emerald sage olive lime mint teal', blue: 'teal turquoise navy cyan indigo', yellow: 'mustard gold',
+  grey: 'charcoal silver', gray: 'charcoal silver', brown: 'chocolate coffee mocha caramel chestnut camel tan mahogany bronze copper honey auburn', orange: 'rust terracotta copper peach', purple: 'plum violet lavender lilac magenta', beige: 'sand camel cream'
+};
 export const COLOR_ALIASES = {
+  ...Object.fromEntries(Object.entries(FAMILIES).flatMap(([family, names]) => names.split(' ').map(name => [`${name} ${family}`, name]))), 'burnt orange': 'rust', 'slate grey': 'charcoal',
   gray: 'grey', greyish: 'grey', blond: 'blonde', golden: 'gold', orangey: 'orange',
   'off white': 'cream', 'navy blue': 'navy', 'sky blue': 'light blue', 'baby blue': 'light blue', 'midnight blue': 'navy',
   'royal': 'royal blue', aqua: 'turquoise', fuchsia: 'magenta', 'olive green': 'olive', 'forest green': 'dark green',
@@ -78,7 +90,9 @@ export const COLOR_ALIASES = {
   'golden blonde': 'gold', 'golden brown': 'caramel', 'reddish brown': 'auburn', 'blue green': 'turquoise',
   'salt pepper': 'salt and pepper', violette: 'violet', ebony: 'jet black', almond: 'light brown', 'dirty blond': 'dirty blonde',
   'strawberry blond': 'strawberry blonde', 'platinum blond': 'platinum', 'dark blond': 'dark blonde',
-  'dark gray': 'charcoal', 'dark grey': 'charcoal', 'bubblegum pink': 'pink', 'neon pink': 'hot pink', burgundi: 'burgundy', bordeaux: 'burgundy'
+  'dark gray': 'charcoal', 'dark grey': 'charcoal', 'bubblegum pink': 'pink', 'neon pink': 'hot pink', burgundi: 'burgundy', bordeaux: 'burgundy',
+  'electric blue': 'royal blue', 'cobalt blue': 'royal blue', 'powder blue': 'light blue', 'ice blue': 'light blue', 'baby pink': 'pink', 'dusty pink': 'rose', 'brick red': 'rust', mauve: 'lilac',
+  'cream white': 'cream', champagne: 'cream', taupe: 'beige', 'ash blonde': 'dark blonde', 'honey blonde': 'honey', 'sandy blonde': 'dark blonde'
 };
 
 const SHADES = {

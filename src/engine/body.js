@@ -139,19 +139,6 @@ export class BodyModel {
     }
     return V;
   }
-
-  /** Enclosed volume in cubic metres (skin only); times about 1000 gives kilograms. */
-  volume(V) {
-    const {start, count} = this.meta.groups[0], t = this.triangles;
-    let sum = 0;
-    for (let i = start; i < start + count; i += 3) {
-      const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3;
-      sum += V[a] * (V[b + 1] * V[c + 2] - V[b + 2] * V[c + 1])
-        + V[a + 1] * (V[b + 2] * V[c] - V[b] * V[c + 2])
-        + V[a + 2] * (V[b] * V[c + 1] - V[b + 1] * V[c]);
-    }
-    return sum / 6;
-  }
 }
 
 /** Area-weighted vertex normals. */

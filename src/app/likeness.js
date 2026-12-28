@@ -1,7 +1,11 @@
-// Small pictures of the person on the stage, for the rail, the film strip and My people. They are taken again
+// Small pictures of the person on the stage, for the rail, the film strip and the contact sheet. They are taken again
 // a moment after something changed, and never while somebody is still changing things.
 const CALM = 450; // milliseconds without a change
 
+/** What a picture shows: the same person on the same paper in the same light needs no new one. */
+export const keyOf = ({spec, scene}) => JSON.stringify([spec, scene]);
+
+/** 'change' comes with every new picture, which is in its `detail`; 'complete' once all of them show the same person. */
 export class Likeness extends EventTarget {
   constructor(app) {
     super();
@@ -10,7 +14,7 @@ export class Likeness extends EventTarget {
     this.timer = 0;
     this.job = null;
     app.viewer.addEventListener('shown', () => this.soon());
-    app.viewer.addEventListener('busy', ({detail}) => { if (detail) this.stop(); });
+    app.store.addEventListener('change', () => this.stop()); // whoever is on the stage is not the one that is meant any more
   }
 
   stop() {
@@ -24,28 +28,30 @@ export class Likeness extends EventTarget {
     this.timer = setTimeout(() => this.take().catch(error => { if (error.name !== 'AbortError') console.warn(error); }), CALM);
   }
 
-  /** key: what the pictures show; the same person in the same light needs no new ones. */
+  /** Whether all of the pictures show whoever is on the stage. */
+  get complete() { return this.key === keyOf(this.app.store.state); }
+
   async take() {
-    const {store, portraits, viewer} = this.app, {spec, scene} = store.state, {signal} = this.job = new AbortController();
-    const key = JSON.stringify([spec, scene]), k = Math.min(2, devicePixelRatio || 1);
-    if (key === this.key || !portraits) return;
-    const one = async view => {
-      for await (const bitmap of portraits.frames(viewer.human, {count: 1, ...(view === 'bust' ? {width: 120 * k, height: 120 * k} : {width: 160 * k, height: 200 * k}), view, signal})) return canvasOf(bitmap);
+    const {store, portraits, viewer} = this.app, {signal} = this.job = new AbortController(), key = keyOf(store.state), k = Math.min(2, devicePixelRatio || 1);
+    if (this.complete) return void this.dispatchEvent(new Event('complete'));
+    this.key = null; // from now on they show two people
+    const show = pictures => {
+      signal.throwIfAborted();
+      Object.assign(this.pictures, pictures);
+      this.dispatchEvent(new CustomEvent('change', {detail: pictures}));
     };
-    this.show({bust: await one('bust')});
-    this.show({body: await one('body')});
+    const one = async (view, width, height) => {
+      for await (const bitmap of portraits.frames(viewer.human, {count: 1, width: width * k, height: height * k, view, signal})) return canvasOf(bitmap);
+    };
+    show({bust: await one('bust', 120, 120)});
+    show({body: await one('body', 160, 200)});
     const last = this.pictures.frames, frames = [];
     for await (const bitmap of portraits.frames(viewer.human, {count: 6, width: Math.round(56 * k), height: Math.round(84 * k), view: 'body', signal})) {
       frames.push(canvasOf(bitmap));
-      this.show({frames: [...frames, ...last.slice(frames.length)]}); // the old ones stay until theirs is there
+      show({frames: [...frames, ...last.slice(frames.length)]}); // the old ones stay until theirs is there
     }
-    signal.throwIfAborted();
     this.key = key;
-  }
-
-  show(pictures) {
-    Object.assign(this.pictures, pictures);
-    this.dispatchEvent(new Event('change'));
+    this.dispatchEvent(new Event('complete'));
   }
 }
 

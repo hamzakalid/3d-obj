@@ -1,18 +1,18 @@
 // The controls that the panels and the export desk are made of. Each returns {node, sync(spec)}; the look is in controls.css.
 import {h, icon, newId, unbroken} from './dom.js';
+import {channels} from './theme.js';
 
-const radio = (name, value, onchange, props) => h('input', {type: 'radio', name, value, onchange, ...props});
+export const radio = (name, value, onchange, props) => h('input', {type: 'radio', name, value, onchange, ...props});
 
-const channels = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 /** Whether two colours look the same as dots. */
-const alike = (a, b) => /^#\w{6}$/.test(a) && /^#\w{6}$/.test(b) && channels(a).every((v, i) => Math.abs(v - channels(b)[i]) < 9);
+const alike = (a, b) => /^#\w{6}$/.test(a) && /^#\w{6}$/.test(b) && channels(a).every((v, i) => Math.abs(v - channels(b)[i]) < .035);
 
 /** Arrow keys for a grid of checkboxes, which has one stop for the Tab key, as radio buttons have by themselves. */
 function roving(grid) {
   const boxes = () => [...grid.querySelectorAll('input')], stop = box => { for (const b of boxes()) b.tabIndex = b === box ? 0 : -1; };
   grid.addEventListener('focusin', e => stop(e.target));
   grid.addEventListener('keydown', e => {
-    const list = boxes(), i = list.indexOf(e.target), across = list.findIndex(b => b.parentNode.offsetTop > list[0].parentNode.offsetTop);
+    const list = boxes(), i = list.indexOf(e.target), below = list.findIndex(b => b.parentNode.offsetTop > list[0].parentNode.offsetTop), across = below < 0 ? list.length : below;
     const to = {ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + across, ArrowUp: i - across, Home: 0, End: list.length - 1}[e.key];
     if (to === undefined) return;
     e.preventDefault();

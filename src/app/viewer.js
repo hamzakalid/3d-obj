@@ -76,7 +76,7 @@ export class Viewer extends EventTarget {
       stage.frame('body', {seconds: 0, azimuth: .32});
       this.rest(false);
     }
-    this.tell('shown');
+    if (!this.wanted) this.tell('shown'); // else somebody newer comes at once
   }
 
   /** Keeps all of the person in view, whatever they are now doing. */
@@ -101,7 +101,7 @@ export class Viewer extends EventTarget {
     this.tell('play');
   }
 
-  look(view) { this.stage.frame(view, {seconds: still.matches ? 0 : .7}); this.tell('look', view); }
+  look(view) { this.stage.frame(view, {seconds: still.matches ? 0 : .7}); }
 
   /** The movement on the stage: {clip, time} with time in seconds from its beginning, or null. */
   get moment() {

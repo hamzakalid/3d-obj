@@ -1,6 +1,6 @@
 // From understood facts to the person's own part of the spec: sex, age, body, ancestry,
 // skin, eyes, face. Whatever was not mentioned is drawn from the seed.
-import {mix, skinColor, TONE_RANGE} from './colors.js';
+import {fairness, mix, skinColor, TONE_RANGE} from './colors.js';
 import {originOf} from './places.js';
 import {AVERAGE_WEIGHT} from './people.js';
 import {clamp} from './random.js';
@@ -12,8 +12,9 @@ const EYES = {
   middle_eastern: [['brown', 80], ['hazel', 10], ['green', 5], ['amber', 4], ['blue', 1]],
   asian: [['brown', 95], ['hazel', 3], ['amber', 2]], black: [['brown', 95], ['hazel', 3], ['amber', 2]]
 };
+const LIGHT_EYES = new Set(['green', 'blue', 'grey']);
 // Body mass index of GNM bodies at weight -2.5, -2 ... 3, measured from the model.
-const BMI = [16.1, 17.9, 19.7, 21.6, 23.7, 25.8, 28, 30.3, 32.7, 35.2, 37.8, 40.5];
+const BMI = [15.8, 17.5, 19.3, 21.1, 23.2, 25.4, 27.6, 30.2, 32.7, 35.2, 37.8, 40.5];
 
 const round = (x, digits = 2) => Number(x.toFixed(digits));
 const lastOf = (list, has) => list.findLast(has);
@@ -85,7 +86,7 @@ function bodyOf(facts, gender, draw, notes) {
   const [least, most] = [BMI[0], BMI.at(-1)].map(bmi => Math.round(bmi * (height / 100) ** 2));
   if (kg < least || kg > most) notes.push({level: 'info', text: `At ${height} cm, weights go from ${least} to ${most} kg.`});
 
-  let weight = heavy.length > 1 && heavy.every(f => f.not) ? AVERAGE_WEIGHT : heavy.at(-1)?.weight;
+  let weight = heavy.length > 1 && heavy.every(f => f.not) ? AVERAGE_WEIGHT : heavy.at(-1)?.weight ?? facts.map(f => ROLE[f.role]?.weight).find(Boolean);
   if (!heavy.some(f => f.not) && heavy.some(f => f.weight * weight < 0 && Math.abs(f.weight - weight) > 1.4)) disagree(heavy, notes);
   else for (const f of heavy) if (!f.not && Math.abs(f.weight) > Math.abs(weight) && f.weight * weight > 0) weight = f.weight;
   weight = kg !== undefined ? weightFor(kg, height)
@@ -163,9 +164,10 @@ function skinOf(facts, [mean, spread], known, draw) {
   };
 }
 
-function eyesOf(facts, ancestry, draw, notes) {
+function eyesOf(facts, ancestry, skin, draw, notes) {
   const said = lastOf(facts, f => f.k === 'eyes'), odds = {};
-  for (const [g, w] of Object.entries(ancestry)) for (const [color, p] of EYES[g]) odds[color] = (odds[color] ?? 0) + w * p;
+  if (new Set(facts.filter(f => f.k === 'eyes' && !f.not).map(f => f.color.name)).size > 1) notes.push({level: 'info', text: `Both eyes have the same colour, so “${said.color.name}” was used.`});
+  for (const [g, w] of Object.entries(ancestry)) for (const [color, p] of EYES[g]) odds[color] = (odds[color] ?? 0) + w * p * (LIGHT_EYES.has(color) ? .1 + .9 * fairness(skin.color) : 1);
   if (said && !said.not) {
     if (said.color.eyes) return {color: said.color.eyes};
     notes.push({level: 'info', text: `Eyes can be brown, hazel, amber, green, blue or grey, not ${said.color.name}.`});
@@ -179,12 +181,18 @@ function eyesOf(facts, ancestry, draw, notes) {
 function faceOf(facts, draw, notes) {
   const looks = facts.filter(f => f.k === 'look'), said = looks.filter(f => !f.not), look = said.at(-1) ?? looks.at(-1), by = looks.length > 1 && !said.length ? 0 : look?.by;
   if (said.some(f => f.by * by < 0)) disagree(said, notes);
-  const mood = lastOf(facts, f => f.k === 'mood');
+  const moods = facts.filter(f => f.k === 'mood'), mood = moods.findLast(f => !f.not) ?? moods.at(-1), glad = f => (f.face.happy ?? 0) + (f.face.grin ?? 0) >= .4, low = f => !glad(f) && ['sad', 'angry', 'scared', 'disgust'].some(x => f.face[x] >= .35);
+  // "Sad and tired" is one face, "happy and sad" is not.
+  const together = moods.every(f => !f.not) && !(moods.some(glad) && moods.some(low));
+  if (!together && moods.every(f => !f.not)) disagree(moods, notes);
   let features = draw.between('features', .92, 1.08), uneven = draw.between('uneven', .15, .35);
   if (by > 0) { features = 1 + .7 * by; uneven = .3 + .6 * by; }
   else if (by < 0) { features = 1 + .45 * by; uneven = .25 + .25 * by; }
   let expression = look?.expression ?? {gentle: round(clamp(.7 - .3 * (by ?? 0), .3, 1))};
-  if (mood) expression = mood.not ? {} : Object.fromEntries(Object.entries(mood.face).map(([name, v]) => [name, round(Math.min(1, v * (mood.by > 1 ? 1.2 : mood.by)))]));
+  if (mood) {
+    expression = {};
+    for (const f of together ? moods : [mood]) if (!f.not) for (const [name, v] of Object.entries(f.face)) expression[name] = Math.max(expression[name] ?? 0, round(Math.min(1, v * (f.by > 1 ? 1.2 : f.by))));
+  }
   return {features: round(clamp(features, .4, 2)), uneven: round(clamp(uneven, 0, 1)), expression};
 }
 
@@ -193,6 +201,6 @@ export function person(facts, draw, notes) {
   const gender = genderOf(facts, draw, notes), age = ageOf(facts, draw, notes), body = bodyOf(facts, gender, draw, notes);
   const known = facts.some(f => f.k === 'ancestry');
   const {ancestry, tones} = ancestryOf(facts, skinFacts(facts).tone, draw, notes);
-  const skin = skinOf(facts, tones, known, draw), eyes = eyesOf(facts, ancestry, draw, notes);
+  const skin = skinOf(facts, tones, known, draw), eyes = eyesOf(facts, ancestry, skin, draw, notes);
   return {gender: round(gender), age, ...body, ancestry, skin, eyes, ...faceOf(facts, draw, notes)};
 }

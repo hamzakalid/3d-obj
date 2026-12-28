@@ -1,15 +1,15 @@
 // Words about the person: sex, age, body, looks, skin, hair, face, mood and movement.
 
 export const PERSON = [
-  {words: 'man, men, male, guy, gentleman, dude, bloke, chap, lad, bro, brother, husband, boyfriend, mister, mr, macho, rajul, ragel, rajel, zalameh, homme, hombre', label: 'man', gender: 1},
+  {words: 'man, men, male, guy, gentleman, dude, bloke, chap, lad, fella, fellow, bro, brother, husband, boyfriend, mister, mr, sir, macho, rajul, ragel, rajel, zalameh, homme, hombre', label: 'man', gender: 1},
   {words: 'shab', label: 'young man', gender: 1, age: [19, 30]},
-  {words: 'woman, women, female, lady, chick, gal, sister, wife, girlfriend, madam, mrs, ms, miss, bint, sitt, imraa, femme, mujer', label: 'woman', gender: 0},
+  {words: 'woman, women, female, lady, chick, gal, sister, wife, housewife, girlfriend, madam, maam, mrs, ms, miss, sitt, imraa, femme, mujer', label: 'woman', gender: 0},
   {words: 'father, dad, daddy, uncle, stepfather', label: 'man', gender: 1, age: [36, 54]},
   {words: 'mother, mom, mum, mommy, mama, aunt, auntie, stepmother', label: 'woman', gender: 0, age: [34, 52]},
   {words: 'grandfather, grandpa, granddad, grandad, gramps', label: 'grandfather', gender: 1, age: [66, 80]},
   {words: 'grandmother, grandma, granny, nana', label: 'grandmother', gender: 0, age: [66, 80]},
   {words: 'boy, son, nephew, young boy', label: 'young man', gender: 1, age: [18, 23]},
-  {words: 'girl, daughter, niece, young girl', label: 'young woman', gender: 0, age: [18, 23]},
+  {words: 'girl, daughter, niece, young girl, bint', label: 'young woman', gender: 0, age: [18, 23]},
   {words: 'schoolboy, little boy, small boy, baby boy', label: 'young man', gender: 1, age: [18, 21], minor: true},
   {words: 'schoolgirl, little girl, small girl, baby girl', label: 'young woman', gender: 0, age: [18, 21], minor: true},
   {words: 'he, his, him, himself', label: 'man', gender: 1, weak: true},
@@ -30,13 +30,13 @@ export const AGES = [
   {words: 'mature', label: 'mature', range: [44, 58]},
   {words: 'old, elderly, elder, senior, senior citizen, ancient, retired, pensioner, retiree, geriatric', label: 'old', range: [66, 80], very: [82, 92], slightly: [54, 63], not: [20, 45]}
 ];
-export const DECADES = {__proto__: null, twenties: 20, thirties: 30, forties: 40, fourties: 40, fifties: 50, sixties: 60, seventies: 70, eighties: 80, nineties: 90, العشرينات: 20, الثلاثينات: 30, الاربعينات: 40, الخمسينات: 50, الستينات: 60, السبعينات: 70, الثمانينات: 80};
+export const DECADES = {__proto__: null, twenties: 20, thirties: 30, forties: 40, fourties: 40, fifties: 50, sixties: 60, seventies: 70, eighties: 80, nineties: 90};
 export const NUMBERS = {__proto__: null,
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13,
   fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fourty: 40,
   fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
-  واحد: 1, اثنين: 2, ثلاثه: 3, اربعه: 4, خمسه: 5, سته: 6, سبعه: 7, ثمانيه: 8, تسعه: 9, عشرين: 20, عشرون: 20, ثلاثين: 30, ثلاثون: 30, تلاتين: 30,
-  اربعين: 40, اربعون: 40, خمسين: 50, خمسون: 50, ستين: 60, ستون: 60, سبعين: 70, سبعون: 70, ثمانين: 80, ثمانون: 80, تسعين: 90
+  واحد: 1, اثنين: 2, ثلاثه: 3, اربعه: 4, خمسه: 5, سته: 6, سبعه: 7, ثمانيه: 8, تمانيه: 8, تسعه: 9, عشره: 10, عشرين: 20, عشرون: 20, ثلاثين: 30, ثلاثون: 30, تلاتين: 30,
+  اربعين: 40, اربعون: 40, خمسين: 50, خمسون: 50, ستين: 60, ستون: 60, سبعين: 70, سبعون: 70, ثمانين: 80, ثمانون: 80, تمانين: 80, تسعين: 90
 };
 
 /** What most people weigh, on the scale of the character spec. */
@@ -52,21 +52,24 @@ export const BUILDS = [
   {words: 'small, little', label: 'small', kind: 'build', height: -.9, weight: -.9, not: -.5, size: 'small'},
   {words: 'thick', label: 'heavier', kind: 'build', weight: 1, not: -.7, size: 'thick'},
   {words: 'thin', label: 'thin', kind: 'build', weight: -1.65, not: -.2, size: 'thin'},
+  {words: 'trimmed, neatly trimmed, well trimmed', label: 'trimmed', kind: 'size', size: 'short'},
+  {words: 'narrow', label: 'narrow', kind: 'size', size: 'thin'},
+  {words: 'sparse, wispy', label: 'thin', kind: 'size', size: 'thin'},
   {words: 'giant, gigantic', label: 'giant', kind: 'height', height: 2.6, not: 0},
   {words: 'tiny', label: 'tiny', kind: 'height', height: -1.7, weight: -.8, not: 0},
   {words: 'dwarf', label: 'very short', kind: 'height', height: -2.4, not: 0},
   {words: 'petite', label: 'petite', kind: 'build', height: -.8, weight: -1.1, not: -.5},
   {words: 'average height, medium height, normal height', label: 'average', kind: 'height', height: 0},
-  {words: 'fat, heavy, plump, large, overweight, fatty, big belly, fat belly, beer belly, pot belly', label: 'fat', kind: 'build', weight: 1.9, not: -.75},
-  {words: 'chubby, plus size, rounded, tubby', label: 'chubby', kind: 'build', weight: 1.1, not: -.75},
+  {words: 'fat, heavy, plump, large, overweight, fatty, big belly, fat belly, beer belly, pot belly, huge belly, belly hanging out', label: 'fat', kind: 'build', weight: 2.1, not: -.75},
+  {words: 'chubby, plus size, rounded, tubby, belly, small belly, little belly, round belly, tummy, gut, beer gut, dad bod, paunch', label: 'chubby', kind: 'build', weight: 1.5, not: -.75},
   {words: 'curvy, curvaceous, full figured, hourglass, voluptuous', label: 'curvy', kind: 'build', weight: .3, not: -.75},
   {words: 'obese, sumo, sumo wrestler, huge, massive, enormous, very fat', label: 'very heavy', kind: 'build', weight: 2.6, not: -.6},
   {words: 'stocky, sturdy, burly, broad, broad shouldered, thickset, bulky', label: 'stocky', kind: 'build', weight: .7, muscle: .8, height: -.2, not: -.75},
-  {words: 'slim, slender, lean, lanky, light build, slim build', label: 'slim', kind: 'build', weight: -1.2, not: 0},
+  {words: 'slim, slender, lean, lanky, light build, slim build, flat belly, flat stomach, flat tummy', label: 'slim', kind: 'build', weight: -1.2, not: 0},
   {words: 'skinny, scrawny, bony, underweight, very thin, skeletal', label: 'very thin', kind: 'build', weight: -2.05, not: -.3},
   {words: 'average build, normal build, medium build, average weight, normal weight', label: 'average', kind: 'build', weight: -.6},
   {words: 'fit, toned, athletic, athletic build, in shape', label: 'athletic', kind: 'build', weight: -.5, muscle: .75, not: .2, noMuscle: true},
-  {words: 'muscular, muscle, muscled, strong, buff, ripped body, jacked, muscly, powerful, swole, six pack, abs', label: 'muscular', kind: 'build', weight: .15, muscle: 1.15, not: -.6, noMuscle: true},
+  {words: 'muscular, muscle, muscled, strong, buff, ripped body, jacked, muscly, powerful, swole, six pack, abs, big arms, strong arms, huge arms, muscular arms, big muscles, huge muscles, biceps, big biceps', label: 'muscular', kind: 'build', weight: .15, muscle: 1.15, not: -.6, noMuscle: true},
   {words: 'bodybuilder, body builder, strongman, weightlifter, hulk, heavily muscled', label: 'bodybuilder', kind: 'build', weight: .6, muscle: 1.6, not: -.6, noMuscle: true},
   {words: 'weak, frail', label: 'frail', kind: 'build', weight: -1.3, muscle: 0, noMuscle: true, not: -.5},
   {words: 'out of shape, unfit', label: 'unfit', kind: 'build', weight: .7, muscle: 0, noMuscle: true, not: -.6}
@@ -78,7 +81,7 @@ export const LOOKS = [
   {words: 'weird looking, strange looking, odd looking, weird face, strange face, unusual face', label: 'unusual', by: .6},
   {words: 'scary, creepy, scary looking, frightening', label: 'scary', by: .8, expression: {angry: .5}},
   {words: 'handsome', label: 'handsome', by: -1, gender: 1},
-  {words: 'beautiful, pretty, attractive, gorgeous, good looking, cute, lovely, stunning, hot, sexy, beauty, charming, adorable, beautiful face, pretty face, helwa, hilwa, helw, jamila, jamil', label: 'beautiful', by: -1},
+  {words: 'beautiful, pretty, attractive, gorgeous, smoking hot, good looking, cute, lovely, stunning, hot, sexy, beauty, charming, adorable, beautiful face, pretty face, helwa, hilwa, helw, jamila, jamil', label: 'beautiful', by: -1},
   {words: 'plain looking, ordinary looking, average looking, normal looking, average, normal, ordinary, regular, average face, normal face, ordinary face', label: 'average', by: 0}
 ];
 
@@ -131,7 +134,7 @@ export const CUTS = [
   {words: 'middle part, center part, curtains, curtain bangs', label: 'middle part', find: ['middle part', 'curtains', 'parted']},
   {words: 'mullet', label: 'mullet', find: ['mullet', 'shaggy', 'layered'], length: 'medium'},
   {words: 'bangs, fringe, full bangs, blunt bangs', label: 'bangs', find: ['bangs', 'fringe'], bangs: true},
-  {words: 'messy, spiky, spiked, shaggy, tousled, wild, unkempt, bedhead, layered, bushy', label: 'messy', find: ['messy', 'shaggy', 'spiky', 'tousled', 'layered']},
+  {words: 'messy, spiky, spiked, shaggy, tousled, wild, unkempt, bedhead, bed head, bed hair, layered, bushy', label: 'messy', find: ['messy', 'shaggy', 'spiky', 'tousled', 'layered']},
   {words: 'bowl cut', label: 'bowl cut', find: ['bowl cut', 'rounded', 'bob'], length: 'short'},
   {words: 'redhead, red head, red headed, red haired', label: 'ginger', color: 'ginger'},
   {words: 'brunette', label: 'dark brown', color: 'dark brown'},
@@ -148,7 +151,7 @@ export const BEARDS = [
   {words: 'beard, beards, bearded, beardy, facial hair, full beard', label: 'beard', find: ['full beard', 'beard'], kind: 'beard'},
   {words: 'big beard, thick beard', label: 'big beard', find: ['full beard', 'long beard', 'beard'], kind: 'beard'},
   {words: 'long beard, viking beard, wizard beard, bushy beard, huge beard', label: 'long beard', find: ['long beard', 'viking beard', 'full beard', 'long', 'beard'], kind: 'beard'},
-  {words: 'short beard, scruffy beard, trimmed beard, neat beard, light beard, small beard', label: 'short beard', find: ['short beard', 'jawline', 'short', 'beard'], kind: 'beard'},
+  {words: 'short beard, scruffy beard, light beard, small beard', label: 'short beard', find: ['short beard', 'jawline', 'short', 'beard'], kind: 'beard'},
   {words: 'stubble, five o clock shadow, 5 o clock shadow, unshaven, stubbly, scruff, scruffy, stubble beard', label: 'stubble', find: ['stubble'], kind: 'beard'},
   {words: 'goatee, goatie, chin beard, pointed beard, pointy beard, van dyke, soul patch', label: 'goatee', find: ['goatee', 'beard'], kind: 'beard'},
   {words: 'moustache, mustache, moustaches, mustaches, tash, handlebar moustache, handlebar mustache', label: 'moustache', find: ['moustache', 'mustache'], kind: 'moustache'},
@@ -157,33 +160,33 @@ export const BEARDS = [
 ];
 
 export const MOODS = [
-  {words: 'smiling, smile, smiley, smiles, in love, loving', label: 'smiling', face: {happy: .65}},
+  {words: 'smiling, smile, smiley, smiles, warm smile, in love, loving', label: 'smiling', face: {happy: .65}},
   {words: 'happy, joyful, cheerful, glad, joy, excited, delighted, joyous, merry, friendly', label: 'happy', face: {happy: .85}},
   {words: 'laughing, laugh, laughs, giggling', label: 'laughing', face: {happy: 1, open_wide: .25}, act: 'laugh'},
-  {words: 'grinning, grin, big smile, toothy smile', label: 'grinning', face: {grin: .9}},
+  {words: 'grinning, grin, big smile, toothy smile, white smile, bright smile, perfect smile', label: 'grinning', face: {grin: .9}},
   {words: 'sad, unhappy, sadness, depressed, gloomy, upset, heartbroken, miserable, melancholic, lonely', label: 'sad', face: {sad: .9}},
   {words: 'crying, cry, cries, weeping, sobbing, tears', label: 'crying', face: {sad: 1, squint: .35}, act: 'cry'},
-  {words: 'angry, mad, furious, anger, rage, raging, aggressive, pissed, enraged', label: 'angry', face: {angry: .95}, act: 'angry'},
-  {words: 'shouting, screaming, yelling', label: 'shouting', face: {angry: .6, open_wide: .6}, act: 'angry'},
-  {words: 'annoyed, grumpy, frowning, irritated, stern, strict, moody', label: 'grumpy', face: {angry: .55}},
-  {words: 'surprised, surprise, shocked, amazed, astonished, shock, wow, stunned', label: 'surprised', face: {surprise: .9}},
+  {words: 'angry, mad, irate, furious, anger, rage, raging, aggressive, pissed, enraged', label: 'angry', face: {angry: .95}, act: 'angry'},
+  {words: 'shouting, shouts, screaming, screams, yelling, yells', label: 'shouting', face: {angry: .6, open_wide: .6}, act: 'angry'},
+  {words: 'annoyed, grumpy, mean, mean looking, frowning, irritated, stern, strict, moody', label: 'grumpy', face: {angry: .55}},
+  {words: 'surprised, surprise, mouth open, open mouth, with mouth open, shocked, amazed, astonished, shock, wow, stunned', label: 'surprised', face: {surprise: .9}},
   {words: 'scared, afraid, terrified, frightened, fear, fearful, horrified, panicked', label: 'scared', face: {scared: .95}},
   {words: 'worried, nervous, anxious, concerned, stressed, tense', label: 'worried', face: {scared: .35, sad: .35}},
   {words: 'tired, sleepy, exhausted, drowsy, fatigued, weary, worn out', label: 'tired', face: {tired: .9}, act: 'yawn'},
   {words: 'disgusted, disgust, grossed out', label: 'disgusted', face: {disgust: .9}},
   {words: 'serious, focused, determined, severe, tough', label: 'serious', face: {angry: .2}},
-  {words: 'evil, wicked, sinister, menacing, villainous, smirking, smirk', label: 'sinister', face: {angry: .45, grin: .4}},
+  {words: 'evil, evil smile, evil grin, wicked, sinister, menacing, villainous, smirking, smirk', label: 'sinister', face: {angry: .45, grin: .4}},
   {words: 'confident, proud, cocky, smug, arrogant', label: 'confident', face: {happy: .3, squint: .15}},
   {words: 'shy, embarrassed, timid', label: 'shy', face: {happy: .25, sad: .15}},
   {words: 'bored, boring', label: 'bored', face: {tired: .45, sad: .15}},
   {words: 'confused, puzzled, suspicious, doubtful', label: 'confused', face: {squint: .45, mouth_left: .4}, act: 'confused'},
   {words: 'in pain, pain, hurt, injured', label: 'in pain', face: {grimace: .7, squint: .45}, act: 'hurt'},
   {words: 'winking, wink', label: 'winking', face: {wink_left: 1, happy: .4}},
-  {words: 'kissing, kiss, pouting, pout, duck face, duckface', label: 'pouting', face: {pucker: .8}},
+  {words: 'kissing, kiss, blowing a kiss, blowing kisses, blows a kiss, sending a kiss, pouting, pout, duck face, duckface', label: 'pouting', face: {pucker: .8}},
   {words: 'tongue out, sticking tongue out, silly, goofy', label: 'tongue out', face: {tongue: .8, happy: .3}},
   {words: 'crazy, insane, maniac, lunatic', label: 'crazy', face: {surprise: .5, grin: .6}},
   {words: 'eyes closed, closed eyes', label: 'eyes closed', face: {blink: 1}},
-  {words: 'calm, relaxed, peaceful, gentle, chill, content', label: 'calm', face: {gentle: 1}},
+  {words: 'calm, relaxed, peaceful, gentle, chill, content, kind, kind looking, kind face, kind eyes, caring', label: 'calm', face: {gentle: 1}},
   {words: 'neutral, expressionless, emotionless, poker face, no expression', label: 'neutral', face: {}}
 ];
 
@@ -193,52 +196,55 @@ idle     | standing, stand, stands, idle, standing still, still, motionless, wai
 walk     | walk, walking, walks, stroll, strolling, wandering, pacing, marching, hiking | walk, stroll | walk |
 run      | run, running, runs, jog, jogging, sprint, sprinting, rushing | run, jog, sprint | sport walk |
 dance    | dance, dancing, dances, groove, grooving, partying, twerking, ballet, salsa, salsa dancing, dancing salsa, bachata, tango, waltz, zumba, dabke, belly dancing, belly dance, folk dance | dance, dancing | dance | | any
-break    | breakdancing, breakdance, break dancing, break dance, dancing hip hop, hip hop dance, hip hop dancing, street dancing, rapping | breakdance, street dance | dance |
+break    | breakdancing, breakdance, break dancing, break dance, breakdancer, dancing hip hop, hip hop dance, hip hop dancing, street dancing, rapping | breakdance, street dance | dance |
 floor    | sitting on the floor, sit on the floor, sitting on floor, sitting on the ground, sit on the ground, sitting on ground, cross legged, meditating, meditation, meditate | sit floor, sitting on the floor, ground sit, cross legged | sit | floor
-sit      | sit, sitting, seated, sits, sat, sitting down, sitting on a chair, sitting on chair | sit, sitting, seated | sit | chair
+sit      | sit, sitting, seated, sits, sat, sitting down, sitting on a chair, sitting on chair, chair, armchair, stool | sit, sitting, seated | sit | chair
 wave     | wave, waving, waves, greeting, greet, saying hi, say hi, saying hello, say hello, waving hello, goodbye | wave, greeting, hello | gesture |
 talk     | talk, talking, talks, speak, speaking, chatting, chat, explaining, presenting, giving a speech, discussing, arguing, conversation, lecturing | talk, talking, speak, explain | talk gesture |
-phone    | talking on the phone, on the phone, on phone, phone, talking on phone, phone call, calling, making a call | phone call, talking on phone | talk action |
+phone    | talking on the phone, on the phone, on phone, phone, telephone, mobile phone, cell phone, holding a phone, holding phone, iphone, with phone, with a phone, talking on phone, phone call, calling, making a call | phone call, talking on phone | talk action |
 text     | texting, on a phone, using phone, using a phone, looking at phone, scrolling, selfie, taking selfie, taking a selfie, taking selfies, taking a photo, taking photos, typing on phone, texting on phone | texting, phone text, phone | action |
-listen   | listening, listen, listening to music | listen, listening | talk idle gesture |
+listen   | listening, listen, listening to music, listens to music, hearing music | listen, listening | talk idle gesture |
 clap     | clap, clapping, claps, applauding, applause | clap, clapping, applause | gesture emotion |
 cheer    | cheer, cheering, celebrating, celebrate, winning, victory, victorious | cheer, cheering, victory, celebrate | emotion gesture |
 jump     | jump, jumping, jumps, leaping, hopping, jumping jacks | jump, jumping, leap | sport action |
-fight    | fighting, fight, fights, punching, punch, boxing, sparring | punch, fighting, boxing, jab | sport action |
+fight    | fighting, fight, fights, fight pose, fighting pose, punching, punch, punches, boxing, sparring | punch, fighting, boxing, jab | sport action |
 kick     | kicking, kick, kicks | kick, kicking | sport action |
-lie      | lying, lying down, laying, laying down, lie down, sleeping, sleep, sleeps, asleep, resting, napping | lie, lying, sleep, sleeping | action |
-crouch   | crouching, crouch, squatting | crouch, squat, crouching | action |
+lie      | lying, lying down, laying, laying down, lie down, sleeping, sleep, sleeps, asleep, resting, napping, falling asleep, falls asleep, fall asleep, fast asleep, fell asleep | lie, lying, sleep, sleeping | action |
+crouch   | crouching, crouch, squatting, bending over, bent over, hiding | crouch, squat, crouching | action |
 kneel    | kneeling, kneel, on one knee, proposing | kneel, kneeling | action |
-exercise | exercising, exercise, working out, workout, training, push ups, pushups, sit ups, burpees, fitness | exercise, push up, burpee, jumping jacks | sport |
+exercise | exercising, exercise, working out, workout, training, push ups, pushups, sit ups, burpees, fitness, aerobics, doing aerobics | exercise, push up, burpee, jumping jacks | sport |
 stretch  | stretching, stretch, warming up, doing stretches | stretching, warm up | idle sport |
 squat    | squats, doing squats | squat, crouch | idle sport |
 yoga     | yoga, doing yoga | yoga, stretch, meditate | sport |
+taichi   | doing tai chi, tai chi, taichi, doing tai chi moves | fighting stance, meditate | action idle |
 lift     | lifting weights, weightlifting, lifting, lift weights | deadlift, pick up | sport gesture |
 swim     | swimming, swim, swims | swim, swimming | sport |
 climb    | climbing, climb, climbs | climb, climbing | action sport |
 crawl    | crawling, crawl | on hands and knees | emotion |
 throw    | throwing, throw | throw, throwing | action sport |
 golf     | golfing, golf, playing golf | golf | sport |
-fish     | fishing, fishing rod, with a fishing rod | fishing | action |
+fish     | fishing, fishing rod, with a fishing rod, catching fish, catching a fish | fishing | action |
 soccer   | playing football, playing soccer, football, soccer, kicking a ball | football, soccer, front kick | sport action |
-basket   | playing basketball, basketball, dribbling | basketball, dribble, playing ball | sport |
+basket   | playing basketball, basketball, playing basket, basket ball, dribbling | basketball, dribble, playing ball | sport |
 tennis   | playing tennis, tennis | tennis | sport |
 flip     | backflip, back flip, flip, somersault, cartwheel, acrobatics | backflip, flip, cartwheel | sport action |
-guitar   | playing guitar, playing the guitar, guitar, guitar player, guitarist | guitar | action |
+guitar   | playing guitar, playing the guitar, playing a guitar, playing electric guitar, guitar, electric guitar, guitar player, guitarist | guitar | action |
 drums    | playing drums, playing the drums, drumming, drums, drummer | drum, drumming | action |
 piano    | playing piano, playing the piano, piano | piano | action |
 sing     | singing, sing, sings, karaoke, microphone, with a microphone, with microphone | sing, singing | action talk |
-drink    | drinking, drinks, drinking coffee, drinking tea, drinking water, drinking beer, holding a cup, holding a cup of coffee, holding a coffee, holding coffee, with coffee, with a coffee, with a cup of coffee, holding a cup of tea, with tea | drink, drinking | action |
-eat      | eating, eats, dining | eat, eating, consume | action |
-read     | reading, reads, reading a book, reading book, reading a newspaper, book | reading a book, study, homework | idle sit |
-type     | typing, studying, doing homework, working at a desk, working on a computer, using a computer, writing, at a desk, coding | computer, desk, writing | sit work |
+drink    | drinking, drinks, drinking coffee, drinking tea, tea, cup of tea, cup of coffee, drinking water, drinking beer, beer, with beer, with a beer, holding a beer, wine, with wine, holding a glass, drinking wine, holding a cup, holding a cup of coffee, holding a coffee, holding coffee, with coffee, with a coffee, with a cup of coffee, holding a cup of tea, with tea, drinking juice, espresso, drinking espresso, coffee, cup of coffee, coffee cup, cup of tea | drink, drinking | action |
+eat      | eating, eats, dining, eating lunch, eating dinner, eating breakfast, eating food, having lunch, having dinner | eat, eating, consume | action |
+read     | reading, reads, reading a book, reading book, reading a newspaper, book, holding a book, newspaper, reading the news | reading a book, study, homework | idle sit |
+type     | typing, studying, doing homework, working at a desk, working on a computer, using a computer, laptop, computer, using a laptop, on a laptop, on his laptop, on her laptop, with a laptop, on a computer, writing, writes, at a desk, coding | computer, desk, writing | sit work |
 work     | working, works | work | work |
+serve    | serving, serves, serving food, serving drinks, serving coffee, serving tea, waiting tables | serve, serving | work |
 drive    | driving, drives, behind the wheel, in a car, in car, in the car, sitting in car, sitting in a car, driving car, driving a car | drive, driving | action |
 ride     | riding, riding a bike, cycling, riding a horse | ride, riding | action |
 cook     | cooking, cooks, cooking food | cook, cooking | work |
 hammer   | hammering, building, hammer, with a hammer | hammer, hammering | work |
 repair   | repairing, fixing, repairing a car, fixing a car | repair, fixing, hammer | work |
-chop     | chopping wood, chopping, chopping a tree, axe, with an axe, holding an axe | chop, chop wood | work |
+chop     | chopping wood, chopping, chopping a tree | chop, chop wood | work |
+axe      | holding an axe, holding axe, axe, with an axe, with axe | chop, chop wood | work |
 dig      | digging, shovel, with a shovel | dig | work |
 garden   | gardening, farming, planting, planting seeds, harvesting | gardening, planting, harvest, dig | work |
 water    | watering plants, watering flowers, watering the garden | watering, gardening, dig | work |
@@ -247,8 +253,8 @@ sword    | sword fighting, swinging a sword, sword fight, fighting with sword, f
 shield   | holding a shield, shield, with a shield, with shield, sword and shield, with sword and shield, with a sword and a shield, with a sword and shield, with shield and sword, defending | shield | action |
 spear    | throwing a spear, spear, with a spear, javelin | spear | action |
 staff    | holding a staff, staff, with a staff, wooden staff | staff | action |
-bow      | bowing, takes a bow | bow, bowing | gesture |
-archery  | archery, shooting a bow, shooting arrows, bow and arrow, bow and arrows, archer | archery, bow | action |
+bow      | bowing, takes a bow, take a bow, taking a bow, gives a bow, makes a bow, bow down, bowing down | bow, bowing | gesture |
+archery  | archery, shooting a bow, shooting with a bow, shooting arrows, holding a bow, drawing a bow, bow and arrow, bow and arrows, arrow, arrows, archer | archery, bow | action |
 salute   | saluting, salute | salute | gesture |
 point    | pointing | point, pointing | gesture |
 nod      | nodding, nods, saying yes, agreeing | nod, yes | gesture |
@@ -265,36 +271,53 @@ yawn     | yawning, yawn | yawn, tired | idle |
 sneak    | sneaking, sneak, tiptoe, creeping | sneak, crouch walk | walk |
 drunk    | drunk, tipsy | drunk, drunk walk | walk |
 stagger  | staggering, stumbling | drunk walk | walk |
-zombie   | zombie walk, limping | zombie, zombie walk, limp | walk |
+zombie   | walking like a zombie, zombie walk, walks like a zombie | zombie walk, zombie | walk |
+limp     | limping, limps, limp | limp, zombie walk | walk |
 fall     | falling, falls, tripping | fall, falling | action |
 fly      | flying, flies | fly, flying | action |
 die      | dying, dies, dead, collapsing | death, die, lying | action sit |
 push     | pushing, pushes | push, pushing | action |
 pull     | pulling, pulls, pulling a rope, tug of war | pull, pulling a rope | action work |
 carry    | carrying, carries, holding a box, carrying a box, carrying boxes, carrying box, delivering | carry, carrying | work action |
+juggle   | juggling, juggles, juggle | juggling | action |
 knock    | knocking, knocking on a door | knock, knock door | action |
 dab      | dabbing, dab | dab | gesture dance |
-smoke    | smoking, smokes, vaping | smoke, smoking | action |
+smoke    | smoking, smokes, vaping, hookah, shisha | smoke, smoking | action |
+paint    | painting, paints, painting a picture, drawing a picture | painting | work |
+sew      | sewing, sews, knitting, knits | sewing, knitting | work |
+clean    | cleaning, cleans, sweeping, mopping, washing dishes, doing the dishes, ironing, vacuuming | cleaning, sweeping | work |
+shop     | shopping, shops | shopping | walk |
+skate    | skating, skates, skateboarding, roller skating, ice skating, skiing, snowboarding, surfing | skating, skateboarding | sport |
+game     | playing games, gaming, playing video games, playing a video game, playing chess, playing cards | gaming | sit |
+groom    | brushing teeth, brushing her hair, brushing his hair, combing her hair, combing his hair, shaving, putting on makeup, applying makeup | shaving | action |
 spell    | casting a spell, casting, magic spell | spell, cast, magic | action |`;
 
 /** Things people ask for that the characters do not have. */
 export const MISSING = [
-  'tattoo, tattoos, tattooed', 'scar, scars, scarred',
-  'vitiligo, albino, albinism', 'sweaty, sweating, sweat, wet, wet hair', 'receding hairline, thinning hair, hair loss, widows peak', 'heterochromia, eyes different colors, different colored eyes, two different eyes, different eyes', 'suitcase, briefcase', 'gun, rifle, pistol, knife, weapon, wand',
-  'umbrella, cane, walking stick, stick', 'tail, tails', 'wheelchair, crutches, prosthetic, amputee', 'pregnant, pregnancy', 'holding a baby, holding baby, with a baby, with baby, carrying a baby, with her baby, with a child, with a kid, with kids, with children, with his son, with her son, with his daughter, with her daughter',
-  'dog, cat, horse, pet, animal, bird', 'car, bike, bicycle, motorcycle, motorbike, truck', 'chair, table, sofa, desk, bed',
-  'background, room, street scene, forest, mountains, house, city', 'cigarette, cigar, pipe', 'dirty, muddy, blood, bloody, wounds, wound',
+  'tattoo, tattoos, tattooed, bindi, henna, mehndi, ink, inked, tats, sleeve tattoo, neck tattoo, face tattoo', 'scar, scars, scarred',
+  'vitiligo, albino, albinism', 'sweat, wet hair', 'receding hairline, thinning hair, hair loss, widows peak', 'heterochromia, eyes different colors, different colored eyes, two different eyes, different eyes', 'suitcase, briefcase', 'gun, rifle, pistol, knife, weapon, wand',
+  'umbrella, cane, walking stick, stick, tray, plate, bucket, broom, brush, board, paint brush, paintbrush, hairbrush, skateboard, surfboard, snowboard, ball, holding a camera, camera in hand, with a camera, with camera', 'tail, tails', 'wheelchair, crutches, prosthetic, amputee, one arm, one armed, one leg, one legged, one hand, missing arm, missing leg, no arms, no legs', 'pregnant, pregnancy, pregnant belly, baby bump', 'holding a baby, holding baby, with a baby, with baby, carrying a baby, with her baby, with a child, with a kid, with kids, with children, with his son, with her son, with his daughter, with her daughter',
+  'dog, cat, horse, pet, animal, bird, fish, snake, sheep, camel, falcon, parrot, cow, goat', 'flower, flowers, rose, roses, bouquet, balloon, balloons', 'car, bike, bicycle, motorcycle, motorbike, truck, train, bus, tram, taxi, boat, ship', 'table, sofa, couch, bench, desk, bed',
+  'background, room, street scene, forest, mountains, house, city', 'cigarette, cigar, pipe', 'pizza, burger, hamburger, sandwich, apple, banana, ice cream, cake, bread, popcorn, donut, doughnut, cookie, chocolate bar, chicken, candy, lollipop, fries, noodles, baguette, croissant, sushi, salad, soup, rice, egg, eggs, cheese, fruit, fruits, orange juice, vegetables, kebab, shawarma, snack', 'rain, in the rain, snow, in the snow, storm, flames, lightning', 'syringe', 'hands in pockets, hand in pocket, hands in his pockets, hands in her pockets',
+  'mermaid, skeleton, centaur, unicorn', 'blood, wounds, wound',
   'nose, noses, broken nose, big nose, long nose, small nose, crooked nose, hooked nose, wide nose, flat nose', 'ears, big ears, ear, pointy ears, elf ears',
   'jaw, jawline, square jaw, strong jaw', 'chin, double chin, cleft chin', 'cheekbones, high cheekbones, cheeks, cheek', 'forehead, big forehead',
   'no teeth, toothless, teeth, tooth, gold teeth, missing teeth, fangs', 'mouth, big mouth, small mouth', 'big eyes, small eyes, almond eyes, narrow eyes, large eyes, round eyes, monolid',
-  'full lips, thick lips, thin lips, big lips, plump lips', 'big head, small head, long face, round face, square face, oval face', 'dimples, dimple',
-  'long nails, nail polish, nails', 'long legs, short legs, small legs, big legs, thin legs, long arms, big arms, big hands, small hands, big feet, long neck, narrow waist, wide hips, broad chest, broad shoulders, wide shoulders, big shoulders',
+  'full lips, thick lips, thin lips, big lips, plump lips', 'big head, small head, long face, round face, face round, face long, square face, oval face, thin face, wide face, slim face, chubby face, fat face, baby face, heart shaped face, sharp features, soft features', 'dimples, dimple',
+  'long nails, nail polish, nails', 'long legs, short legs, small legs, big legs, thin legs, long arms, big hands, small hands, big feet, long neck, narrow waist, wide hips, broad chest, broad shoulders, wide shoulders, big shoulders',
   'one eye, chest hair, hairy chest', 'anime, cartoon, manga, chibi, pixar, disney style, lego, minecraft',
-  'highlights, ombre, streaks, two tone hair'
+  'highlights, ombre, streaks, two tone hair, rainbow hair', 'christmas, xmas, christmas outfit, steampunk',
+  'violin, flute, trumpet, saxophone, harp, accordion, cello, oud'
 ];
 
+/** The same, said of clothes, skin and hair: "dirty jeans", "wet hair". */
+export const MISSING_QUALITY = 'hairy, hairy body, hairy arms, hairy legs, body hair, dirty, muddy, bloody, wet, sweaty, sweating, greasy, dusty, shiny, sparkly, glittery, transparent, see through, embroidered, patched, backwards, unbuttoned, unzipped, glowing';
+
 /** Things to wear that count as missing until the wardrobe has them. */
-export const MISSING_WEAR = `piercing, piercings, pierced, nose ring, earrings, earring, ring, rings, bracelet, watch, wristwatch, jewelry, jewellery, bag, handbag, backpack, purse,
-belt, suspenders, braces, wings, wing, eyepatch, eye patch, monocle, headphones, earphones, apron, badge`;
+export const MISSING_WEAR = `piercing, piercings, pierced, nose ring, earrings, earring, hoop earrings, hoop earring, hoops, ring, rings, bracelet, watch, wristwatch, jewelry, jewellery, flower crown, flower in hair, flowers in hair, flower in her hair, flowers in her hair, bag, handbag, backpack, rucksack, purse, whistle, blowing a whistle,
+belt, suspenders, braces, wings, wing, eyepatch, eye patch, monocle, headphones, headphone, headset, earphones, earbuds, airpods, apron, badge, ribbon, hair bow, hairpin, hair clip`;
+
+/** True of many people, and nothing a picture shows. */
+export const UNSEEN = 'gay, lesbian, queer, bisexual, lgbt, trans, transgender, transsexual, disabled, blind, deaf, mute, autistic, sick, ill, divorced, single, married, widowed, clever, intelligent, stupid, dumb, honest, loyal, lazy, brave, vegan, vegetarian, left handed, right handed';
 
 export const RELIGIONS = 'muslim, islamic, christian, catholic, orthodox, jewish, jew, hindu, buddhist, sikh, atheist, religious';

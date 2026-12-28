@@ -355,9 +355,4 @@ export class StudioSet {
     if (it.t === 1) this.unrolling = null;
     return true;
   }
-
-  dispose() {
-    this.group.removeFromParent();
-    for (const m of [this.paper, this.stands, this.room]) { m.geometry.dispose(); m.material.dispose(); }
-  }
 }

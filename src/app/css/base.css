@@ -45,7 +45,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--wall); color: var(--ink); font: 400 var(--t16)/1.5 var(--text); -webkit-text-size-adjust: 100%; }
-button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; }
 h1, h2, h3, p, ul, ol, fieldset, legend, figure { margin: 0; padding: 0; border: 0; }
 fieldset { min-width: 0; }
@@ -74,7 +74,7 @@ h3 { font-size: var(--t16); font-weight: 600; line-height: 1.4; }
   mask: var(--loop) 0 0 / 100% 100% no-repeat, conic-gradient(from 20deg, #000 var(--sweep), transparent 0); mask-composite: intersect;
 }
 .mark.on::after, input:checked + .mark::after { content: ''; }
-.mark.just::after, .just > .mark::after { animation: draw .38s ease-out; }
+.mark.just::after { animation: draw .38s ease-out; }
 @keyframes draw { from { --sweep: 0deg; } to { --sweep: 360deg; } }
 
 /* Buttons */

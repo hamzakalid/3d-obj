@@ -12,10 +12,12 @@ export class Store extends EventTarget {
     if (live) this.before ??= this.state;
     else {
       const last = this.before ?? this.state;
-      if (last) this.past.push(last);
-      this.past.splice(0, this.past.length - 100);
-      this.future = [];
       this.before = null;
+      if (last && JSON.stringify(last) !== JSON.stringify(state)) { // else there would be nothing to see when it is undone
+        this.past.push(last);
+        this.past.splice(0, this.past.length - 100);
+        this.future = [];
+      }
     }
     this.state = state;
     this.tell(live);

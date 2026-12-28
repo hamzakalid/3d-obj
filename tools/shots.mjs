@@ -71,7 +71,7 @@ const MOVE = { // where the usual moment and side do not tell enough: {at: share
   dizzy: {mood: DROWSY}, exhausted: {mood: DROWSY}, 'walk-drunk': {mood: DROWSY}, 'zombie-stand': {mood: DROWSY}, 'zombie-walk': {mood: DROWSY},
   'yawn-female': {mood: {open_wide: .6}}, 'yawn-male': {mood: {open_wide: .6}}, sing: {mood: {open_wide: .3, happy: .4}}, sleep: {yaw: 68, tilt: 32, mood: {blink: 1}},
   // Seen from where the thing in their hands is not in the way
-  'open-door': {at: .5, yaw: 110}, 'knock-female': {at: .45, yaw: 120}, 'knock-male': {at: .45, yaw: 120}, 'press-button': {at: .45, yaw: 70}, push: {yaw: 10},
+  'open-door': {at: .5, yaw: 110}, 'knock-female': {at: .45, yaw: 120}, 'knock-male': {at: .45, yaw: 120}, 'press-button': {at: .45, yaw: 70}, point: {at: .2, yaw: 50}, push: {yaw: 10},
   shield: {at: .7, yaw: -30}, 'climb-ladder': {yaw: 110}, 'sword-swing': {at: .45, yaw: 10}, 'thumbs-up': {yaw: 0}, eat: {at: .4, yaw: -35},
   // The moment that tells it
   'look-around-male': {at: .8}, 'sit-down-female': {at: .28, yaw: 12}, kneel: {at: .8}, hammer: {at: .15}, 'chop-wood': {at: .5}, dig: {at: .7}, 'plant-seeds': {at: .45},

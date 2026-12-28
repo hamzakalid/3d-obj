@@ -9,7 +9,8 @@ const WHOLE = new Set(['full', 'suit', 'dress']);
 /** Clothes that are worn only by somebody who asked for them. */
 const SPECIAL = new Set(['fantasy', 'swim', 'sleep', 'traditional', 'work', 'underwear']);
 const BARE = /\b(short|mini|sleeveless|strapless|tank|halter|crop|camisole|cut out|cutout|bodice|keyhole|bikini|swim)\b/;
-const LADIES = /\b(woman|women|lady|ladies|heel|heels|skirt|flats)\b/;
+const LONG = /\b(long|maxi|modest|gown|robe)\b/;
+const LADIES = /\b(woman|women|lady|ladies|heel|heels|skirt|flats)\b/, GENTS = /\b(businessman|suit and tie|dinner jacket)\b/;
 
 // How dressed up a garment is: 0 for sport, 1 everyday, 2 smart, 3 formal.
 const DRESSY = {sport: 0, casual: 1, work: 2, formal: 3};
@@ -18,7 +19,7 @@ const WARM = /\b(wool|sweater|jumper|knit|knitwear|coat|fur|winter|turtleneck|ro
 const COOL = /\b(short|summer|sleeveless|tank|sandal|strappy|swim|mini|singlet)\b/;
 /** Sensible clothes that would surprise on somebody who did not ask for them, with how much. */
 const ODD = [[/\b(rubber|wellies|wellington)\b/, 9], [/\b(goth|platform)\b/, 3], [/\bwhite knee boot\b/, 4], [/\bglitter\b/, 2], [/\bsarouel|genie\b/, 2.5],
-  [/\b(peasant|boho)\b/, 1], [/\bheadband\b/, 2], [/\bparty suit\b/, 2], [/\bfishing\b/, 1.5], [/\btweed\b/, .5], [/\bcamouflage\b/, 2.5], [/\bbow tie\b/, 1.5], [/\bhood up\b/, 2.5]];
+  [/\b(peasant|boho)\b/, 1], [/\bheadband\b/, 2], [/\bparty suit\b/, 2], [/\bfishing\b/, 1.5], [/\btweed\b/, .5], [/\bcamouflage\b/, 2.5], [/\bbow tie\b/, 1.5], [/\bhood up\b/, 2.5], [/\bcowboy hat\b/, 3], [/\bwizard robe\b/, 4]];
 
 const PATTERNED = /\b(stripe|striped|floral|paisley|print|printed|graphic|patterned|argyle|checked|plaid|flannel|checks)\b/;
 const LEGS = [['shorts', /\bshorts\b/], ['skirt', /\bskirt\b/], ['leggings', /\bleggings|tights\b/], ['track', /\b(jogger|joggers|sweatpant|track pant|track trouser|jogging bottom)\b/], ['jeans', /\bjeans?\b/]];
@@ -40,7 +41,7 @@ function dressiness(styles, text, slot) {
 function prepare(item, at) {
   const phrases = [...item.keywords ?? [], ...[item.style ?? []].flat(), item.name ?? '', String(item.id).replace(/_/g, ' ')].map(norm);
   const text = phrases.join(' | ');
-  return {item, at, text, keys: new Set(phrases), tokens: new Set(phrases.flatMap(p => p.split(' '))), ladies: LADIES.test(text)};
+  return {item, at, text, keys: new Set(phrases), tokens: new Set(phrases.flatMap(p => p.split(' '))), ladies: LADIES.test(text), gents: GENTS.test(text)};
 }
 
 export const has = (entry, phrase) => entry.keys.has(phrase) ? 2 : phrase && phrase.split(' ').every(w => entry.tokens.has(w)) ? 1 : 0;
@@ -52,10 +53,10 @@ export function best(list, score) {
 }
 
 /** 0 when made for this person's sex or for anybody, more the less usual it is. */
-export function misfit({item, ladies}, gender) {
+export function misfit({item, ladies, gents}, gender) {
   if (gender > .35 && gender < .65) return 0;
   const cut = item.gender ?? 'any';
-  if (cut === 'any') return gender >= .65 && ladies ? .5 : 0;
+  if (cut === 'any') return gender >= .65 && ladies || gender <= .35 && gents ? .5 : 0;
   return cut === (gender >= .5 ? 'male' : 'female') ? 0 : 1;
 }
 
@@ -103,6 +104,7 @@ export class Shelf {
     if (e.slot === 'bottom') e.legs = first(LEGS, [...e.keys].slice(0, 4).join(' | '), 'trousers');
     else if (slot === 'suit') e.legs = /\bskirt\b/.test(e.text) ? 'skirt' : styles.includes('formal') ? 'suit' : 'trousers';
     else if (slot === 'dress') e.legs = styles.includes('formal') && /\b(gown|thobe)\b/.test(e.text) ? 'gown' : 'dress';
+    e.calves = ['skirt', 'dress'].includes(e.legs) && !LONG.test(e.text);
     if (slot === 'shoes') e.feet = first(FEET, e.text, 'leather');
     e.denim = /\b(jeans?|denim)\b/.test(region) || (['top', 'bottom', 'outer', 'dress'].includes(e.slot) && /\b(jeans?|denim)\b/.test(e.text));
     e.leather = /\b(leather|suede)\b/.test(e.text) || (slot === 'shoes' && !/\b(sneaker|trainer|canva|flats|sandal)\b/.test(e.text));
@@ -117,7 +119,7 @@ export class Shelf {
       const tokens = words.map(word => ({word}));
       for (let i = 0; i < words.length;) {
         const hit = known.find(tokens, i);
-        if (!hit || hit.sense.k === 'skip' || hit.sense.k === 'ordinary' || hit.sense.worn) return false;
+        if (!hit || ['skip', 'ordinary', 'missing'].includes(hit.sense.k)) return false;
         i = hit.end;
         if (hit.sense.k === 'action' && i < words.length) return false; // "football shirt"
       }

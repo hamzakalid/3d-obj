@@ -67,10 +67,6 @@ class Numbers {
     }
     return own;
   }
-
-  dispose() {
-    for (const it of [this.plain, this.skin, this.zones]) it?.dispose();
-  }
 }
 
 export class Pick {
@@ -189,12 +185,6 @@ export class Pick {
     this.draw(pieces, stage.camera, mask, n => same(n) ? 255 : 0);
     line.visible = true;
     return true;
-  }
-
-  dispose() {
-    for (const it of [this.target, this.mask, this.numbers, this.line?.geometry, this.line?.material]) it?.dispose();
-    this.line?.removeFromParent();
-    if (this.stage.pick === this) this.stage.pick = null;
   }
 }
 

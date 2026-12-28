@@ -106,6 +106,20 @@ test('people of every build stand on the ground', () => {
   }
 });
 
+test('trying other poses for a picture leaves no trace', () => {
+  const {V, J} = model.shape({controls: {gender: 1, weight: 2.8}}), rig = new Rig(model), player = new Player(rig), clip = id => new Clip(clips.get(id), model);
+  rig.setJoints(J);
+  const contact = player.contact = new Contact(rig, model, V), pose = () => rig.bones.flatMap(b => [...b.quaternion.toArray(), ...b.position.toArray()]);
+  player.play(clip('walk-male'));
+  for (let i = 0; i < 20; i++) player.update(1 / 30);
+  const before = pose();
+  contact.unchanged(() => player.still(clip('run'), .3));
+  assert.notDeepEqual(pose(), before);
+  player.again();
+  const off = Math.max(...pose().map((v, i) => Math.abs(v - before[i])));
+  assert.ok(off < 1e-9, `${off}`);
+});
+
 test('hands that carry weight are on the ground, whatever the build', () => {
   const leaning = entries.filter(e => clips.get(e.id).arrays.hands);
   assert.ok(leaning.length > 3);

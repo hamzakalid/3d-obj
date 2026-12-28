@@ -536,6 +536,27 @@ def level_hem(P, goal, top, turn=None):
     return P
 
 
+def raise_collar(P, part, collar, tie, up):
+    """Draws a collar out up the throat: its upper edge rises, the lower one stays. What it is sewn to follows, and the tie in one piece."""
+    band, bow = part == collar, np.isin(part, tie)
+    x, y, z = P[band].T
+    at, turns = np.arctan2(x, z - .02), np.arange(-np.pi, np.pi, np.pi / 36)
+    near = np.cos(at - turns[:, None]) > np.cos(np.pi / 36)
+    ends = np.array([[y[n].min(), y[n].max()] for n in near]).T
+    low, high, even = (np.interp(at, turns, e, period=2 * np.pi) for e in (*ends, gaussian_filter1d(ends[1], 3, mode='wrap')))
+    share, deep = np.clip((y - low) / (high - low), 0, 1), .014 * smoothstep(.3, .6, np.abs(at))  # at the sides one looks in beside the jacket
+    rise = share * (even + up - high) - (1 - share) * deep
+    skin = host.F[host.ext[host.F].all(1)]
+    body = V, skin, smooth_normals(V, skin)
+    Q = keep_height(P[band] + [0, 1, 0] * rise[:, None], (P[band], *body), body, rounds=6)
+    P, move, (far, k) = P.copy(), Q - P[band], cKDTree(P[band]).query(P)
+    sewn = ~band & ~bow & (P[:, 1] > 1.3)
+    P[sewn] += (move[k] * ((1 - smoothstep(0, .02, far)) * (1 - smoothstep(.04, .06, np.abs(P[:, 0]))))[:, None])[sewn]
+    P[bow] += move[k[bow]].mean(0)
+    P[band] = Q
+    return P
+
+
 def hang_straight(P, trunk, top, lean=.05):
     """Below the height `top` a jacket falls straight from the chest and the shoulder blades: it does not follow the waist in.
     All layers of cloth at one spot (pockets, lining) move together."""
@@ -634,13 +655,15 @@ def build(item):
             P, uv, F, ref, part = cut_off(P, uv, F, P[:, 1] - item['above'], ref, part)
         P, uv, F, ref, part = compact(P, uv, F, ref, part)
         if 'zip' in item:
-            P = close_slits(P, F, item['zip'], P[:, 1] < 1.35)
+            P = close_slits(P, F, item['zip'], (P[:, 1] < 1.35) | (P[:, 1] > 1.668))  # the front, and above the brow
         if 'short' in item:
             P, uv, F, ref, part = cut_off(P, uv, F, off_the_arms(P, F, item['short']), ref, part)
         if 'cuffs' in item:
             P, uv, F, ref, part = cut_off(P, uv, F, item['cuffs'] - along_arm(P, 'elbow', 'hand'), ref, part)
         if 'hem' in item:
             P = level_hem(P, *item['hem'])
+        if 'collar' in item:
+            P = raise_collar(P, part, *item['collar'])
         if 'zip' in item:
             P = even_rim(P, F)
         if 'tuck' in item:

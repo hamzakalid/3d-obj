@@ -395,6 +395,8 @@ export class Stage {
   snapshot({width, height, paper, stands = false}) {
     const {renderer, camera, view} = this, ratio = renderer.getPixelRatio(), {width: w, height: h} = renderer.getSize(new THREE.Vector2()), {top, bottom} = view.insets;
     const {zoom} = camera, place = camera.position.clone(), target = view.target.clone(), pivot = this.set && view.whole?.target;
+    const copy = Object.assign(document.createElement('canvas'), {width, height}), pen = copy.getContext('2d');
+    if (!pen) throw new Error('Out of memory');
     camera.clearViewOffset();
     camera.aspect = width / height;
     if (this.zoomed) camera.zoom = h / Math.max(1, h - top - bottom);
@@ -405,17 +407,19 @@ export class Stage {
     }
     camera.updateProjectionMatrix();
     camera.lookAt(target);
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height, false);
-    this.aside({paper, room: stands}, () => this.paint({camera, target, pivot, covers: !stands, ...this.extent}));
-    const copy = Object.assign(document.createElement('canvas'), {width, height});
-    copy.getContext('2d').drawImage(renderer.domElement, 0, 0);
-    camera.zoom = zoom;
-    camera.position.copy(place);
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(w, h, false);
-    this.fit(w, h);
-    this.render();
-    return copy;
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      this.aside({paper, room: stands}, () => this.paint({camera, target, pivot, covers: !stands, ...this.extent}));
+      pen.drawImage(renderer.domElement, 0, 0);
+      return copy;
+    } finally {
+      camera.zoom = zoom;
+      camera.position.copy(place);
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(w, h, false);
+      this.fit(w, h);
+      this.render();
+    }
   }
 }

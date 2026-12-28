@@ -17,6 +17,7 @@ from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
 from common import CACHE, HM_BODY, OUT, SRC, Gnm, Surface, dump_json, load_hm08, smoothstep, vertex_normals
+from looks import teeth_of
 
 SKINS = SRC / 'humans' / 'public' / 'mh' / 'assets'
 EYES = SRC / 'digital_human' / 'textures'
@@ -581,6 +582,8 @@ def surface_map(masks, shade):
         rough = rough * (1 - m) + value * m
     keep = np.clip(smooth(((head & (Y > 1.44)) | grp('left_hand') | grp('right_hand')) * 1.0, .012), 0, 1)
     open_ = 1 - (1 - np.clip(shade * 1.12, 0, 1)) * keep * (1 - masks['rims'])
+    # The rays above miss an open mouth, whose cheeks are dark red and not black.
+    open_ = np.maximum(open_, .5 * masks['flesh'] * grp('mouth_sock') * smoothstep(.075, .125, Z))
     return open_, rough
 
 
@@ -625,19 +628,27 @@ def save_relief(masks):
 
 
 def save_mouth(n=512):
-    """Teeth, gums and tongue: off-white and pink, darker towards the throat."""
+    """Teeth, gums and tongue: ivory and pink, darker towards the throat, as lips and cheeks keep the light out."""
     jaws = np.where((grp('upper_teeth_and_gums') | grp('lower_teeth_and_gums'))[F].all(1))[0]
     t = Tile(n, jaws)
-    P, tooth = t.at(V), t.at(grp('teeth').astype(float))
+    P, tooth = t.at(V), grp('teeth')[t.tri].all(1)[:, None]
     lower = t.at(grp('lower_teeth_and_gums').astype(float)) > .5
     root = np.where(lower, Y[grp('teeth') & grp('lower_teeth_and_gums')].max() - P[:, 1],
                     P[:, 1] - Y[grp('teeth') & grp('upper_teeth_and_gums')].min())  # metres from the biting edge
-    back = 1 - smoothstep(.062, .118, P[:, 2])
+    sides = np.zeros(len(V))  # of each tooth, where it touches the next
+    for jaw in ('upper', 'lower'):
+        for k in teeth_of(gnm, jaw):
+            m = V[k].mean(0)
+            way = np.cross([0, 1, 0], m - [0, m[1], .1])
+            s = np.abs((V[k] - m) @ way)
+            sides[k] = (s / s.max()) ** 4
+    light = (.16 + .84 * smoothstep(.098, .133, P[:, 2])) * np.where(lower, .8, 1)
     streak = noise(P / [.0012, .02, .0012], 81)
-    enamel = np.array([.88, .85, .78]) + smoothstep(.003, .010, root)[:, None] * [-.04, -.08, -.14] + streak[:, None] * .012
-    gum = np.array([.66, .35, .34]) + noise(P / .0016, 82)[:, None] * [.025, .03, .03] + smoothstep(.0, .5, tooth)[:, None] * [.0, -.05, -.04]
-    c = np.where(smoothstep(.45, .55, tooth)[:, None] > .5, enamel, gum) * (1 - .72 * back)[:, None]
-    save('mouth', t.image(c, .4, 6), 88)
+    enamel = np.array([.84, .815, .765]) + smoothstep(.003, .010, root)[:, None] * [-.05, -.08, -.12] + streak[:, None] * .012
+    enamel = enamel * (1 - t.at(sides)[:, None] * [.14, .17, .2])
+    gum = np.array([.60, .33, .32]) + noise(P / .0016, 82)[:, None] * [.025, .03, .03]
+    # What light there is at the back has been reflected by red cheeks.
+    save('mouth', t.image(np.where(tooth, enamel, gum) * light[:, None] ** [.85, 1.2, 1.25], .4, 6), 88)
 
     t = Tile(256, np.where(grp('tongue')[F].all(1))[0])
     P = t.at(V)

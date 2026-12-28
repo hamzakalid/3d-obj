@@ -140,23 +140,26 @@ def rope(kind, w=88, turns=4, seed=5):
     return light * .8 / light[body].mean(), alpha, height
 
 
-def locks(w=112, h=448, hairs=150, seed=5):
-    """Pictures of four flat locks of loose hair, each from root to tip: lightness, alpha, relief."""
+def locks(w=112, h=448, hairs=300, seed=5, wave=0.):
+    """Pictures of four flat locks of loose hair, each from root to tip: lightness, alpha, relief.
+    wave: how far the lock sways from side to side, in half widths, about once every two widths."""
     rng, k, cols = np.random.default_rng(seed), 3, []
     for _ in range(COLUMNS):
         A, L, Z = (Image.new('F', (w * k, h * k)) for _ in range(3))
         da, dl, dz = (ImageDraw.Draw(i) for i in (A, L, Z))
-        t = np.linspace(0, 1, 24)
+        t = np.linspace(0, 1, 64 if wave else 24)
         phase, clumps = rng.uniform(0, 6, 5), rng.uniform(-.75, .75, 5)
+        sway = wave * np.sin(np.cumsum(1 + .3 * np.sin(5 * t + phase[1])) / len(t) * h / w * np.pi + phase[2]) * np.clip(t * 4, 0, 1)
         for j in range(hairs):
             x = np.clip(rng.normal(0, .5), -.93, .93)
             clump = clumps[np.abs(clumps - x).argmin()]
             end = 1.02 - (.3 * abs(x) + rng.uniform(0, .52 - .3 * abs(x))) * 448 / h
             own = x + (clump - x) * .75 * t ** 2 + .05 * np.sin(4 * t + phase[0] + 2 * clump) + .03 * np.sin(9 * t + rng.uniform(0, 6)) * t
-            first = rng.uniform(0, .05) * 448 / h  # no straight line across the roots
+            own = own * (1 - wave) + np.interp(t + rng.normal(0, .012) * (wave > 0), t, sway)
+            first = rng.uniform(0, .11) * 448 / h  # no straight line across the roots
             pts = [tuple(p) for p in np.c_[(own * .5 + .5) * w, (first + t * (end - first)) * h] * k]
-            tone, depth = np.clip(rng.normal(.8, .13), .45, 1), j / hairs
-            wide = rng.integers(4, 10)
+            tone, depth = np.clip(rng.normal(.8, .1), .5, 1), j / hairs
+            wide = rng.integers(2, 7)
             for i in range(len(pts) - 1):  # thinner towards the tip
                 size = max(1, int(round(wide * (1 - .75 * t[i]))))
                 da.line(pts[i:i + 2], fill=1., width=size)
@@ -168,6 +171,47 @@ def locks(w=112, h=448, hairs=150, seed=5):
         cols.append((np.where(a > .15, l / np.maximum(a, .15), gaussian_filter(l, 4) / near), a, z))
     light, alpha, height = (np.concatenate([c[i] for c in cols], 1) for i in range(3))
     return light * .8 / light[alpha > .6].mean(), alpha, gaussian_filter(height, (3, 1))
+
+
+def ringlets(w=96, h=560, turn=84, seed=5):
+    """Pictures of four locks of curly hair, each from root to tip: lightness, alpha, relief.
+    A lock is a few curls of many fine hairs wound round nothing, one full turn every `turn` pixels or so."""
+    rng, k, cols = np.random.default_rng(seed), 3, []
+    for _ in range(COLUMNS):
+        n = max(int(h / turn * 14), 40)
+        t, pieces = np.linspace(0, 1, n), []
+        grown = np.clip(t * h / turn / 1.3, 0, 1) ** .8  # straight as it leaves the head
+        for middle in np.linspace(-.5, .5, 3)[rng.permutation(3)] + rng.uniform(-.08, .08, 3):
+            size, long, hand = rng.uniform(.24, .37), turn * rng.uniform(.75, 1.35), rng.choice([-1, 1])
+            wander = np.interp(t, np.linspace(0, 1, 7), rng.uniform(-.09, .09, 7))
+            speed = 1 + np.interp(t, np.linspace(0, 1, 6), rng.uniform(-.25, .25, 6))
+            way = np.cumsum(speed) / n * 2 * np.pi * h / long + rng.uniform(0, 6)
+            last, back = rng.uniform(.8, 1), rng.uniform(0, .25)
+            for _ in range(46):
+                late, wide, off = rng.normal(0, .36), size * (1 + rng.normal(0, .16)), rng.normal(0, .035)
+                if rng.random() < .2:  # a few go their own way
+                    late, off = late + rng.uniform(-1.2, 1.2), off + rng.uniform(-.12, .12)
+                q = way + late + .3 * np.sin(5 * t + rng.uniform(0, 6))
+                end = last - rng.uniform(0, .13) ** 1.2
+                thin = np.interp(t, [0, end - .25, end], [1, 1, .55])
+                x = middle * (.75 + .25 * grown) + wander + off + (1 - grown) * rng.normal(0, .13) + hand * wide * thin * grown * np.sin(q)
+                z = np.cos(q) * grown
+                pts, tone = np.c_[(np.clip(x * .93, -.98, .98) * .5 + .5) * w, t * h] * k, np.clip(rng.normal(.8, .13), .45, 1)
+                for i in range(int(end * (n - 1))):
+                    pieces.append((z[i] - back, pts[i], pts[i + 1], tone * (.62 + .38 * (z[i] * .5 + .5)), wide * z[i], rng.integers(1, 4)))
+        A, L, Z = (Image.new('F', (w * k, h * k)) for _ in range(3))
+        da, dl, dz = (ImageDraw.Draw(i) for i in (A, L, Z))
+        for z, a, b, tone, high, size in sorted(pieces, key=lambda p: p[0]):
+            line = [tuple(a), tuple(b)]
+            da.line(line, fill=1., width=int(size))
+            dl.line(line, fill=float(tone), width=int(size))
+            dz.line(line, fill=float(high), width=int(size))
+        a, l, z = (np.array(i.resize((w, h), Image.BOX)) for i in (A, L, Z))
+        a[-6:] = 0
+        near = np.maximum(gaussian_filter(a, 4), .02)
+        cols.append((np.where(a > .15, l / np.maximum(a, .15), gaussian_filter(l, 4) / near), np.clip(a * 1.25, 0, 1), z))
+    light, alpha, height = (np.concatenate([c[i] for c in cols], 1) for i in range(3))
+    return light * .8 / light[alpha > .6].mean(), alpha, gaussian_filter(height, (1, 1))
 
 
 def normal_map(height, w, strength=1.):

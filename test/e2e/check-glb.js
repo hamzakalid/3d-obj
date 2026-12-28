@@ -26,7 +26,11 @@ export async function checkGlb(url) {
     await new Promise(requestAnimationFrame);
     world.updateMatrixWorld(true);
     const box = new THREE.Box3();
-    for (const m of meshes) { m.computeBoundingBox?.(); box.union(m.boundingBox.clone().applyMatrix4(m.matrixWorld)); }
+    for (const m of meshes) {
+      const own = m.isSkinnedMesh ? m : m.geometry; // what somebody holds has no bones
+      own.computeBoundingBox();
+      box.union(own.boundingBox.clone().applyMatrix4(m.matrixWorld));
+    }
     heights.push([box.min.y, box.max.y]);
     renderer.render(world, camera);
     pictures.push(renderer.domElement.toDataURL('image/jpeg', .9));

@@ -139,6 +139,7 @@ export async function unpackLink(packed) {
   const bytes = Uint8Array.from(atob(packed.replaceAll('-0', '+').replaceAll('-1', '/')), c => c.charCodeAt(0));
   const [version, text, seed, choices, spec, scene] = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))));
   if (version !== VERSION) throw new Error('Link from another version');
+  if (!isObject(spec)) throw new Error('Not a character');
   return {text: typeof text === 'string' ? text.slice(0, TEXT) : '', seed: seed >>> 0, choices: checkChoices(choices), spec, ...(scene && {scene})};
 }
 

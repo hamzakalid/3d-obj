@@ -22,14 +22,14 @@ from scipy.spatial import cKDTree
 
 from bind import Host, attach, save_bound, top
 from common import OUT, Surface, dump_json, smoothstep, vertex_normals
-from garments import buried, dyed, first_hit, hidden_skin, neighbours
+from garments import buried, close_gaps, dyed, fill_holes, first_hit, hidden_skin, neighbours
 from pak import read_pak
 from rocketbox import (ARM, BONES, FOOT, HAND, LEG, MAP, REGION, RIGHT, TORSO, Atlas, Avatar, Fit, Outfit, draw_uv,
                        even_out, lab, lift_shadows, solid, spread, unpack, webp, weld)
 from rocketbox_items import AVATARS, ITEMS
 
 # Metres between skin and cloth, so that layers start out in the right order.
-GAP = {1: .004, 1.5: .003, 2: .006, 2.5: .009, 3: .008, 3.1: .009, 4: .011, 5: .015, 6: .012, 7: .008, 8: .005}
+GAP = {1: .004, 1.5: .003, 2: .006, 2.5: .009, 3: .008, 3.1: .009, 4: .011, 4.5: .015, 5: .015, 7: .008, 8: .005}
 CROTCH = .66  # of the lowest trousers
 WAIST = .62  # share of the height up to which trousers go below a jacket
 HANGS_FROM = {'loose': CROTCH, 'coat': CROTCH + .14, 'skirt': CROTCH + .04}  # and lower, between the legs
@@ -308,6 +308,21 @@ def region_mask(rgb, cloth, label, island, at, item):
     return out, found
 
 
+def clear_seams(rgb, mask, cloth, by):
+    """Where two regions meet, their colours have run into each other for `by` texels: there each region gets the
+    colour it has further in, so that nothing of a red jacket stays along the stripes of one that is turned white."""
+    out, some = rgb.copy(), np.dstack([mask, 1 - mask.sum(-1)]).argmax(-1)
+    for region in np.unique(some[cloth]):
+        here = (some == region) & cloth
+        deep = ndi.distance_transform_edt(some == region)
+        core = here & ((deep > by) | (deep >= ndi.maximum_filter(deep, 2 * by + 1)))
+        i, j = ndi.distance_transform_edt(~core, return_distances=False, return_indices=True)
+        edge = here & (deep <= by)
+        out[edge] = rgb[i, j][edge]
+    near = ndi.gaussian_filter(out, (.8, .8, 0))
+    return np.where((np.abs(out - rgb).max(-1) > 0)[..., None], near, rgb)
+
+
 def without_print(rgb, box, far, tint=False):
     """Paints over letters: whatever is further than `far` from the usual colour inside the box (left, top, right, bottom).
     tint: whatever differs in tint only, so that black and white lines stay."""
@@ -427,6 +442,17 @@ def outer_cloth(P, F, zone, N, patch, rim, skirt=False):
     turned = inward & ((lid < np.where(hem, .08, .02)[:, None]).mean(1) > .3)
     facing = np.bincount(patch, turned) > .6 * np.bincount(patch)  # goes as a whole, or its edge would look torn
     return ~((far[at[F]] > rim[:, None]).all(1) & (lid < .05).all(1)) & ~(turned | (inward & facing[patch]))
+
+
+def beneath(P, over, i, body, by=.004):
+    """Moves the vertices i in until they lie below the cloth `over` wherever that covers them."""
+    q, t, _, _ = body.query(P[i], k=16)
+    N = body.N[t]
+    high = ((P[i] - q) * N).sum(1)
+    lid = first_hit(P[i] - N * (high - .001)[:, None], N, np.maximum(high, 0) + .03, P, over)[0] + .001
+    P = P.copy()
+    P[i] -= N * np.where(np.isfinite(lid), np.maximum(high - np.maximum(lid - by, .001), 0), 0)[:, None]
+    return P
 
 
 def folded(P, F, zone, item):
@@ -646,6 +672,36 @@ def certainly_hidden(P, F, closed, kind):
     return out
 
 
+def shirt_below(P, F, uv, shirt):
+    """The shirt that a jacket brings along: its triangles, and its part of the picture. `shirt`: where the picture
+    has its colours. Slivers of it on the jacket do not count; buttons, beads and hems of the shirt do, and
+    small triangles between them in the opening that lie on both."""
+    share = (look_up(shirt, np.einsum('sk,tkc->tsc', SAMPLES, uv[F])) > .5).mean(1)
+    T, middle = weld(P)[1][F], P[F].mean(1)
+    size = np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1) / 2
+    in_front = (np.abs(middle[:, 0]) < .1) & (middle[:, 2] > 0)
+    own = share == 1
+    own |= (share > .3) & (size < 6e-4) & in_front & (middle[:, 1] > 1.2) & np.isin(T, T[own]).all(1)
+
+    def patches(of):
+        part = np.where(of)[0]
+        E = np.concatenate([T[part][:, [0, 1]], T[part][:, [1, 2]]])
+        _, name = connected_components(coo_matrix((np.ones(len(E)), E.T), (T.max() + 1,) * 2))
+        name = name[T[part, 0]]
+        return [part[name == n] for n in np.unique(name)]
+    slivers = [t for t in patches(own) if size[t].sum() < .0022 and not in_front[t].all()]
+    for t in slivers:
+        own[t] = False
+    beside = np.isin(T, T[own]).any(1)
+    bits = [t for t in patches(~own) if size[t].sum() < .012 and (beside[t].any() or (in_front[t] & (middle[t, 1] > 1.35)).all())
+            and not .08 < abs(middle[t, 0].mean()) < .3]  # in the opening or at a cuff
+    for t in bits:
+        own[t] = True
+    drawn = [ndi.binary_dilation(draw_uv(uv, F[t], shirt.shape[::-1], np.zeros(len(t))) == 0, iterations=n) if len(t) else np.zeros(shirt.shape, bool)
+             for t, n in ((np.where(own)[0], 8), (np.concatenate([[], *bits]).astype(int), 2))]
+    return own, np.maximum(shirt * drawn[0], drawn[1])
+
+
 def build(item):
     h, sex, kind = host(), avatar(item['src']).sex, item['kind']
     f = fit(sex)
@@ -714,6 +770,8 @@ def build(item):
     mask, regions = region_mask(rgb, cloth, *texels, item)
     if 'dye' in item:
         rgb, mask, regions = dyed(rgb, cloth, mask, regions, item['dye'])
+    if 'seams' in item:
+        rgb = spread(clear_seams(rgb, mask, cloth, item['seams']), cloth)
     images = [webp(rgb, alpha if cut else None, item.get('quality', 84))]
     images.append(webp(mask[::2, ::2], quality=60))
 
@@ -755,7 +813,7 @@ def build(item):
         keep = (zone[F] % RIGHT == TORSO).any(1) | hips | ~buried(f.dressed, P, F)
         F, uv, label, island, sheet = F[keep], uv[keep], label[keep], island[keep], sheet[keep]
     firm = f.body[:, 1] > (.09 if 'shoes' in label else -1)  # soles stay on the floor
-    lifted = f.lift(P, F, [(part, skin & firm) for part, skin in zones(zone, kind)], item.get('gap', GAP[item['layer']]))
+    lifted = f.lift(P, F, [(part, skin & firm) for part, skin in zones(zone, kind)], item['gap'] if 'gap' in item else GAP[item['layer']])
     if closed:
         i = np.unique(F[label == 'shoes'])
         lifted[i] = P[i] + (lifted[i] - P[i]) * smoothstep(.1, .16, P[i, 1])[:, None]
@@ -769,6 +827,8 @@ def build(item):
         off = np.clip(((P - q) * f.skin.N[t]).sum(1) - .002, 0, .03) * smoothstep(item['straps'] - .05, item['straps'], P[:, 1])
         P = P - f.skin.N[t] * off[:, None]
     if kind not in ('hat', 'shoe'):
+        if kind != 'skirt' and (label == 'bottom').any() and not item.get('tucked'):  # a waistband would poke through the jacket
+            P = beneath(P, F[label == 'top'], np.unique(F[label == 'bottom']), f.skin)
         rim = np.where(label == 'bottom', .05, .015)  # one can look below the hem of a jacket
         keep = outer_cloth(P, F, zone, outward(P, F, f.skin, kind), island + 1000 * sheet, rim, kind == 'skirt') | folded(P, F, zone, item)
         F, uv, label = F[keep], uv[keep], label[keep]
@@ -802,6 +862,21 @@ def build(item):
     solid_cloth = F[opaque.mean(1) > .5]
     look = HIDING[kind] | ({'rim': item['rim']} if 'rim' in item else {})
     hides = hidden_skin(h, P, solid_cloth, also=certainly_hidden(P, solid_cloth, closed, kind), **look)
+    more = {}
+    if item.get('own'):
+        names = [r['name'] for r in regions]
+        channels = [names.index(name) if name else 3 for name in item['own']]
+        own, shirt = shirt_below(P, F, uv, np.dstack([mask, 1 - mask.sum(-1)])[..., channels].sum(-1))
+        shirt = ndi.gaussian_filter(np.float32(shirt), 1.5)
+        P = close_gaps(P, F[~own], .0045, (P[:, 1] > 1.46) & (np.abs(P[:, 0]) < .12) & (P[:, 2] < .05))
+        fill, place, colour = fill_holes(P, F[~own], .2)
+        P, uv, links = np.r_[P, P[place]], np.r_[uv, uv[colour]], {k: np.r_[v, v[place]] for k, v in links.items()}
+        F, own, opaque = np.r_[F, fill], np.r_[own, np.zeros(len(fill), bool)], np.r_[opaque, np.ones((len(fill), opaque.shape[1]), bool)]
+        cloth_of = np.r_[cloth_of, np.full(len(fill), cloth_of[-1])]
+        jacket = F[(opaque.mean(1) > .5) & ~own]
+        open_ = hidden_skin(h, P, jacket, also=certainly_hidden(P, jacket, closed, kind), **look)
+        more = {'own': np.packbits(own, bitorder='little'), 'open': np.packbits(open_ & hides, bitorder='little')}
+        images.append(webp(np.repeat(shirt[::2, ::2, None], 3, 2), quality=60))
     if kind == 'shoe':  # nothing shows below the sole
         hides |= h.ext & (h.gnm.V[:, 1] < .04) & (h.N[:, 1] < -.3)
     if kind == 'skirt':
@@ -813,10 +888,12 @@ def build(item):
                        'cut': cut, 'sides': item.get('sides', 2), 'fabric': str(name)})
     meta = {'id': item['id'], 'layer': item['layer'], 'hair': item.get('hair', 'keep'), 'groups': groups,
             'mask': 1, 'regions': regions}
+    if more:
+        meta['own'] = 2
     if kind in ('hat', 'shoe') and not tall_boot:
         meta['rigid'] = True
     path = OUT / 'wear' / f"{item['id']}.pak"
-    size = save_bound(path, meta, np.round(P * 2 ** 14) / 2 ** 14, uv, F, links, hides, images)
+    size = save_bound(path, meta, np.round(P * 2 ** 14) / 2 ** 14, uv, F, links | more, hides, images)
     print(f"{item['id']:26s} {len(F):5d} triangles {atlas.width}x{atlas.height} {size / 1000:.0f} kB "
           f"(images {' '.join('%.0f' % (len(i[0]) / 1000) for i in images)}) "
           f"{' '.join(r['name'] + r['color'] for r in regions)}", flush=True)
@@ -834,7 +911,7 @@ def catalogue():
         if path.exists():
             out.append({k: i[k] for k in ('id', 'name', 'slot', 'layer', 'keywords')} | {
                 'gender': i.get('gender', 'any'), 'regions': read_pak(path)[0]['regions'], 'style': i['style'],
-                **({'hood': True} if i.get('hair') == 'hide' else {}),
+                **({'hood': True} if i.get('hair') == 'hide' else {}), **({'shirt': True} if 'own' in i and not i.get('low') else {}), **({'open': True} if i.get('open') else {}),
                 'source': 'Microsoft Rocketbox', 'author': 'Microsoft', 'license': 'MIT',
                 'url': 'https://github.com/microsoft/Microsoft-Rocketbox'})
     dump_json(OUT / 'wear' / '_rocketbox.json', out)

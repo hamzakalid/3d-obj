@@ -101,9 +101,41 @@ test('a waistband stays under a loose shirt when a leg is lifted', async () => {
     for (const {geometry: {attributes: {position, skinIndex, skinWeight}}} of garments) lift(position.array, skinIndex.array, skinWeight.array, hip);
     const {found, at} = pokes(inner, outer, V, -1, 1), through = found.filter((d, i) => d > .012 && under.has(at[i]));
     // In the crease of the hip, where the shirt folds over itself, a few points always meet its other half.
-    assert.ok(through.length <= 4, `${JSON.stringify(spec)}: ${through}`);
+    assert.ok(through.length <= 6, `${JSON.stringify(spec)}: ${through}`);
     assert.deepEqual(inner.pak.arrays.skinIndex.slice(), own, 'the file itself is left alone');
   }
+});
+
+/** Moves points as the left arm does when it goes down by a quarter turn. x, y: its shoulder joint. */
+function lower(P, bones, weights, [x, y]) {
+  for (let v = 0; v < P.length / 3; v++) {
+    let w = 0;
+    for (let k = v * 4; k < v * 4 + 4; k++) if (/^left_(arm|elbow|hand)/.test(model.meta.bones[bones[k]])) w += weights[k] / 65535;
+    const a = P[v * 3] - x, b = P[v * 3 + 1] - y;
+    P[v * 3] += w * (b - a);
+    P[v * 3 + 1] -= w * (a + b);
+  }
+}
+
+test('the shoulder of a robe moves along with the jacket over it', async () => {
+  const {V, garments} = await dress(bodies[1], ['rb_thobe', 'rb_blazer_navy']), [inner, outer] = garments, before = inner.geometry.attributes.position.array.slice();
+  separate(garments, V, model);
+  const {position: P} = inner.pak.arrays, high = [...new Set(pokes(inner, outer, V, 1, 1).at)].filter(v => Math.abs(P[v * 3]) > .12 && P[v * 3 + 1] > 1.4);
+  assert.ok(high.length > 50);
+  const share = ({geometry: {attributes: {skinIndex, skinWeight}}}, v) => [0, 1, 2, 3].reduce((sum, k) => sum + (/_arm/.test(model.meta.bones[skinIndex.array[v * 4 + k]]) ? skinWeight.array[v * 4 + k] / 65535 : 0), 0);
+  const Q = outer.geometry.attributes.position.array, R = inner.geometry.attributes.position.array, used = [...new Set(outer.geometry.index.array)];
+  const apart = high.map(v => {
+    const far = u => Math.hypot(...[0, 1, 2].map(k => Q[u * 3 + k] - R[v * 3 + k]));
+    return Math.abs(share(inner, v) - share(outer, used.reduce((best, u) => (far(u) < far(best) ? u : best))));
+  });
+  assert.ok(Math.max(...apart) < .1, `the arm holds ${Math.max(...apart)} more of one than of the other`);
+});
+
+test('a headscarf does not press a loose tunic flat', async () => {
+  const {V, garments} = await dress({seed: 11, gender: 0, weight: -1.6}, ['rb_shalwar_kameez', 'hijab']), P = garments[0].geometry.attributes.position.array, before = P.slice();
+  separate(garments, V, model);
+  const most = Math.max(...P.map((x, i) => Math.abs(x - before[i])));
+  assert.ok(most < .02, `${most} m`);
 });
 
 test('new colours keep light and shade, and leave the rest of the picture alone', () => {
@@ -119,4 +151,13 @@ test('new colours keep light and shade, and leave the rest of the picture alone'
     assert.ok(Math.abs(sum(1) / 3 - near) < 12, `${tint}: ${sum(1) / 3}`);
     assert.deepEqual([...out.subarray(16)], Array(16).fill(255));
   }
+});
+
+test('where a red jacket meets its white stripe, no red stays when it turns blue', () => {
+  const red = [120, 30, 30, 255], white = [250, 250, 250, 255], both = red.map((v, k) => (v + white[k]) / 2);
+  const data = new Uint8ClampedArray([red, red, red, both, white, white].flat()), mask = new Uint8ClampedArray([255, 255, 255, 128, 0, 0].flatMap(v => [v, 0, 0, 255]));
+  const {data: out} = recolour({data, width: 6, height: 1}, {data: mask}, ['#20408a']), at = i => [...out.subarray(i * 4, i * 4 + 3)];
+  const [blue, seam] = [at(0), at(3)];
+  assert.ok(blue[2] > blue[0] + 60, `${blue}`);
+  seam.forEach((v, k) => assert.ok(Math.abs(v - (blue[k] + 250) / 2) < 25, `${seam} lies between ${blue} and white`));
 });

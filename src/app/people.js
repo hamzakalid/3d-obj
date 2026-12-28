@@ -1,6 +1,6 @@
 // My people: everybody somebody pressed Keep for, as prints on wires.
 import {room} from './dialogs.js';
-import {drawLoop, grow, h, icon, iconButton, isArabic, relabel} from './dom.js';
+import {grow, h, icon, iconButton, isArabic, relabel} from './dom.js';
 import {copyText, framed} from './share.js';
 
 const linkTo = code => new URL(`#${code}`, location.href).href;
@@ -8,13 +8,13 @@ const linkTo = code => new URL(`#${code}`, location.href).href;
 /** Copies a link to somebody, or the code where links do not work, and says so. */
 export async function share(code, say) {
   if (await copyText(framed ? code : linkTo(code))) say(framed ? 'Code copied. Paste it into the words box here and exactly this person comes back.' : 'Link copied. It brings back exactly this person.');
-  else say(framed ? 'The browser did not allow copying. Use the link button in the top bar to see the code.' : 'The browser did not allow copying. Open this person and copy the address of the page.', {bad: true});
+  else say(framed ? 'The browser did not allow copying. Open this person, then press the link button in the top bar to see their code.' : 'The browser did not allow copying. Open this person and copy the address of the page.', {bad: true});
 }
 
 /** The room. bring(code): shows somebody on the stage; ship(code): and opens the export; picture(code): makes a missing picture. */
 export function peopleRoom({kept, say, bring, ship, picture}) {
   const {node, body, open, close} = room('My people', 'people'), wall = h('div.wall'), wires = h('ul.wires');
-  const prints = new Map(), asked = new Set(); // by code; asked: whose picture is being made, or could not be
+  const prints = new Map(), asked = new Map(); // by code; asked: whose picture is being made (true), or could not be (false)
   const note = h('p.soft');
   body.append(note, wall);
 
@@ -64,8 +64,8 @@ export function peopleRoom({kept, say, bring, ship, picture}) {
       }
       if (url && url !== was.picture) shot.replaceChildren(h('img', {src: url, alt: ''}));
       if (!url && !asked.has(code)) {
-        asked.add(code);
-        picture(code).then(made => made && kept.change(code, {picture: made}), () => {});
+        asked.set(code, true);
+        picture(code).then(made => kept.change(code, {picture: made})).catch(() => asked.set(code, false));
       }
     }};
   };
@@ -92,7 +92,7 @@ export function peopleRoom({kept, say, bring, ship, picture}) {
   }
   kept.addEventListener('change', () => { if (node.open) draw(); });
   return {kept, open() {
-    asked.clear();
+    for (const [code, busy] of asked) if (!busy) asked.delete(code); // another try
     open();
     draw();
     prints.forEach(p => p.fit());
@@ -109,5 +109,5 @@ export function fly(picture, from, to) {
   card.animate([
     {transform: 'scale(.92)', opacity: 0}, {transform: 'none', opacity: 1, offset: .25}, {transform: 'none', opacity: 1, offset: .5},
     {transform: `translate(${b.left + b.width / 2 - x - w / 2}px, ${b.top + b.height / 2 - y - high / 2}px) scale(.12)`, opacity: .3}
-  ], {duration: 850, easing: 'ease-in-out'}).onfinish = () => { card.remove(); drawLoop(to); };
+  ], {duration: 850, easing: 'ease-in-out'}).onfinish = () => card.remove();
 }

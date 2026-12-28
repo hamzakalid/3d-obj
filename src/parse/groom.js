@@ -1,6 +1,6 @@
 // Hair, eyebrows, lashes and beard. What was described always wins; the rest is drawn from
 // what is common for the ancestry, softly, so that any hair can turn up on anybody.
-import {mix} from './colors.js';
+import {fairness, mix} from './colors.js';
 import {near} from './paint.js';
 import {ROLE} from './roles.js';
 import {best, has, misfit, norm} from './shelf.js';
@@ -24,10 +24,12 @@ function blend(ancestry, options) {
   return shares.flatMap(([g, w]) => options(g).map(([value, p]) => [value, w / total * p]));
 }
 
-function colorOfHair(wanted, beard, {age, ancestry}, draw) {
+function colorOfHair(wanted, beard, {age, ancestry, skin}, draw) {
   const said = wanted.colors.at(-1) ?? beard.find(f => f.color)?.color;
   if (said?.hair ?? said?.cloth) return said.hair ?? said.cloth;
-  const options = blend(ancestry, g => COLOR_ODDS[g]), own = options.filter(([c]) => !wanted.notColors.some(n => near(n, c)));
+  const fair = .05 + .95 * fairness(skin.color), light = c => parseInt(c.slice(1, 3), 16) > 0x65;
+  const options = blend(ancestry, g => COLOR_ODDS[g]).map(([c, p]) => [c, light(c) ? p * fair : p]);
+  const own = options.filter(([c]) => !wanted.notColors.some(n => near(n, c)));
   const grey = Math.max(0, Math.min(1, (age - 45 + draw.between('grey', -9, 9)) / 30));
   return mix(draw.pick('hair color', own.length ? own : options), GREY, Math.round(grey * 20) / 20);
 }
@@ -92,7 +94,8 @@ export function groom(shelf, facts, who, draw, notes) {
     && gender > .5 && age > 42 && draw.unit('bald') < .12);
   if (bald) add(of('hair').find(e => e.item.length === 'bald'));
   else {
-    const free = gender >= .5 ? {bald: -20, buzz: .6, short: 1.6, medium: -2, long: -4} : {bald: -20, buzz: -3, short: .4, medium: 1.2, long: 1.4};
+    const late = Math.max(0, Math.min(1, (age - 45) / 30)); // women cut it shorter with the years
+    const free = gender >= .5 ? {bald: -20, buzz: .6, short: 1.6, medium: -2, long: -4} : {bald: -20, buzz: -3, short: .4 + 1.3 * late, medium: 1.2 + .4 * late, long: 1.4 - 2.2 * late};
     const grown = wanted.texture ?? (wanted.find.length ? null : draw.pick('hair texture', blend(who.ancestry, g => TEXTURE_ODDS[g].map((p, i) => [TEXTURES[i], p]))));
     const top = best(of('hair'), e => {
       const {length, texture, bangs, tied} = e.item;

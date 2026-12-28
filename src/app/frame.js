@@ -46,7 +46,7 @@ export function frame(app) {
   const pics = new Map(PANELS.map(({id}) => [id, h(`span.pic.${id}`)]));
   pics.get('backdrop').classList.add('on-paper');
   const tabs = new Map(PANELS.map(({id, tab, name}) => [id, h('button.tab', {
-    type: 'button', 'aria-expanded': 'false', 'aria-controls': `panel-${id}`, onclick: () => opened === id ? close() : open(id)
+    type: 'button', 'aria-expanded': 'false', 'aria-controls': `panel-${id}`, onclick: e => { if (e.detail < 2) (opened === id ? close() : open(id)); } // a double click does not close it again
   }, h('span.mark', {'aria-hidden': 'true'}, pics.get(id)), h('span', tab ?? name))]));
   const rail = h('nav.rail', {'aria-label': 'Change this person'}, [...tabs.values()], h('button.link.credits', {type: 'button', onclick: () => app.room('credits')}, 'Credits'));
 
@@ -58,11 +58,11 @@ export function frame(app) {
   const nudge = step => stage.nudge(step);
   const tools = h('section.views', {'aria-label': 'View'}, views.body, views.face, h('hr'),
     iconButton('Closer', 'plus', () => nudge({zoom: .8})), iconButton('Further away', 'minus', () => nudge({zoom: 1.25})));
-  const keep = h('button.button.keep', {type: 'button', onclick: keepThem}, icon('keep'), h('span', 'Keep'));
+  const keep = h('button.button.keep', {type: 'button', onclick: e => { if (e.detail < 2) keepThem(); }}, icon('keep'), h('span', 'Keep'));
   const film = filmStrip(app);
-  const node = h('div.studio', stageBox, head, rail, board, tools, keep, film.node);
+  const node = h('div.studio', {inert: true}, stageBox, head, rail, board, tools, keep, film.node);
   document.body.append(node);
-  if (app.pick) touchable({viewer, pick: app.pick, overlay, open, called: ({id}) => {
+  touchable({viewer, pick: app.pick, overlay, open, called: ({id}) => {
     const w = store.state?.spec.wear.find(w => w.id === id);
     return w && nameOf(w, catalogues.wear.find(i => i.id === id));
   }});
@@ -117,7 +117,7 @@ export function frame(app) {
     const {code} = app, there = kept.find(code), {called} = app;
     if (there) return say(`${there.name} was taken off your wall.`, {undo: kept.remove(code)});
     kept.add({code, name: called || 'Somebody', wide: widthOf(store.state.spec), picture: null});
-    say(kept.lasting ? 'Kept. They hang in My people.' : 'Kept until you close this page, because it may not store anything. Copy their link to keep them for longer.');
+    say(kept.lasting ? 'Kept. They hang in My people.' : `Kept until you close this page, because it may not store anything. Copy their ${framed ? 'code' : 'link'} to keep them for longer.`);
     const picture = await app.portrait(code).catch(error => { console.warn(error); });
     if (!picture) return;
     kept.change(code, {picture});
@@ -176,7 +176,8 @@ export function frame(app) {
   document.addEventListener('keydown', e => {
     if (root.dataset.app !== 'studio' || document.querySelector('dialog[open]') || e.isComposing) return;
     const typing = e.target.matches?.('textarea, input:not([type=radio], [type=checkbox], [type=range])');
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
+    const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : e.code === 'KeyZ' && 'z'; // Arabic and other keyboards have another letter there
+    if ((e.ctrlKey || e.metaKey) && letter === 'z' && !typing) {
       e.preventDefault();
       if (e.shiftKey) store.redo();
       else store.undo();
@@ -194,13 +195,13 @@ export function frame(app) {
   new ResizeObserver(() => layout()).observe(stageBox);
 
   return {
-    node, open, close,
+    node, open,
     /** The keyboard follows from the first visit: to the words for whoever was typing, else to where the panel begins. */
     arrive(typed) {
       const box = typed && opened === 'words' && !coarse.matches && made.get('words').node.querySelector('textarea');
-      (box || made.get(opened)?.node.querySelector('h2') || logo).focus({preventScroll: true});
+      const title = made.get(opened)?.node.querySelector('h2');
+      (box || (title?.checkVisibility() ? title : logo)).focus({preventScroll: true}); // on a phone the words have no title
     },
-    get opened() { return opened; },
     drawKept,
     sync(live) {
       const {spec, text} = store.state;

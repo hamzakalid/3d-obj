@@ -77,6 +77,64 @@ def close_slits(P, F, width, where):
     return Q[inv]
 
 
+def open_edges(T):
+    """Which edges (corner by corner, as in np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]) belong to one triangle only."""
+    e = np.sort(np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]], 1)
+    _, at, n = np.unique(e, axis=0, return_inverse=True, return_counts=True)
+    return (n[at.ravel()] == 1) & (e[:, 0] != e[:, 1])
+
+
+def close_gaps(P, F, reach, where):
+    """Moves points of open edges onto another open edge that runs past within `reach`: for cloth made of pieces
+    that only nearly meet, where one could look through. where: mask over P"""
+    first, inv = weld(P)
+    Q, T = P[first].copy(), inv[F]
+    e = np.r_[T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]][open_edges(T)]
+    beside = {}
+    for a, b in e.tolist():
+        beside.setdefault(a, {a}).add(b)
+        beside.setdefault(b, {b}).add(a)
+    for _ in range(2):
+        for v in (v for v in beside if where[first[v]]):
+            A, d = Q[e[:, 0]], Q[e[:, 1]] - Q[e[:, 0]]
+            at = A + np.clip(((Q[v] - A) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1)[:, None] * d
+            far = np.where(np.isin(e, list(beside[v])).any(1), np.inf, np.linalg.norm(at - Q[v], axis=1))
+            if far.min() < reach:
+                Q[v] = at[far.argmin()]
+    return Q[inv]
+
+
+def fill_holes(P, F, around):
+    """Triangles for holes that measure less than `around` along their edge. They get points of their own, all in
+    the colour of one: returns the triangles, and whose place and whose colour the new points take."""
+    T = weld(P)[1][F]
+    lone = open_edges(T)
+    e, own = (np.r_[x[:, [0, 1]], x[:, [1, 2]], x[:, [2, 0]]][lone] for x in (T, F))
+    known, after, left = {tuple(sorted(t)) for t in T.tolist()}, {}, set(range(len(e)))
+    for i, a in enumerate(e[:, 0].tolist()):
+        after.setdefault(a, []).append(i)
+    faces, place, colour, n = [], [], [], len(P)
+    for i in range(len(e)):
+        path, seen = [i] if i in left else [], {}
+        while path:  # along the open edges, until a point comes up again
+            seen[e[path[-1], 0]] = len(path) - 1
+            if e[path[-1], 1] in seen:
+                loop = path[seen[e[path[-1], 1]]:]
+                left -= set(loop)
+                v = own[loop, 0]
+                if (np.linalg.norm(P[own[loop, 1]] - P[v], axis=1).sum() < around
+                        and not (len(v) == 3 and tuple(sorted(e[loop, 0].tolist())) in known)):
+                    faces += [[n, n + k + 1, n + k] for k in range(1, len(v) - 1)]
+                    place += v.tolist()
+                    colour += [v[0]] * len(v)
+                    n += len(v)
+                break
+            path += [j for j in after.get(e[path[-1], 1], []) if j in left][:1] or [None]
+            if path[-1] is None:
+                break
+    return np.array(faces, int).reshape(-1, 3), np.array(place, int), np.array(colour, int)
+
+
 def lengthen(P, uv, F, host, length, *extra):
     """Runs the lowest hem of a top further down along the skin, so that it stays tucked in."""
     first, inv = weld(P)

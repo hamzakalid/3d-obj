@@ -81,7 +81,8 @@ salute | Saluting | gesture | stand | salute[0-0.1] > salute[1-1.7] | back=.5 | 
 bow | Bowing | gesture | stand | bow | cycle hinge=.6 | bow, bowing, respect, martial arts bow, fist and palm, thank you, greeting, kung fu greeting
 kneel | Kneeling | gesture | floor | kneel | once | kneel, kneeling, kneel down, on one knee, proposal, propose, marriage proposal, knight, take a knee
 pray | Praying | gesture | floor | pray | cycle | praying, pray, prayer, hands together, worship, hoping, please, begging
-press-button | Pressing a button | gesture | stand | interact | cycle legs=level | pressing a button, press, push a button, pointing, point, touch, using a machine, lift button
+press-button | Pressing a button | gesture | stand | interact | cycle legs=level | pressing a button, press, push a button, touch, using a machine, lift button
+point | Pointing | gesture | stand | interact | cycle legs=level | pointing, point, showing the way, over there, that one, giving directions
 open-door | Opening a door | gesture | stand | open-door | cycle | open door, opening a door, door, enter, going in, handle
 pick-up | Picking something up | gesture | stand | pick-up | back=.7 | pick up, picking up, bend down, grab, lift, collect, found something
 eat | Eating | gesture | stand | consume[0-1.3] | back=.3 | eating, eat, snack, bite, food, taste, hungry, swallow, take a pill

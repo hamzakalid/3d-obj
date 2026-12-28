@@ -6,7 +6,8 @@ arms about 45 degrees down) and tied to that body's vertices, so one file fits e
 person. "GNM vertex" always means the original numbering, 0..37104.
 
 `.pak` = gzip(`CHR1`, uint32 header size, JSON, arrays); see `pipeline/pak.py` and
-`src/lib/pak.js`. UVs run **down** the image (glTF style), textures use `flipY = false`.
+`src/lib/pak.js`. An array with a `step` is stored as differences, which gzip packs tighter; both files
+undo that without a trace. UVs run **down** the image (glTF style), textures use `flipY = false`.
 
 ## body.pak
 Built by `pipeline/s02_pack_body.py`, read by `src/engine/body.js`. Material groups:
@@ -18,10 +19,15 @@ Face shapes in it, both made in `pipeline/looks.py` from GNM's own directions:
 - `meta.expressions` (`exprVerts`, `expr`): GNM's 20 movements, and ours: `gentle` (the calm, friendly face
   everybody has unless told otherwise), `angry`, `sad`, `surprise`, `scared`, `tired` with brows that say so, `talk_*`,
   and `blink`, which shuts the average eye at 1. `blinkFor` in `figure.js` gives the amount that shuts a particular one.
-- `meta.strong` (`strongVerts`, `strong`): strong features such as `nose_long`, `ears_out`, `chin_big`, `mouth_tilted`.
-  `strongFeatures` in `figure.js` picks a set of them from the seed; `seatMouth` keeps the teeth inside.
+- `meta.strong` (`strongVerts`, `strong`): strong features such as `nose_long`, `ears_out`, `chin_big`, `mouth_tilted`, and
+  `eyes_open`, which lifts the upper lids off the pupils. `strongFeatures` in `figure.js` opens everybody's eyes, softens
+  women's jaws and brows and picks a set of the strong ones from the seed; `seatMouth` keeps the teeth inside.
+- The teeth are packed closed, as in a smile: the upper row a little over the lower one, the tongue behind and between them.
 - `meta.lids`: per eye the vertices along the edge of the `upper` and `lower` lid, inner to outer corner.
 - `meta.lips`: `[upper, lower]`, pairs of vertices where the lips touch; `closeLips` in `figure.js` brings them together again on every face.
+
+Body shapes of our own among `meta.controls`: `belly_in` and `waist_in` flatten GNM's belly and draw in its waist
+(`bodyControls` gives less of them with weight and age), `head_slim` narrows its one head for women.
 
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
@@ -34,9 +40,10 @@ meta, common: `id`, `images` (written by save_bound), `groups`:
 meta, wear only:
 - `layer`: 0 underwear and tights, .25 socks, .5 vests, 1 tops worn tucked in, 1.3 skin-tight suits (into
   the shoes), 1.5 low shoes (under trousers), 2 trousers, 2.5 tops worn loose, 3 boots (trousers go
-  inside), 3.1 skirts and dresses, 4 knitwear and gloves, 5 jackets and suits, 6 robes, 6.5 glasses, 7
-  scarves and hoods, 8 hats. `separate` in `cloth.js` keeps cloth of a higher layer outside cloth of a
-  lower one.
+  inside), 3.1 skirts, dresses and robes, 3.5 gloves, 4 knitwear, 4.5 whole outfits with a thick jacket
+  (tuxedo, firefighter), 5 jackets and suits, 6 capes, 6.5 glasses, 7 scarves and hoods, 7.5 what hangs over
+  them (a stethoscope), 8 hats. `separate` in `cloth.js` keeps cloth of a higher layer outside cloth of a
+  lower one. It leaves garments of the same layer as they are, so two that can be worn together need two layers.
 - `rigid: true` for things that keep their shape and push softer cloth inwards (shoes, hats).
 - more in `groups`: `fabric` (cotton, crepe, canvas, denim, wool, knit, silk, spandex, leather,
   rubber, plastic, metal, glass), `normal` (image index), `sides` (2: seen from inside too; 1 with `cut`: from
@@ -46,6 +53,9 @@ meta, wear only:
   named in order by `regions` (`[{name, color}]`, also in the catalogue). A group may have a `mask` of its own.
 - array `cover`: one bit per GNM vertex (little-endian bits), set where the garment fully
   hides the body. The engine drops skin there, and inner garments under outer ones.
+- jackets that bring a shirt of their own along: array `own`, one bit per triangle of that shirt; array `open`, the
+  `cover` of the jacket without it; `own` in the header, an image that is white where the texture shows the shirt.
+  `together` in `cloth.js` takes that shirt away when something else is worn on the chest below the jacket.
 
 Skirts, dresses and robes need nothing special in their file. `hangs` in `skirt.js` knows them by their cloth, which runs
 around both legs down to the hem. The engine ties what is below the hips to strings of extra bones (`Skirt`), and `drape.js`
@@ -64,7 +74,7 @@ meta, hair only:
   and is only blended (brows, lashes, stubble, the short hairs along a hairline). `groups[].normal` is the
   index of a normal map (braids, locs, twists, curls), as in clothes.
 - `groups[].round: true`: a ball of coils, lit as one round body.
-- `overEars: true`: hangs down over the ears, so hair.js pushes it out where this person's ears stick out further.
+- `overEars: true`: hangs down over the ears, so hair.js pushes it out where this person's ears stick out further. Under a hat it does so for all hair that lies outside the ears of the average head.
 - `scalp` (0..1, default .85): how much the skin under the hair is painted in its colour. Low where partings show.
 
 arrays, hair only: `tone` u8 V x 2 (how open to the light, root to tip), `blink` f32 V x 3 (lashes: extra
@@ -81,6 +91,8 @@ style: ["casual"|"formal"|"sport"|"work"|"modest"|"traditional"|"fantasy"|"swim"
 - `keywords`: lower-case words and short phrases people would type, including other names for it.
 - `hood: true`: it covers the head although it is not a hat (a hood that is up, a headscarf). Only one such thing or hat
   is worn at a time.
+- `shirt: true`: a jacket that brings its own shirt, so nothing has to be worn below it.
+- `open: true`: a top that leaves the chest bare; a vest goes below it.
 - `regions[].color`: its colour as drawn. A character may override it: `colors: {shirt: "#b3202a"}`.
 
 hair entry: `{id, name, kind, length: "bald"|"buzz"|"short"|"medium"|"long", texture: "straight"|"wavy"|"curly"|"coily",

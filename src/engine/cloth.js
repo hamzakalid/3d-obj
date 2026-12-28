@@ -22,6 +22,8 @@ const FABRICS = {
   glass: {roughness: .05, clearcoat: 1, clearcoatRoughness: .02}
 };
 
+const CHEST = 1.2; // metres
+
 const linear = Float32Array.from({length: 256}, (_, i) =>
   i <= 10 ? i / 255 / 12.92 : ((i / 255 + .055) / 1.055) ** 2.4);
 const encoded = Uint8ClampedArray.from({length: 4097}, (_, i) => {
@@ -63,31 +65,35 @@ function bled(bitmap) {
 /**
  * Repaints regions of `image` in place. The weave stays: each pixel's lightness relative to its
  * region's mean carries over, toned down when a dark cloth turns light, where the same ratio
- * would look like stains.
+ * would look like stains. Where two regions meet, a pixel holds some of both colours: only what the
+ * region gave to it is exchanged, or the old colour would stay as a line along every stripe.
  */
 export function recolour(image, mask, tints) {
   const {data} = image, m = mask.data, n = data.length;
   tints.forEach((tint, channel) => {
     if (!tint) return;
     let sum = 0, weight = 0;
+    const usual = [0, 0, 0];
     for (let i = 0; i < n; i += 4) {
       const w = m[i + channel];
       if (w < 128 || data[i + 3] < 128) continue;
       sum += w * lightness(data[i], data[i + 1], data[i + 2]);
       weight += w;
+      for (let k = 0; k < 3; k++) usual[k] += w * data[i + k];
     }
     if (!weight) return;
-    const mean = Math.max(.02, sum / weight), color = new THREE.Color(tint);
+    const mean = Math.max(.02, sum / weight), color = new THREE.Color(tint), goals = [color.r, color.g, color.b];
     const goal = Math.max(.02, (.2126 * color.r + .7152 * color.g + .0722 * color.b) ** (1 / 2.4));
     const contrast = Math.min(1, (mean / goal) ** .75);
     for (let i = 0; i < n; i += 4) {
       const w = m[i + channel] / 255;
       if (w < .01) continue;
-      const ratio = 1 + (lightness(data[i], data[i + 1], data[i + 2]) / mean - 1) * contrast;
+      const own = w * w, ratio = 1 + (lightness(data[i], data[i + 1], data[i + 2]) / mean - 1) * contrast * own;
       const s = Math.max(0, ratio) ** 2.4;
-      data[i] += (toByte(color.r * s) - data[i]) * w;
-      data[i + 1] += (toByte(color.g * s) - data[i + 1]) * w;
-      data[i + 2] += (toByte(color.b * s) - data[i + 2]) * w;
+      for (let k = 0; k < 3; k++) {
+        const old = usual[k] / weight, was = old + (data[i + k] - old) * own;
+        data[i + k] = Math.min(255, Math.max(0, data[i + k] + (toByte(goals[k] * s) - was) * w));
+      }
     }
   });
   return image;
@@ -110,24 +116,48 @@ async function regionsOf(library, {id, pak}) {
   return (await library.index('wear')).find(item => item.id === id)?.regions ?? [];
 }
 
-/** One material per group of a garment, in the colours the character chose. */
+const bit = (bits, i) => (bits[i >> 3] >> (i & 7)) & 1;
+
+/** A jacket without the shirt it brings along. */
+function withoutShirt({meta, arrays}) {
+  const {index, own} = arrays, keep = [];
+  const groups = meta.groups.map(g => {
+    const start = keep.length;
+    for (let i = g.start; i < g.start + g.count; i += 3) if (!bit(own, i / 3)) keep.push(index[i], index[i + 1], index[i + 2]);
+    return {...g, start, count: keep.length - start, cut: .5};
+  });
+  return {meta: {...meta, groups}, arrays: {...arrays, index: index.constructor.from(keep), cover: arrays.open, own: null}};
+}
+
+/** Whether a garment lies on the chest, by its shape on the average body. */
+export function onChest({arrays: {position: P}}) {
+  for (let i = 0; i < P.length; i += 3) if (P[i + 1] > CHEST && Math.abs(P[i]) < .1) return true;
+  return false;
+}
+
+/** Clothes [{pak}] as they are worn together: a jacket goes without its own shirt (`open`) when something else is worn below it there. */
+export const together = clothes => clothes.map(w => (w.pak.arrays.own && clothes.some(({pak}) => pak.meta.layer < w.pak.meta.layer && onChest(pak))
+  ? {...w, open: true, pak: w.pak.opened ??= withoutShirt(w.pak)} : w));
+
+/** One material per group of a garment, in the colours the character chose. open: without its own shirt. */
 export async function garmentMaterials(library, wear) {
-  const {meta} = wear.pak, path = `wear/${wear.id}.pak`;
+  const pak = wear.open ? withoutShirt(wear.pak) : wear.pak, {meta} = pak, path = `wear/${wear.id}.pak`;
   const wanted = meta.mask === undefined || !wear.colors ? [] :
     (await regionsOf(library, wear)).slice(0, 3).map(r => wear.colors[r.name]);
   const drawn = new Map(), flat = new Map();
   const colorMap = async (i, cut, at = meta.mask) => {
-    const [bitmap, mask] = await Promise.all([library.packImage(path, i), wanted.some(Boolean) && library.packImage(path, at)]);
+    const [bitmap, mask, own] = await Promise.all([library.packImage(path, i), wanted.some(Boolean) && library.packImage(path, at), wear.open && library.packImage(path, meta.own)]);
     if (!cut && !mask) return finish(new THREE.Texture(bitmap));
     const image = cut ? bled(bitmap) : pixels(bitmap);
     if (mask) recolour(image, pixels(mask, image.width, image.height), wanted);
+    if (own) pixels(own, image.width, image.height).data.forEach((v, k) => { if (k % 4 === 0) image.data[k + 3] = Math.min(image.data[k + 3], 255 - v); });
     return finish(new THREE.DataTexture(new Uint8Array(image.data.buffer), image.width, image.height));
   };
   const once = (map, key, make) => map.get(key) ?? map.set(key, make()).get(key);
   return Promise.all((meta.groups ?? [{}]).map(async g => {
     const material = new THREE.MeshPhysicalMaterial({
       ...FABRICS[g.fabric ?? 'cotton'], alphaTest: g.cut ?? 0,
-      side: g.sides === 2 || g.cut && g.sides !== 1 || hangs(wear.pak) ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide
+      side: g.sides === 2 || g.cut && g.sides !== 1 || hangs(pak) ? THREE.DoubleSide : THREE.FrontSide, shadowSide: THREE.DoubleSide
     });
     material.name = `${wear.id} ${g.fabric ?? 'cotton'}`;
     if (material.sheen) material.sheenColor.set('#ffffff').multiplyScalar(.35);
@@ -142,10 +172,9 @@ export async function garmentMaterials(library, wear) {
   }));
 }
 
-/** The mean colour of what hangs at the legs, for plain cloth that can take its place. Vertices that `keep` refuses do not count. */
-export function toneOf({index, groups, attributes: {uv}}, materials, keep, tone = new THREE.Color()) {
-  const sum = [0, 0, 0];
-  let n = 0;
+/** The mean colour of cloth, for plain cloth that can take its place. Vertices that `keep` refuses do not count, nor what is darker or lighter than the shares `from` and `to` of it. */
+export function toneOf({index, groups, attributes: {uv}}, materials, keep, tone = new THREE.Color(), from = 0, to = 1) {
+  const found = [];
   materials.forEach(({map}, i) => {
     if (!map) return;
     const {data, width, height} = map.image.data ? map.image : pixels(map.image), {start, count} = groups[i] ?? {start: 0, count: index.count};
@@ -153,12 +182,12 @@ export function toneOf({index, groups, attributes: {uv}}, materials, keep, tone 
       const v = index.getX(t);
       if (!keep(v)) continue;
       const at = (c, size) => Math.floor((c - Math.floor(c)) * size), o = (at(uv.getY(v), height) * width + at(uv.getX(v), width)) * 4;
-      if (data[o + 3] < 128) continue;
-      for (let k = 0; k < 3; k++) sum[k] += linear[data[o + k]];
-      n++;
+      if (data[o + 3] >= 128) found.push([data[o], data[o + 1], data[o + 2]]);
     }
   });
-  return n ? tone.setRGB(...sum.map(v => v / n)) : tone.copy(materials[0].color);
+  if (from > 0 || to < 1) found.sort((a, b) => lightness(...a) - lightness(...b));
+  const some = found.slice(Math.floor(found.length * from), Math.ceil(found.length * to));
+  return some.length ? tone.setRGB(...[0, 1, 2].map(k => some.reduce((sum, c) => sum + linear[c[k]], 0) / some.length)) : tone.copy(materials[0].color);
 }
 
 // --- layers ----------------------------------------------------------------------
@@ -253,7 +282,7 @@ function outward(pak, N) {
   return out;
 }
 
-const GAP = .0035, CLOSE = .025, WAIST = 1.04; // metres; the waist of the average body
+const GAP = .0035, CLOSE = .025, PRESSED = .006, SCARF = .015, WAIST = 1.04; // metres; how far a stiff shoe presses a sock in, and a scarf what is below it; the waist of the average body
 
 /** How far inner and outer cloth overlap, per vertex of each. Deeper than `deep` is something else. */
 function overlaps(inner, outer, deep) {
@@ -322,8 +351,8 @@ function shift(g, need, sign, {field, sum, count, triangles}, room) {
   g.grid = null;
 }
 
-/** How far each vertex could sink before it meets the skin. */
-function roomBelow({pak, P, out, used}, V) {
+/** How far each vertex could sink before it meets the skin, or something `deeper`, and no further than `most`. */
+function roomBelow({pak, P, out, used}, V, {deeper = 0, most = Infinity} = {}) {
   const {bindIndex: at, bindWeight: w} = pak.arrays, k = at.shape[1], room = new Float32Array(out.length / 3);
   for (const v of used) {
     let h = 0;
@@ -332,7 +361,7 @@ function roomBelow({pak, P, out, used}, V) {
       for (let j = v * k; j < v * k + k; j++) base += w[j] / 65535 * V[at[j] * 3 + c];
       h += (P[v * 3 + c] - base) * out[v * 3 + c];
     }
-    room[v] = Math.max(0, h - GAP / 2);
+    room[v] = Math.min(most, Math.max(0, h - GAP / 2) + deeper);
   }
   return room;
 }
@@ -346,13 +375,16 @@ function boxOf(P, used) {
   return {lo, hi};
 }
 
-/** What lies below a loose top at the hips moves along with it. Else a waistband comes through the top when a leg is lifted. */
-function follow(inner, outer) {
+/**
+ * What lies below a loose top moves along with it where `there(height)` says so. Else a waistband comes
+ * through the top when a leg is lifted, and the shoulder of a robe through a jacket when the arms go down.
+ */
+function follow(inner, outer, there) {
   const over = outer.grid ??= new Grid(outer.P, outer.index, outer.out), {P, out, geometry, pak} = inner, names = ['skinIndex', 'skinWeight'];
   const [from, amount] = names.map(n => outer.geometry.attributes[n].array), [bones, weights] = names.map(n => geometry.attributes[n].clone());
   for (const v of inner.used) {
     const i = v * 3, share = new Map();
-    if (pak.arrays.position[i + 1] > WAIST || !(over.meet(P[i], P[i + 1], P[i + 2], out[i], out[i + 1], out[i + 2], -CLOSE, CLOSE, true) <= CLOSE)) continue;
+    if (!there(pak.arrays.position[i + 1]) || !(over.meet(P[i], P[i + 1], P[i + 2], out[i], out[i + 1], out[i + 2], -CLOSE, CLOSE, true) <= CLOSE)) continue;
     [1 - over.u - over.v, over.u, over.v].forEach((part, c) => {
       for (let k = 0, o = outer.index[over.hit + c] * 4; k < 4; k++, o++) share.set(from[o], (share.get(from[o]) ?? 0) + amount[o] * part);
     });
@@ -420,15 +452,19 @@ export function* separating(garments, V, model) {
         const found = overlaps(inner, outer, inner === skin ? .02 : .045);
         yield;
         if (!found) continue;
-        if (outer.rigid) shift(inner, found.pull, -1, spread);
+        if (outer.rigid) shift(inner, found.pull, -1, spread, roomBelow(inner, V, {deeper: PRESSED}));
         else if (round || inner.rigid || inner === skin) shift(outer, found.push, 1, spread);
-        else shift(inner, found.pull, -1, spread, roomBelow(inner, V));
+        // A scarf lies on a loose tunic and does not press it flat.
+        else shift(inner, found.pull, -1, spread, roomBelow(inner, V, {most: outer.layer === 7 ? SCARF : Infinity}));
       }
     }
   }
   for (const {geometry, pak, moved} of layers) if (moved) finishNormals(geometry, pak);
   const tops = layers.filter(l => l.layer > 2 && l.layer < 6 && !l.rigid && !hangs(l.pak));
-  for (const inner of layers) if (inner.layer <= 2 && !inner.rigid) for (const outer of tops) follow(inner, outer);
+  for (const inner of layers) for (const outer of tops) {
+    if (inner.rigid || inner.layer >= outer.layer) continue;
+    follow(inner, outer, y => (y <= WAIST ? inner.layer <= 2 : y > CHEST && outer.layer >= 5));
+  }
 }
 
 export const separate = (...args) => void [...separating(...args)];

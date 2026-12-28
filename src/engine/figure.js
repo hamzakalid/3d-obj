@@ -2,6 +2,7 @@
 import {mulberry32, gaussian} from './body.js';
 
 const ADULT = 18, OLD = 85;
+const soft = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** 0 at 30 or younger, 1 at 85: how far along MakeHuman's "old" shape to go. */
 export const ageing = age => Math.max(0, Math.min(1.1, (age - 30) / (OLD - 30)));
@@ -21,6 +22,11 @@ export function bodyControls(model, spec) {
   for (const name of model.meta.controls) {
     if (name.startsWith('body_')) c[name] = Math.max(-2, Math.min(2, gaussian(rng))) * .6 * (spec.variety ?? 1);
   }
+  // A flat belly and a waist, less of either with weight and age; most of us are somewhere in between.
+  const firm = (.75 + .45 * rng()) * (1 - soft(-.3, 1.5, c.weight)) * (1 - .6 * soft(.1, .8, old));
+  c.belly_in = firm * (1 - .25 * male);
+  c.waist_in = firm * (1 - .75 * male);
+  c.head_slim = 1 - male;
   if (spec.heightCm) c.tall = (spec.heightCm / 100 - stature(model, c)) * 10;
   return c;
 }
@@ -91,10 +97,14 @@ const CHARACTERS = {
   mouth: [{mouth_wide: 1, lips_full: -.8}, {mouth_wide: -.5, lips_full: .8}, {mouth_wide: .3, lip_low: .4}]
 };
 
+// The sampler's women have much of its men's jaws and brows.
+const WOMANLY = {jaw_wide: -.65, brow_heavy: -.7, chin_big: -.3, lips_full: .35, eyes_big: .35};
+
 /**
- * {shapes, expression} for features above PLAIN and unevenness above .35, from the seed alone:
- * the same person gets the same nose at every strength. Faces below 1, nearer to the average, get
- * wider eyes, clearer bones and, on women, fuller lips.
+ * {shapes, expression}: open eyes for everybody and softer bones for women. Features above PLAIN and
+ * unevenness above .35 add strong ones, from the seed alone: the same person gets the same nose at
+ * every strength. Faces below 1, nearer to the average, get wider eyes, clearer bones and, on women,
+ * fuller lips.
  */
 export function strongFeatures(spec) {
   const rng = mulberry32((spec.seed ?? 1) * 15485863 + 5), shapes = {}, expression = {};
@@ -112,9 +122,15 @@ export function strongFeatures(spec) {
   const fuller = rng() < .5 ? ['cheek_left', 'cheek_right'] : ['cheek_right', 'cheek_left'], lump = .3 + .4 * rng();
   add(fuller[0], lump * uneven);
   add(fuller[1], -lump * .6 * uneven);
-  if (uneven) expression[rng() < .5 ? 'wink_left' : 'wink_right'] = (.08 + .2 * rng()) * Math.min(1, uneven);
+  if (uneven) expression[rng() < .5 ? 'wink_left' : 'wink_right'] = (.05 + .13 * rng()) * Math.min(1, uneven);
+  // The sampler's upper lids hang half over the iris; people's only touch it, a little more so with age. Small eyes must not look asleep.
+  add('eyes_open', (.7 + .5 * rng()) * (1 - .4 * ageing(spec.age ?? 30)) + .5 * Math.max(0, -(shapes.eyes_big ?? 0)));
+  for (const [name, w] of Object.entries(WOMANLY)) { // nothing on top of a chin that is very small already
+    const same = Math.max(0, (shapes[name] ?? 0) * Math.sign(w));
+    add(name, w * (1 - male) * Math.max(0, 1 - same));
+  }
   const lovely = Math.max(0, .9 - (spec.features ?? 1)) / .35;
-  const bones = {eyes_big: .8 - .45 * male, cheek_bones: .8, lips_full: .8 - .8 * male, chin_big: .45 * male, jaw_wide: .3 * male};
+  const bones = {eyes_big: .6 - .25 * male, cheek_bones: .8, lips_full: .55 - .55 * male, chin_big: .45 * male, jaw_wide: .3 * male};
   for (const [name, w] of Object.entries(bones)) add(name, w * lovely);
   return {shapes, expression};
 }
@@ -148,17 +164,20 @@ const CELL = .001, WIDE = 110, CLEAR = .0015; // a grid of the lower face seen f
 /** The skin in front of the mouth (triangles) and everything inside it (vertices). */
 function mouthParts(model) {
   if (model.mouthParts) return model.mouthParts;
-  const {triangles: T, a: {position: P}, meta: {groups: [skin, , mouth, tongue]}} = model, front = [], inside = new Set();
+  const {triangles: T, a: {position: P}, meta: {groups: [skin, , mouth, tongue]}} = model, inside = new Set();
   const mid = (i, k) => (P[T[i] * 3 + k] + P[T[i + 1] * 3 + k] + P[T[i + 2] * 3 + k]) / 3;
-  for (let i = skin.start; i < skin.start + skin.count; i += 3) {
-    if (mid(i, 1) > 1.48 && mid(i, 1) < 1.57 && mid(i, 2) > .09 && Math.abs(mid(i, 0)) < .05) front.push(i);
-  }
   for (const {start, count} of [mouth, tongue]) for (let i = start; i < start + count; i++) inside.add(T[i]);
-  return model.mouthParts = {front, inside: [...inside]};
+  const parts = model.mouthParts = {front: [], inside: [...inside]};
+  for (let i = skin.start; i < skin.start + skin.count; i += 3) {
+    if (mid(i, 1) > 1.48 && mid(i, 1) < 1.57 && mid(i, 2) > .09 && Math.abs(mid(i, 0)) < .05) parts.front.push(i);
+  }
+  const {depth, cell} = seenFrom(model, P); // cheeks and palate lie behind the lips, and must not count as skin once these open
+  parts.front = parts.front.filter(i => [0, 1, 2].every(k => P[T[i + k] * 3 + 2] > (depth[cell(T[i + k])] ?? 0) - .004));
+  return parts;
 }
 
-/** How far teeth, gums and tongue reach through the skin of a closed mouth, in metres; below 0 they stay behind it. */
-export function mouthPokes(model, V) {
+/** The skin around the mouth from the front: how far forward it is in each cell of a grid, and which cell a vertex is in. */
+function seenFrom(model, V) {
   const {front, inside} = mouthParts(model), T = model.triangles, depth = new Float32Array(WIDE * WIDE).fill(-Infinity);
   const top = inside.reduce((sum, v) => sum + V[v * 3 + 1], 0) / inside.length + CELL * WIDE / 2, left = -CELL * WIDE / 2;
   const column = o => (V[o] - left) / CELL, row = o => (top - V[o + 1]) / CELL, clip = x => Math.max(0, Math.min(WIDE - 1, x));
@@ -174,10 +193,20 @@ export function mouthPokes(model, V) {
       }
     }
   }
+  const cell = v => {
+    const p = Math.round(column(v * 3)), q = Math.round(row(v * 3));
+    return p >= 0 && p < WIDE && q >= 0 && q < WIDE ? q * WIDE + p : -1;
+  };
+  return {depth, cell};
+}
+
+/** How far teeth, gums and tongue reach through the skin around the lips, in metres; below 0 they stay behind it. */
+export function mouthPokes(model, V) {
+  const {depth, cell} = seenFrom(model, V);
   let most = -Infinity;
-  for (const v of inside) {
-    const p = Math.round(column(v * 3)), q = Math.round(row(v * 3)), skin = depth[q * WIDE + p];
-    if (p >= 0 && p < WIDE && skin > 0) most = Math.max(most, V[v * 3 + 2] - skin);
+  for (const v of mouthParts(model).inside) {
+    const skin = depth[cell(v)];
+    if (skin > 0) most = Math.max(most, V[v * 3 + 2] - skin);
   }
   return most;
 }

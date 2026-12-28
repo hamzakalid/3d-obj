@@ -1,25 +1,16 @@
 // Turns a character spec (docs/DATA.md) into a posed, dressed three.js group.
 import * as THREE from 'three/webgpu';
 import {Build, LIVE} from './build.js';
+import {together} from './cloth.js';
 import {Life, roomFor} from './life.js';
 import {Player} from './motion.js';
+import {breather} from './pace.js';
 import {Painter} from './painter.js';
 import {Props} from './props.js';
 import {Rig} from './rig.js';
 import {stageOf} from './stage.js';
 
-const AT_ONCE = 7; // milliseconds of work between two pauses
 const ids = list => (list ?? []).map(i => i.id);
-
-/** Makes a function to await between steps of work: it lets the page draw a frame as soon as enough of them came together. */
-function breather() {
-  let since = performance.now();
-  return async () => {
-    if (performance.now() - since < AT_ONCE) return;
-    await new Promise(next => setTimeout(next));
-    since = performance.now();
-  };
-}
 
 /** Frees the materials and textures that one part was painted with. */
 function release(made) {
@@ -60,7 +51,7 @@ export class Human {
     this.props.prepare();
     const points = this.figure.outline.during(this, clip);
     for (let i = 1; i < points.length; i += 3) points[i] += this.group.position.y;
-    this.update(0);
+    this.again();
     return points;
   }
 
@@ -88,9 +79,9 @@ export class Human {
       paints.set(key, this.paints.get(key));
       return paints.get(key);
     };
-    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors}) => ({id, colors, pak: await library.pak(`wear/${id}.pak`)})));
+    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors}) => ({id, colors, pak: await library.pak(`wear/${id}.pak`)}))).then(together);
     const all = Promise.all([
-      Promise.all((spec.wear ?? []).map(async ({id, colors}, i) => ({...(await clothes)[i], materials: await paint('wear', {id, colors})}))),
+      clothes.then(list => Promise.all(list.map(async w => ({...w, materials: await paint('wear', {id: w.id, colors: w.colors, open: w.open})})))),
       Promise.all((spec.hair ?? []).map(async ({id, color}) => ({id, color, maps: await paint('hair', {id, color}), pak: await library.pak(`hair/${id}.pak`)}))),
       clothes.then(list => paint('skin', spec, [spec.skin, spec.skin?.blemishes && spec.seed, spec.ancestry, spec.gender, spec.age, spec.hair, list.some(w => w.pak.meta.hair === 'hide')])),
       paint('eyes', spec, [spec.eyes, spec.skin?.color]),
@@ -207,6 +198,13 @@ export class Human {
     for (const s of this.figure.skirts) s.update(this.props.seat(), dt);
     for (const h of this.hair) h.update(dt);
     this.strands?.update(dt);
+  }
+
+  /** Goes back to the pose of the last update(), after others were tried on the body. */
+  again() {
+    this.player.again();
+    this.props.update();
+    this.group.updateMatrixWorld(true);
   }
 
   dispose() {

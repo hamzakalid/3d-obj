@@ -1,7 +1,9 @@
-// Chooses how many pixels to draw, from how long the last frames took.
+// Keeps the page moving: how many pixels to draw, and how much work to do between two frames.
 const SLOW = .037, FAST = .019, CRAWL = .085; // seconds per frame; blurry pictures (below 1) only for the last
 const SETTLE = 20; // frames to watch before judging again
+const AT_ONCE = 7, SHARE = .5; // milliseconds of work between two pauses, or this much of what the last pause took
 
+/** Chooses how many pixels to draw, from how long the last frames took. */
 export class Pace {
   /** full: pixels per point of this screen. */
   constructor(full = 1) {
@@ -42,4 +44,19 @@ export class Pace {
     this.watch();
     return true;
   }
+}
+
+/**
+ * Makes a function to await between steps of work: it lets the page draw a frame as soon as enough of them came together.
+ * Where a frame takes long, more has to come together, or somebody new would wait for a hundred of them.
+ */
+export function breather(now = () => performance.now(), rest = () => new Promise(next => setTimeout(next))) {
+  let since = now(), most = AT_ONCE;
+  return async () => {
+    const start = now();
+    if (start - since < most) return;
+    await rest();
+    since = now();
+    most = Math.max(AT_ONCE, (since - start) * SHARE);
+  };
 }

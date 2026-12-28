@@ -32,6 +32,7 @@
 {"kind": "anim", "id": "kneel", "verdict": "fixed", "seen": "Goes down on one knee; the back foot dragged over the floor, and in shoes the knee stopped 5 cm above it; now the foot steps back and the knee rests."},
 {"kind": "anim", "id": "pray", "verdict": "fixed", "seen": "Kneels upright with bowed head and folded hands; in shoes the knees hung 2 to 5 cm in the air on some builds, now they rest, also in a robe."},
 {"kind": "anim", "id": "press-button", "verdict": "fixed", "seen": "Pressed the empty air; now a post with a red button stands there, the finger meets it and pushes it in."},
+{"kind": "anim", "id": "point", "verdict": "fixed", "seen": "“Pointing” used to play the button movement, with its post standing in front of the person. Now the arm goes out and one finger points, with nothing in the way."},
 {"kind": "anim", "id": "open-door", "verdict": "fixed", "seen": "There was no door; now a glass door with a knob that the hand holds, pushes open and lets fall shut."},
 {"kind": "anim", "id": "clap", "verdict": "fixed", "seen": "Hands meet and part, two claps and a pause; one wrist was bent to 85 degrees, eased."},
 {"kind": "anim", "id": "cheer", "verdict": "passed", "seen": "Both arms thrown up again and again, lively, sleeves follow, feet hold."},

@@ -46,7 +46,9 @@ export class PersonReader {
 
   /** The state from the packed part of a link or a code. */
   async unpack(packed) {
-    const {text, seed, choices, spec, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices);
+    const {text, seed, choices, spec, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices), {wear, hair} = this.catalogues;
+    const gone = [[spec.wear, wear], [spec.hair, hair]].some(([own, all]) => Array.isArray(own) && own.some(o => !all.some(i => i.id === o?.id)));
+    if (gone) notes.unshift({level: 'warn', text: 'Something this person wore is not in the wardrobe any more.'});
     return {text, seed, choices, chips, notes, spec: this.check(spec), scene: checkScene(scene, this.lights), six: sixFrom(seed)};
   }
 }

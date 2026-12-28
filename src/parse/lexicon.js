@@ -2,12 +2,12 @@
 import {ARABIC, ARABIZI, plainArabic} from './arabic.js';
 import {GARMENT, PATTERNS, STYLES} from './clothes.js';
 import {COLOR_ALIASES, COLORS, TONES} from './colors.js';
-import {BRANDS, FAMOUS, MENS_NAMES, ORDINARY, SKIP, WOMENS_NAMES} from './ordinary.js';
+import {BRANDS, FAMOUS, MENS_NAMES, ORDINARY, SKIP, SKIP_PHRASES, SLURS, WOMENS_NAMES} from './ordinary.js';
 import {
-  ACTIONS, AGES, BEARDS, BUILDS, CUTS, DECADES, LOOKS, MAKEUP, MISSING, MISSING_WEAR, MOODS, NUMBERS, PERSON, RELIGIONS, SKIN, TEXTURES
+  ACTIONS, AGES, BEARDS, BUILDS, CUTS, DECADES, LOOKS, MAKEUP, MISSING, MISSING_QUALITY, MISSING_WEAR, MOODS, NUMBERS, PERSON, RELIGIONS, SKIN, TEXTURES, UNSEEN
 } from './people.js';
 import {PLACES} from './places.js';
-import {ROLE_WORDS} from './roles.js';
+import {ROLE_WORDS, SELLING, WORKPLACES} from './roles.js';
 
 const list = text => text.split(',').map(s => s.trim()).filter(Boolean);
 
@@ -73,7 +73,9 @@ export class Lexicon {
 
 const GLUE = {
   'without, lacking, free of, minus, remove, take off, delete, get rid of': {not: true, wide: true},
-  'not, no, non, never, isnt, arent, wasnt, doesnt have, dont have, does not have, do not have, has no, have no, with no, lacks, instead of, w o, neither': {not: true},
+  no: {not: true, no: true},
+  'no wait, wait no, i mean, i meant, sorry, no sorry, oops, actually, or rather, scratch that': {fix: true},
+  'not, non, never, isnt, arent, wasnt, doesnt have, dont have, does not have, do not have, has no, have no, with no, lacks, instead of, w o, neither': {not: true},
   'or, nor': {or: true},
   'and, plus, as well as, n': {and: true},
   'with, w, has, have, having, got, whos got': {with: true},
@@ -111,14 +113,18 @@ function addColors(lexicon) {
   lexicon.add('neon', {k: 'color', shade: 'neon', color: {name: 'neon', cloth: '#b4ec3f'}});
 }
 
+/** "hugg" -> hug, "rid" -> ride, "play" -> play: what stands before -ing as a verb of its own. */
+const base = stem => /([^aeiouls])\1$/.test(stem) ? stem.slice(0, -1) : /([^aeiou][aeiou][^aeiouwxy]|[aeiou]c|nc|v|^us)$/.test(stem) && !/(er|en)$/.test(stem) ? `${stem}e` : stem;
+
 export function baseLexicon() {
   const l = new Lexicon();
+  l.addAll(SLURS, {k: 'slur'});
   for (const [words, glue] of Object.entries(GLUE)) l.addAll(words, {k: 'glue', glue});
   for (const [words, degree] of Object.entries(DEGREES)) l.addAll(words, {k: 'glue', glue: {degree}});
   addColors(l);
 
   const parts = {
-    skin: 'skin, complexion, skinned, skintone, skin tone, skin color, skin colour', hair: 'hair, haired, hairs, hairstyle, haircut, hairdo',
+    skin: 'skin, complexion, skinned, skintone, skin tone, skin color, skin colour, face', hair: 'hair, haired, hairs, hairstyle, haircut, hairdo',
     eyes: 'eye, eyes, eyed, iris', brows: 'eyebrow, eyebrows, brow, brows', lashes: 'lashes, eyelashes, eyelash',
     lips: 'lips, lip', clothes: 'clothes, cloth, clothing, outfit, outfits, attire, garments, garment, dressing, wardrobe, clothings'
   };
@@ -160,22 +166,40 @@ export function baseLexicon() {
     const all = list(words), named = all.find(w => w.endsWith('ing')) ?? all[0];
     for (const word of all) l.add(word, {k: 'action', action: id, label: /ing\b/.test(word) ? word : /ing\b/.test(all[0]) ? all[0] : named, want: list(want), category: category.split(' '), ground: ground || undefined, any: Boolean(any)});
   }
+  // "Coffee skin" and "a man, glasses, coffee"; grammar.js tells them apart too.
+  l.meaning('coffee').cup = l.meaning('drinking coffee');
+  // "She bows", "a bow in her hair" and "a bow" for arrows: grammar.js tells them apart.
+  l.add('bow', {...l.meaning('bowing'), arrows: l.meaning('archery')});
+  for (const [places, job] of WORKPLACES) for (const place of list(places)) for (const verb of ['works', 'work', 'working']) for (const at of ['in', 'at', 'for']) for (const the of ['', 'a ', 'the ']) {
+    l.add(`${verb} ${at} ${the}${place}`, l.meaning(job));
+  }
+  l.addAll(SELLING, l.meaning('seller'));
+  l.addAll(MISSING_QUALITY, {k: 'missing', quality: true});
   for (const line of MISSING) l.addAll(line, {k: 'missing'});
   l.addAll(MISSING_WEAR, {k: 'missing', worn: true});
   l.addAll(RELIGIONS, {k: 'religion'});
+  l.addAll(UNSEEN, {k: 'unseen'});
   l.addAll(BRANDS, {k: 'brand'});
   l.addAll(FAMOUS, {k: 'famous'});
-  l.addAll('two people, group, crowd, couple, family, friends, twins, two men, two women, men and women', {k: 'several'});
+  l.addAll('two people, group, crowd, couple, family, friends, twins, men and women', {k: 'several'});
+  l.addAll('two men, two guys, two boys, three men', {k: 'several', label: 'man', gender: 1});
+  l.addAll('two women, two girls, two ladies, three women', {k: 'several', label: 'woman', gender: 0});
 
   for (const word of Object.keys(DECADES)) l.add(word, {k: 'skip'});
-  for (const word of Object.keys(NUMBERS)) l.add(word, {k: 'skip'});
   for (const word of SKIP.split(/\s+/)) l.add(word, {k: 'skip'});
+  l.addAll(SKIP_PHRASES, {k: 'skip'});
+  // "Drinks coffee" and "ride a bike" for "drinking coffee" and "riding a bike".
+  for (const phrase of [...ACTIONS.trim().split('\n').map(line => line.split('|')[1]), ...MISSING].flatMap(list)) {
+    const [, stem, rest] = phrase.match(/^(\w+)ing( .+)$/) ?? [];
+    if (rest) l.add(base(stem) + rest, l.meaning(phrase));
+  }
   for (const word of ORDINARY.split(/\s+/)) l.add(word, {k: 'ordinary'});
   for (const name of MENS_NAMES.split(/\s+/)) l.add(name, {k: 'person', label: 'man', gender: 1, weak: true, name: true});
   for (const name of WOMENS_NAMES.split(/\s+/)) l.add(name, {k: 'person', label: 'woman', gender: 0, weak: true, name: true});
   for (const {phrase, means, gender} of ARABIC) {
     const sense = l.meaning(means);
-    if (sense) l.add(phrase, {...sense, arabic: true, hint: gender, size: /^كبيره?$/.test(phrase) ? 'big' : /^صغيره?$/.test(phrase) ? 'small' : sense.size});
+    if (sense) l.add(phrase, {...sense, arabic: true, hint: gender, size: /^كبيره?$/.test(phrase) ? 'big' : /^صغيره?$/.test(phrase) ? 'small' : sense.size, decade: DECADES[means]});
   }
+  for (const word of Object.keys(NUMBERS)) l.add(word, {k: 'skip'});
   return l;
 }

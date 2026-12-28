@@ -3,6 +3,7 @@
 import {findCode} from './character.js';
 import {dialog} from './dialogs.js';
 import {h} from './dom.js';
+import {recall, retain} from './storage.js';
 
 /** Inside another page the address bar shows that page's address, so a link from here would not work. */
 export const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
@@ -10,24 +11,26 @@ export const framed = (() => { try { return window.self !== window.top; } catch 
 const LAST = 'person';
 
 /** The code of the last person seen here, or null. */
-export function lastSeen() {
-  try { return findCode(localStorage.getItem(LAST) ?? ''); } catch { return null; }
-}
+export const lastSeen = () => findCode(recall(LAST) ?? '');
 
 /** Remembers a code for the next visit and puts it in the address. */
 export function remember(code) {
-  try { localStorage.setItem(LAST, code); } catch { /* storage can be switched off */ }
+  retain(LAST, code);
   try { history.replaceState(null, '', `#${code}`); } catch { /* not every frame may do this */ }
 }
 
-/** Copies `text`, or the content of `field` where the browser has no other way. Call it straight from a click. */
+/** Copies `text`. The old way works in closed frames too; it needs a field with the text, for the moment or for good. Call it straight from a click. */
 export async function copyText(text, field) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    field?.select();
-    try { return Boolean(field) && document.execCommand('copy'); } catch { return false; }
+    const last = document.activeElement, own = field ?? h('textarea.sr', {value: text, readOnly: true});
+    if (!field) (document.querySelector('dialog[open]') ?? document.body).append(own);
+    own.select();
+    try { return document.execCommand('copy'); } catch { return false; } finally {
+      if (!field) { own.remove(); last?.focus({preventScroll: true}); }
+    }
   }
 }
 
@@ -77,7 +80,7 @@ export function codeWindow({code, bring}) {
       : 'The browser did not allow copying. The code is selected: copy it with Ctrl+C, or press and hold it.';
   }}, 'Copy code');
   const take = async () => {
-    const found = findCode(other.value.includes('p-') ? other.value : `p-${other.value}`);
+    const found = findCode(other.value) ?? findCode(`p-${other.value}`);
     if (found && await bring(found)) node.close();
     else wrong.textContent = 'That is not a whole code. It starts with “p-” and is a few hundred letters long: copy all of it.';
   };

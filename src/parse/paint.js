@@ -6,6 +6,8 @@ import {BODY_SLOTS, WHOLE} from './wishes.js';
 
 const DETAIL = /sole|lace|button|belt|buckle|trim|zip|lining|metal|strap|eyelet|cuff|logo|skin|lens|badge|detail/;
 const WHITE_SHIRTS = ['#f0eee9', '#dfe6ee', '#e9e4da'];
+/** For something colourful that comes without a pattern. */
+const VIVID = ['#c8502d', '#b0232c', '#1f6fa8', '#2f7d4f', '#d1912b', '#7a3f8f'];
 
 const channels = color => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
 const strength = (color = '#000000') => Math.max(...channels(color)) - Math.min(...channels(color));
@@ -72,11 +74,13 @@ export function paint(shelf, {chosen, ask}, draw, notes) {
 
     // What was asked for goes over what the role suggests.
     for (const w of [...wishes.filter(x => x.soft), ...wishes.filter(x => !x.soft)]) {
+      if (w.made.includes('patterned') && !w.colors.length && !entry.patterned && !entry.keepColors) set(areas[0], one(`vivid ${slot}`, VIVID));
       if (!w.colors.length || w.soft && asMade && slot === 'full') continue;
+      if (w.soft && colors.length && BODY_SLOTS.has(slot) && slot !== 'shoes') continue; // "a bride in red"
       const own = areas.filter(r => w.slots.includes(shelf.slotOf(r.name)) || shelf.garment(r.name) === w.garment);
       const others = regions.filter(r => !own.includes(r)).sort((a, b) => areas.includes(b) - areas.includes(a));
-      const usable = !WHOLE.has(slot) || w.slots.includes(slot) ? [...own, ...others] : own;
-      if (!usable.length && !w.soft) notes.push({level: 'info', text: `The colour of “${item.name}” cannot be changed.`});
+      const piece = WHOLE.has(slot) && !w.slots.includes(slot), usable = piece ? own : [...own, ...others];
+      if (!usable.length && !w.soft) notes.push({level: 'info', text: `The colour of “${piece ? w.word : item.name}” cannot be changed.`});
       w.colors.forEach((color, i) => tint(usable[i], color));
     }
     return {id: item.id, colors: out};

@@ -5,12 +5,14 @@ the 352 identity numbers with a short list of meaningful controls (see CONTROLS)
 plus the output space of Google's face sampler, and adds the movements and strong
 features of looks.py.
 """
+import re
+
 import numpy as np
 from scipy.sparse import coo_matrix, diags
 from scipy.spatial import cKDTree
 
 from common import CACHE, OUT, Gnm, smoothstep
-from looks import Movements, Strong
+from looks import Movements, Strong, closed_rows
 from pak import quantise, write_pak
 from shape import Decoder, body_corners, head_basis
 
@@ -69,6 +71,19 @@ def head_size(amount):
     return amount * gnm.W[:, joints].sum(1)[:, None] * (gnm.V - pivot), J
 
 
+def head_slim(amount, clear=(.015, .034)):
+    """The head and its joints narrower by `amount`; the eyeballs stay round, and the lids stay on them."""
+    joints = [i for i, n in enumerate(gnm.names) if n in ('head', 'left_eye', 'right_eye')]
+    J = np.zeros((len(gnm.names), 3))
+    J[joints, 0] = -amount * gnm.J[joints, 0]
+    way = -amount * gnm.V[:, 0]
+    for i in joints[1:]:
+        own = 1 - smoothstep(*clear, np.linalg.norm(gnm.V - gnm.J[i], axis=1))
+        way = way + own * (J[i, 0] - way)
+    x = way * gnm.W[:, joints].sum(1)
+    return np.stack([x, 0 * x, 0 * x], 1), J
+
+
 young = {g: corner(g, 'young', 'averagemuscle', 'averageweight') for g in ('female', 'male')}
 unit = np.eye(len(IB))
 W0, SEX = unit[61], unit[62]  # GNM's first two body components: weight, and build
@@ -89,6 +104,16 @@ tall = np.mean([corner(g, 'young', 'averagemuscle', 'averageweight', 'maxheight'
 controls['tall'] = vec(tall)
 for k, i in enumerate(VARIATION):
     controls[f'body_{k + 2}'] = vec(unit[i])
+# GNM's average belly stands out as far as the bust, and MakeHuman's weight only makes the whole body thinner.
+X, Y, Z = gnm.V.T
+bare = skin * (1 - smoothstep(.1, .5, gnm.W[:, [i for i, n in enumerate(gnm.names) if re.search('arm|elbow|hand|shoulder', n)]].sum(1)))
+still = np.zeros_like(gnm.J)
+belly = bare * smoothstep(.83, 1.0, Y) * smoothstep(1.22, 1.07, Y) * smoothstep(-.01, .1, Z) * (1 - .65 * smoothstep(.03, .14, np.abs(X)))
+controls['belly_in'] = belly[:, None] * [0, 0, -.022], still
+waist = bare * smoothstep(.92, 1.08, Y) * smoothstep(1.24, 1.10, Y)
+controls['waist_in'] = np.stack([-.011 * waist * np.clip(X / .15, -1, 1), 0 * X, 0 * X], 1), still
+# The sampler's women have heads as wide as its men's on faces 2 cm shorter; people's are 6 % narrower.
+controls['head_slim'] = head_slim(.055)
 CN = list(controls)
 VB = np.stack([controls[n][0] for n in CN])
 JB = np.stack([controls[n][1] for n in CN])
@@ -143,6 +168,8 @@ low = np.char.startswith(en, 'lower_face')
 both = xc['wink_left'] * isL + xc['wink_right'] * isR
 moves = Movements(gnm)
 xc['blink'] = moves.blink(both)
+for n, side in (('wink_left', isL), ('wink_right', isR)):
+    xc[n] = np.where(side, xc['blink'], xc[n])
 xc['talk_a'] = xc['open_wide'] * low * .42
 xc['talk_o'] = xc['funnel'] * low * .8
 xc['talk_e'] = xc['happy'] * low * .55 + xc['open_wide'] * low * .12
@@ -151,17 +178,24 @@ sad, surprise = xc['sad'], xc['surprise']
 xc['angry'] = (moves.brows(-7.6, -4.6, .5, draw=4) + moves.smile(-1.6, -.6) + xc['squint'] * (isL | isR) * .3
                + moves.sealed(sad * low * .8 + xc['snarl'] * low * .3 + xc['squeeze'] * low * .15))
 xc['scared'] = moves.brows(8, 6, 1.5, draw=2, lids=2) + surprise * .5 + xc['grimace'] * low * .7
-xc['tired'] = moves.brows(.5, -1, -2) + both * .42 + moves.sealed(sad * low * .4)
+xc['tired'] = moves.brows(.5, -1, -2) + both * .62 + moves.sealed(sad * low * .4)
 xc['gentle'] = moves.brows(1, 1.2, 1) + moves.smile(2.4, 1.2) + moves.sealed(xc['happy'] * low * .2)
-xc['sad'] = moves.brows(6.5, 1, -1.5, draw=1.5) + both * .12 + moves.sealed(sad * low * 1.1) + moves.smile(-2.2, -.4)
+xc['sad'] = moves.brows(6.5, 1, -1.5, draw=1.5) + both * .22 + moves.sealed(sad * low * 1.1) + moves.smile(-2.2, -.4)
 xc['surprise'] = moves.brows(7, 8, 6, lids=2.2) + surprise + xc['open_wide'] * low * .25
-xc['happy'] = xc['happy'] + moves.brows(.8, 1.2, .8)
+xc['happy'] = xc['happy'] + moves.brows(.8, 1.2, .8, below=1.3)  # a smile shows in the eyes
+xc['grin'] = xc['grin'] + moves.brows(.4, .6, .4, below=1)
 XN = list(xc)
 XB = np.tensordot(np.stack([xc[n] for n in XN]), EB, 1)
+# GNM's tongue stays up at the palate when the jaw falls; it lies down behind the lower teeth.
+tongue, front = gnm.group('tongue'), gnm.group('lower_teeth_and_gums') & (gnm.V[:, 2] > .12)
+for n, D in zip(XN, XB):
+    if n != 'tongue':
+        D[tongue, 1] -= np.clip(-D[front, 1].mean() * .5, 0, .007)
 xv = np.where(np.abs(XB).max((0, 2)) > 2e-5)[0]
 
 # --- strong features --------------------------------------------------------------
 strong = {n: moves.closed(D) for n, D in Strong(gnm, HB, np.cov(apart.T)).shapes().items()}
+strong['eyes_open'] = np.tensordot(moves.brows(0, 0, 0, lids=2), moves.B, 1)  # mm
 SB = np.stack(list(strong.values())) / 1000
 sv = np.where(np.abs(SB).max((0, 2)) > 2e-5)[0]
 
@@ -227,7 +261,7 @@ meta = {
     'genders': ['female', 'male'], 'ancestries': ['middle_eastern', 'asian', 'white', 'black'],
     'groups': groups, 'bones': bones, 'parents': parents, 'joints': 64, 'twist': twist}
 arrays = {
-    'position': gnm.V.astype(np.float32), 'joint': gnm.J.astype(np.float32),
+    'position': closed_rows(gnm).astype(np.float32), 'joint': gnm.J.astype(np.float32),
     'vmap': vmap, 'uv': uv, 'index': index, 'skinIndex': si, 'skinWeight': sw.astype(np.uint16),
     'body': VBq, 'bodyScale': VBs, 'bodyJoint': JB.astype(np.float32),
     'faceVerts': hv.astype(np.uint16), 'faceA': F1, 'faceAScale': s1, 'faceB': F2, 'faceBScale': s2,

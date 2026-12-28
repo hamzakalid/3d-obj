@@ -218,12 +218,12 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
 
     await next('Collecting the parts…');
     const moves = faceMoves(model, figure.lids), about = (list, id) => list.find(i => i.id === id), once = make => { const known = new Map(); return i => known.get(i) ?? known.set(i, make(i)).get(i); };
-    const bodyKinds = [['Skin', 'skin'], ['Eyes', 'eye'], ['Mouth', 'mouth'], ['Tongue', 'mouth'], ['Lining', 'cloth']];
+    const bodyKinds = [['Skin', 'skin'], ['Eyes', 'eye'], ['Mouth', 'mouth'], ['Tongue', 'mouth'], ['Lining', 'cloth'], ['Shirt_Hem', 'cloth']];
     const meshes = [{...readMesh(human.body, live, lift, {name: names.node('Body'), kind: 'body', layers: human.body.geometry.groups,
       material: once(i => materials.add(human.body.material[i], names.material(bodyKinds[i][0]), bodyKinds[i][1]))}), morphs: bodyMorphs(figure, moves)}];
     for (const {mesh, pak} of figure.worn) {
       const title = about(wear, mesh.name)?.name ?? mesh.name, {groups = [{}]} = pak.meta, several = new Set(groups.map(g => g.fabric)).size > 1;
-      const {skinIndex, skinWeight} = pak.arrays, legs = strings || !figure.skirts.some(s => s.id === mesh.name) ? {}
+      const {skinIndex, skinWeight} = pak.arrays, legs = strings || mesh.skeleton === human.body.skeleton ? {}
         : {skeleton: human.body.skeleton, skin: {skinIndex: new BufferAttribute(skinIndex, 4), skinWeight: new BufferAttribute(skinWeight, 4, true)}};
       meshes.push(readMesh(mesh, live, lift, {name: names.node(safeName(title)), kind: 'wear', layers: mesh.geometry.groups, ...legs,
         material: once(i => materials.add([mesh.material].flat()[i], names.material(safeName(several ? `${title} ${groups[i].fabric ?? 'cotton'}` : title)), 'cloth'))}));

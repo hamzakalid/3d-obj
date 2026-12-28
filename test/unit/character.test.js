@@ -94,8 +94,9 @@ test('a link cannot smuggle in wrong types, foreign keys or floods', async () =>
   assert.deepEqual(twice.wear, [{id: 'shirt'}]);
   assert.deepEqual(twice.hair, [{id: 'bob'}, {id: 'brows'}], 'one head of hair');
 
-  const odd = await unpackLink(await packLink({text: null, seed: 'x', choices: {'black:1': 'off', 'red:1': 2, 'a:1': -1, 'b:1': 'constructor', 'c:1': {}}, spec: 5}));
-  assert.deepEqual(odd, {text: '', seed: 0, choices: {'black:1': 'off', 'red:1': 2}, spec: 5});
+  const odd = await unpackLink(await packLink({text: null, seed: 'x', choices: {'black:1': 'off', 'red:1': 2, 'a:1': -1, 'b:1': 'constructor', 'c:1': {}}, spec: {n: 5}}));
+  assert.deepEqual(odd, {text: '', seed: 0, choices: {'black:1': 'off', 'red:1': 2}, spec: {n: 5}});
+  for (const nobody of [5, null, [], 'x']) await assert.rejects(unpackLink(await packLink({text: 'a', seed: 1, choices: {}, spec: nobody})), /Not a character/);
 
   const bomb = await packLink({text: '', seed: 1, choices: {}, spec: {wear: Array(2e6).fill(0)}});
   assert.ok(bomb.length < 10000);

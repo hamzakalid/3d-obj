@@ -285,8 +285,7 @@ export const SHAPES = {
   microphone: () => assemble({black: [turned([[0, -.115], [.011, -.115], [.012, -.11], [.0135, 0], [.018, .055], [.019, .06], [0, .06]])],
     steel: [at(new THREE.SphereGeometry(.026, 22, 16).scale(1, 1.08, 1), 0, .083, 0)], iron: [new THREE.TorusGeometry(.0245, .0035, 8, 28).rotateX(Math.PI / 2).translate(0, .078, 0)]}),
   pen: () => assemble({green: [rod([0, -.02, 0], [0, .1, 0], .0042, .0042, 10)], black: [rod([0, -.036, 0], [0, -.02, 0], .001, .0042, 10), at(box(.003, .034, .0045, .001), 0, .08, .005)]}),
-  /** Sheets lying on y = 0. */
-  /** Written on so far that whoever sits at its -z edge has room to go on. */
+  /** Sheets lying on y = 0, written on so far that whoever sits at the -z edge has room to go on. */
   paper: () => assemble({paper: [at(box(.21, .004, .297, .0015), 0, .002, 0)],
     print: [.15, .143, .152, .147, .09, 0, .151, .14, .149, .066].map((long, i) => at(new THREE.PlaneGeometry(long, .0016).rotateX(-Math.PI / 2), .078 - long / 2, .0043, .12 - i * .0115)).filter((_, i) => i !== 5)}),
   /** An open book, spine along y, pages facing +z. A loose leaf of four strips, each turning about the edge of the last, waits in its right half. */
@@ -372,8 +371,7 @@ export const SHAPES = {
   rod: () => assemble({leather: [rod([0, -.18, 0], [0, .12, 0], .013, .011)], black: [rod([0, .12, 0], [0, 1.75, 0], .0062, .0016, 8)],
     iron: [new THREE.CylinderGeometry(.026, .026, .03, 22).translate(0, .06, .052), rod([0, .06, .01], [0, .06, .04], .006), rod([.018, .06, .052], [.052, .06, .062], .004), at(new THREE.SphereGeometry(.009, 10, 8), .055, .06, .066),
       ...[.45, .85, 1.25, 1.7].map(y => new THREE.TorusGeometry(.009 - y * .003, .0012, 6, 14).rotateX(Math.PI / 2).translate(0, y, .012 - y * .003))]}),
-  /** Hangs from its handle, which the hand holds; the spout points along +z. */
-  /** The handle is part of a circle, so a hand anywhere on it holds the can tipped by that much. */
+  /** Hangs from its handle, which the hand holds; the spout points along +z. The handle is part of a circle, so a hand anywhere on it holds the can tipped by that much. */
   can() {
     const body = turned([[0, -.27], [.082, -.27], [.09, -.262], [.082, -.09], [.079, -.084], [.05, -.079], [.047, -.074], [.043, -.076], [.043, -.1]], 30), {y, z, r} = CAN;
     const handle = Array.from({length: 9}, (_, i) => { const a = -.5 * Math.PI + i * .4; return [0, y + r * Math.cos(a), z - r * Math.sin(a)]; });

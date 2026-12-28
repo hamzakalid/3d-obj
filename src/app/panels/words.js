@@ -2,7 +2,7 @@
 import {ARABIC, ENGLISH, noteInArabic, titleOf} from '../arabic.js';
 import {findCode} from '../character.js';
 import {coarse, grow, h, iconButton, isArabic, phone} from '../dom.js';
-import {canvasOf, copyOf} from '../likeness.js';
+import {canvasOf, copyOf, keyOf} from '../likeness.js';
 
 const lang = text => isArabic(text) ? 'ar' : '';
 const MOST = 400; // characters in the box, as in a link
@@ -107,7 +107,6 @@ export const panel = {
       const {seed: now, spec: own, text, choices} = store.state;
       return seed === now ? own : spec ?? app.reader.read(text, seed, choices).spec;
     };
-    const keyOf = spec => JSON.stringify([spec, store.state.scene]);
     const put = (i, canvas) => {
       const shot = frames[i].querySelector('.shot');
       if (shot.picture === canvas) return;
@@ -124,7 +123,7 @@ export const panel = {
         frames[i].setAttribute('aria-pressed', on);
         frames[i].setAttribute('aria-label', `${words.person} ${i + 1}`);
         frames[i].querySelector('.mark').classList.toggle('on', on);
-        const known = pictures.get(keyOf(specOf(one)));
+        const known = pictures.get(keyOf({spec: specOf(one), scene: store.state.scene}));
         // The last picture of the same person stays while a new one is on its way.
         if (known || frames[i].dataset.seed !== String(one.seed)) put(i, known);
         frames[i].classList.toggle('old', !known && !on);
@@ -143,7 +142,7 @@ export const panel = {
     async function develop() {
       const {signal} = job = new AbortController(), k = Math.min(2, devicePixelRatio || 1);
       for (const [i, one] of store.state.six.entries()) {
-        const spec = specOf(one), key = keyOf(spec);
+        const spec = specOf(one), key = keyOf({spec, scene: store.state.scene});
         if (pictures.has(key)) continue;
         if (one.seed === store.state.seed) continue; // comes from the stage, below
         const bitmap = await app.portraits.of(spec, {width: 120 * k, height: 150 * k, view: 'body', signal});
@@ -154,23 +153,21 @@ export const panel = {
         frames[i].classList.add('new');
       }
     }
-    app.likeness.addEventListener('change', () => {
-      const {body} = app.likeness.pictures;
-      if (!body || !store.state) return;
-      const key = keyOf(store.state.spec);
-      if (pictures.get(key) === body) return;
-      keep(key, body);
+    app.likeness.addEventListener('change', ({detail: {body}}) => {
+      if (!body) return;
+      keep(keyOf(store.state), body);
       drawSheet();
     });
     viewer.addEventListener('shown', soon);
-    viewer.addEventListener('busy', ({detail}) => { if (detail) stop(); });
 
     phone.addEventListener('change', arrange);
     arrange();
     return {
       node,
       sync(next, {live}) {
+        stop(); // pictures on their way are of others
         if (live) return;
+        const typed = state && next.text === state.text; // so what stands in the box since then is not lost
         state = next;
         words = isArabic(next.text) ? ARABIC : ENGLISH;
         node.parentElement.dir = words === ARABIC ? 'rtl' : 'ltr';
@@ -181,7 +178,7 @@ export const panel = {
         title.textContent = words.six;
         more.textContent = words.more;
         input.placeholder = words.hint;
-        if (input.value !== next.text) input.value = next.text;
+        if (!typed) input.value = next.text;
         fit();
         drawWords();
         drawSheet();

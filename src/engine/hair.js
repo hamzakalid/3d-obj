@@ -223,13 +223,14 @@ export class Hair {
     const drawn = new Set(); // short hair on the skin itself, which it cannot leave
     for (const {start, count, soft} of pak.meta.groups) if (soft) for (const v of geometry.index.array.subarray(start, start + count)) drawn.add(v);
     for (let o = 0; o < P.length; o += 3) {
-      if (P0[o + 1] < 1.48 || drawn.has(o / 3)) continue;
+      const flat = drawn.has(o / 3);
+      if (P0[o + 1] < 1.48 || flat && !hat) continue;
       const [u0, v0, r0] = usual[0].place(P0[o], P0[o + 1], P0[o + 2]);
       const high = clamp((P0[o + 1] - 1.48) / .06, 0, 1), [fade, under] = usual.map(d => high * clamp(d.known.at(u0, v0) * 2 - 1, 0, 1)); // the domes say nothing about the neck
       if (!under) continue;
       const [u, v, r] = own[0].place(P[o], P[o + 1], P[o + 2]);
       let to = r;
-      for (let d = 0; d < 2; d++) {
+      for (let d = 0; d < 2 && !flat; d++) {
         const gap = r0 - usual[d].at(u0, v0), out = own[d].at(u, v) + clamp(gap, .002, .008) - r;
         if (out > 0) to = Math.max(to, r + out * clamp(1 + gap / .005, 0, 1)); // hair under or behind the ear stays there
       }
@@ -237,32 +238,37 @@ export class Hair {
       if (hat) {
         const skin = own[0].at(u, v), room = Math.max(.0015, hat.at(u, v) - .005 - skin), x = (to - skin) / room;
         const ear = Math.min(to, own[1].at(u, v) + .003, hat.at(u, v) - .005);
-        if (x > .5) to += (Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x))) - to) * under;
+        if (x > .5 && !flat) to += (Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x))) - to) * under;
+        to = Math.min(to, r + (hat.at(u, v) - .0015 - r) * under); // a hat may sit on the very skin
       }
       const s = to / r;
       for (let k = 0; k < 3; k++) P[o + k] = centre[k] + (P[o + k] - centre[k]) * s;
     }
-    if (pak.meta.overEars && !capped) this.overEars(V, usual[0]);
+    if (pak.meta.overEars || hat) this.overEars(V, usual, hat, own[1]); // a hat presses hair on the ears that else stands off them
     finishNormals(geometry, pak);
     const N = geometry.attributes.normal.array, n = new THREE.Vector3(), out = new THREE.Vector3(), done = new Set();
-    for (const {start, count, round} of pak.meta.groups) if (round) { // lit like the ball of hair they stand in
+    for (const {start, count, round, normal} of pak.meta.groups) if (round || normal !== undefined) { // lit like the ball of hair they stand in
       for (const v of geometry.index.array.subarray(start, start + count)) {
         if (done.has(v)) continue;
         done.add(v);
-        out.fromArray(P, v * 3).sub(n.fromArray(centre)).normalize();
-        n.fromArray(N, v * 3).multiplyScalar(.45).add(out).normalize().toArray(N, v * 3);
+        out.fromArray(P, v * 3).sub(n.fromArray(centre));
+        if (!round) out.y = Math.max(0, out.y); // hanging locks face away from the neck, not down
+        out.normalize();
+        const facing = n.fromArray(N, v * 3).dot(out);
+        // the renderer turns round what is seen from behind, so a lock that faces the head has to go on doing so
+        n.multiplyScalar(.45).addScaledVector(out, round ? 1 : clamp(facing * 3, -1, 1)).normalize().toArray(N, v * 3);
       }
     }
   }
 
   /** Lays hair that hangs beside the head over this person's ears, however far they stick out. */
-  overEars(V, skull) {
+  overEars(V, [skull, ears], hat, own) {
     const {human: {model}, item: {pak}, geometry} = this, T = model.a.position, P = geometry.attributes.position.array, P0 = pak.arrays.position;
     const on = pak.meta.groups[0], loose = [...new Set(geometry.index.array.subarray(on.start, on.start + on.count))].filter(v => {
       const [x, y, z] = P0.subarray(v * 3, v * 3 + 3);
       if (Math.abs(x) < .05 || Math.abs(y - 1.57) > .08 || Math.abs(z - .03) > .06) return false;
       const [u, down, r] = skull.place(x, y, z);
-      return r - skull.at(u, down) > .003;
+      return r - skull.at(u, down) > .003 && (pak.meta.overEars || r > ears.at(u, down));
     });
     for (const side of [-1, 1]) {
       const ear = model.headSkin.filter(v => T[v * 3] * side > 0 && isEar(T, v * 3));
@@ -283,7 +289,12 @@ export class Hair {
           const w = Math.exp(-((a.y - b.y) ** 2 + (a.z - b.z) ** 2) / .006 ** 2);
           sum += w * b.need; weight += w;
         }
-        P[a.o] += side * sum / weight;
+        let by = sum / weight;
+        if (hat) { // no farther than the hat lets it, or the ear beneath its brim
+          const [u, down, r] = own.place(side * (a.x + by), a.y, a.z);
+          by = clamp(by - r + Math.max(hat.at(u, down) - .002, own.at(u, down) + .005), 0, by);
+        }
+        P[a.o] += side * by;
       }
     }
   }
@@ -300,14 +311,14 @@ export class Hair {
       geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3, true));
     }
     // light hair shows less of the sky, which would turn its shaded side grey
-    const {r, g, b} = new THREE.Color(color ?? '#000'), sheen = 1 - .55 * Math.min(1, 2 * (.3 * r + .6 * g + .1 * b));
+    const {r, g, b} = new THREE.Color(color ?? '#000'), light = Math.min(1, 2 * (.3 * r + .6 * g + .1 * b)), sheen = 1 - .55 * light;
     const make = (g, soft) => {
       const map = maps[g.image], gain = Math.min(1, 1.15 * map.userData.top), gloss = g.gloss ?? 1;
       return new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(gain, gain, gain), map, vertexColors: !!tone, side: g.round ? THREE.FrontSide : THREE.DoubleSide,
         // a high ior with little intensity: bright highlights, but no grey sheen at grazing angles
         roughness: .85 - .4 * gloss, ior: 1.45 + .4 * gloss, specularIntensity: (.3 + .25 * gloss) * sheen, specularColorMap: map,
-        ...(g.normal === undefined ? {bumpMap: map, bumpScale: .4} : {normalMap: maps[g.normal]}),
+        ...(g.normal === undefined ? {bumpMap: map, bumpScale: .4} : {normalMap: maps[g.normal], normalScale: new THREE.Vector2(1, 1).multiplyScalar(1 - .75 * light)}),
         // what lies on the skin wins over it, however the face is curved
         ...(g.soft ? {polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4} : {}),
         ...(soft ? {transparent: true, depthWrite: false, alphaTest: g.soft ? .02 : .25, forceSinglePass: true} : {alphaTest: g.cut})
@@ -451,17 +462,21 @@ function bodyBalls(human, V, chains, headAt) {
   const bottom = Math.min(...found.map(s => s.p[1])) - .03, skinOnly = found.filter(s => !s.own);
   for (const mesh of human.group.children) {
     if (!mesh.userData.wear) continue;
-    const P = mesh.geometry.attributes.position.array;
+    const P = mesh.geometry.attributes.position.array, hat = mesh.userData.wear.pak.meta.hair === 'cap';
     for (let o = 0; o < P.length; o += 3) {
       if (P[o + 1] < bottom) continue;
       for (const s of skinOnly) {
         const x = P[o] - s.p[0], y = P[o + 1] - s.p[1], z = P[o + 2] - s.p[2];
-        if (x * x + y * y + z * z < .0016) s.cloth = Math.max(s.cloth, Math.min(.04, x * s.n[0] + y * s.n[1] + z * s.n[2]));
+        const high = x * s.n[0] + y * s.n[1] + z * s.n[2], far = x * x + y * y + z * z;
+        if (far < .0016) s.cloth = Math.max(s.cloth, high);
+        // a loose shirt spans the hollow of a back; at the sides this would find the sleeves
+        else if (!hat && high < .09 && far - high * high < .0009 && Math.abs(s.n[0]) < .5) s.cloth = Math.max(s.cloth, high);
       }
     }
   }
   return found.map(({p, n, cloth, own, bone, radius}) => {
     const j = own ? headAt : rig.rest.subarray(bone * 3, bone * 3 + 3);
-    return {bone: own ? HEAD_BONE : bone, own, radius, at: p.map((q, k) => q + n[k] * (cloth - radius) - j[k])};
+    const size = radius + Math.max(0, cloth - .04); // a small ball far out would push hair in from below
+    return {bone: own ? HEAD_BONE : bone, own, radius: size, at: p.map((q, k) => q + n[k] * (cloth - size) - j[k])};
   });
 }

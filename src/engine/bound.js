@@ -34,6 +34,20 @@ function weld(P) {
   return out;
 }
 
+/** The vertices along its open edges: hems, cuffs, the collar. */
+export function rimOf(pak) {
+  return pak.rim ??= (() => {
+    const same = pak.weld ??= weld(pak.arrays.position), {index} = pak.arrays, sides = new Map();
+    for (let i = 0; i < index.length; i++) {
+      const v = same[index[i]], w = same[index[i % 3 < 2 ? i + 1 : i - 2]], key = Math.min(v, w) * same.length + Math.max(v, w);
+      if (v !== w) sides.set(key, !sides.has(key));
+    }
+    const rim = new Set();
+    for (const [key, open] of sides) if (open) rim.add(key % same.length).add(Math.floor(key / same.length));
+    return [...rim];
+  })();
+}
+
 /** Normals of the whole garment (also of parts left out of the drawing); uv seams share one. */
 export function finishNormals(geometry, pak) {
   const P = geometry.attributes.position.array, {index} = pak.arrays;
