@@ -1,0 +1,85 @@
+/* The export desk: a room with a card for every place a person can go to. */
+.desk { display: grid; grid-template-columns: 264px minmax(0, 1fr) 380px; gap: 32px; align-items: start; max-width: 1440px; margin: 0 auto; padding: 4px 32px 40px; }
+
+/* The print of the person, and what goes into the file */
+.proof .sheet { padding: 10px 10px 0; border: 1px solid rgb(23 25 27 / .14); background: #fdfdfc; color: #17191b; box-shadow: 0 3px 14px rgb(20 28 32 / .07); }
+.proof .shot { display: grid; max-height: 46vh; margin: 0 auto; background: var(--paper); }
+.proof .shot.clear { background: repeating-conic-gradient(#dfe1e1 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
+.proof .shot canvas { width: 100%; height: 100%; min-height: 0; }
+.proof figcaption { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 10px 0 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.pack { margin-top: 20px; font-size: var(--t14); }
+.pack h2 { margin-bottom: 4px; font: 600 var(--t16)/1.4 var(--text); }
+.pack li { padding: 7px 0; border-bottom: 1px solid var(--line); line-height: 1.35; }
+
+/* One label for every place a person can go to */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.card { position: relative; }
+.card input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.card .mark { --mi: -7px -10px; display: grid; grid-template-rows: 1fr auto; height: 100%; min-height: clamp(168px, (100vh - 160px) / 3, 226px); border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: var(--lift); }
+.card:hover .mark { border-color: var(--rim); }
+.card input:focus-visible + .mark { outline: 2px solid var(--pencil); outline-offset: 2px; }
+.card .to { display: grid; align-content: start; gap: 6px; padding: 18px 16px 12px 22px; }
+.card .to b { font: 600 var(--t24)/1.15 var(--display); text-wrap: balance; }
+.card .to span { color: var(--soft); line-height: 1.4; }
+.card .stub { padding: 10px 16px 10px 22px; border-top: 2px dashed var(--line); font-size: var(--t14); font-weight: 600; }
+
+/* The docket of the chosen one */
+.docket { position: sticky; top: 80px; padding: 20px 22px 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--sheet); box-shadow: var(--lift); }
+.docket h2 { margin-bottom: 2px; }
+.docket .choices { display: grid; margin: 14px 0 16px; }
+.docket .choices:disabled { opacity: .5; }
+.docket .option { padding: 10px 0 6px; border-top: 1px solid var(--line); }
+.docket .option legend, .docket .option h3 { font-weight: 600; }
+.docket .go { width: 100%; min-height: 52px; }
+.docket .choices[hidden] + .go { margin-top: 16px; }
+.docket .go + * { margin-top: 10px; }
+.docket > h3 { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.steps { display: grid; gap: 10px; margin-top: 10px; counter-reset: step; }
+.steps li { display: grid; grid-template-columns: 26px 1fr; line-height: 1.45; counter-increment: step; }
+.steps li::before { content: counter(step); font: 600 var(--t20)/1.2 var(--display); }
+.track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.track i { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--pencil); transition: width .4s ease-out; }
+.progress .between { margin-top: 10px; }
+.outcome { display: grid; gap: 8px; justify-items: start; }
+.outcome:not(:empty) { margin-top: 14px; }
+.outcome p { overflow-wrap: anywhere; }
+.outcome p:first-child { font-weight: 600; }
+.outcome > img { max-width: 100%; border: 1px solid var(--line); }
+.outcome a img { width: 44px; height: 55px; }
+
+/* Movements for the file */
+.movements .link { font-size: var(--t14); }
+.chosen li, .pickable { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 10px; min-height: 44px; line-height: 1.3; }
+.movements .thing { width: 34px; height: 42px; background-color: var(--paper); background-repeat: no-repeat; border-radius: 3px; }
+.chosen .icon-button { margin-right: -10px; color: var(--soft); }
+.movements .more { margin: 6px 0 8px; }
+.clips { height: 268px; margin-top: 8px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
+.clips .soft { padding: 10px 0; }
+.pickable { grid-template-columns: 22px 34px 1fr; min-height: 48px; border-radius: 8px; cursor: pointer; }
+.pickable:hover { background: var(--tint); }
+.pickable input { width: 20px; height: 20px; margin: 0; accent-color: var(--solid); }
+
+@media (max-width: 1400px) and (min-width: 1240.02px) { .desk { grid-template-columns: 216px minmax(0, 1fr) 344px; gap: 24px; } }
+@media (max-width: 1240px) and (min-width: 768px) {
+  .desk { grid-template-columns: minmax(0, 1fr) 352px; gap: 24px; padding: 4px 24px 32px; }
+  .parcel { display: none; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .card .mark { min-height: 150px; }
+}
+@media (max-width: 767.98px) {
+  .desk { display: block; padding: 0 16px 32px; }
+  .parcel { display: none; }
+  .open .parcel { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: start; margin-bottom: 20px; }
+  .proof .sheet { padding: 7px; }
+  .proof figcaption { display: none; }
+  .pack { margin: 0; }
+  .cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .card { scroll-margin-top: 70px; }
+  .card .mark { --mi: -8px -11px; min-height: 0; }
+  .card .to { padding: 13px 20px 10px 22px; gap: 2px; }
+  .card .stub { padding: 8px 20px 8px 22px; }
+  .docket { position: static; margin-bottom: 8px; padding: 16px 16px 20px; }
+  .docket h2, .docket h2 + p { display: none; }
+  .docket .choices { margin-top: 0; }
+  .docket .option:first-child { padding-top: 0; border-top: 0; }
+}

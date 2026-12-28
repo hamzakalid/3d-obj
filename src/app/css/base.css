@@ -1,0 +1,125 @@
+/* The casting studio. One rule holds it together: the red pencil marks what is chosen, everything else keeps quiet.
+   Here: colours, type, and the parts every screen is made of. */
+
+@font-face {
+  font-family: 'Alexandria';
+  src: url('../fonts/alexandria-arabic.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+:root {
+  --paper: #6fb3c4; /* theme.js sets it, and the ink that shows on it */
+  --on-paper: #17191b;
+  --wdth: 100; /* how wide the big letters are: as heavy as the person */
+  --display: 'Anybody Variable', 'Alexandria', 'Arial Narrow', sans-serif;
+  --text: 'Atkinson Hyperlegible Next Variable', 'Alexandria', system-ui, sans-serif;
+  --t12: .75rem; --t14: .875rem; --t16: 1rem; --t20: 1.25rem; --t24: 1.5rem; --t32: 2rem;
+  --film: #141516; --film-ink: #eceeed; --film-soft: #b2b7b8; --film-line: #ffffff24; --film-pencil: #ff7a66;
+  --quick: .14s;
+  --loop: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='%23000' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath vector-effect='non-scaling-stroke' stroke-width='2.6' d='M71 6C50 1 22 3 9 11 1 19 2 36 2.5 52 3 74 3 88 11 94 26 99.5 72 99 89 94 97.5 88 98 68 97.5 48 97 26 98 14 88 8 74 3 52 3 34 9'/%3E%3Cpath vector-effect='non-scaling-stroke' stroke-width='1.1' opacity='.7' d='M66 4C46 2.5 20 4 10 13 3.5 24 4 40 3.8 56'/%3E%3C/g%3E%3C/svg%3E");
+  --holes: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 9'%3E%3Crect x='4' y='1' width='10' height='7' rx='2' fill='%23fff' opacity='.82'/%3E%3C/svg%3E");
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --wall: color-mix(in oklab, #e4e7e8, var(--paper) 9%); --floor: color-mix(in oklab, #c3c9cb, var(--paper) 14%);
+  --sheet: #fafbfb; --field: #fff; --ink: #17191b; --soft: #4e5659;
+  --line: rgb(23 25 27 / .12); --rim: rgb(23 25 27 / .5); --tint: rgb(23 25 27 / .06);
+  --pencil: #c4261a; --solid: #17191b; --on-solid: #fff; --stand: #3b4144; --lift: 0 2px 12px rgb(20 28 32 / .07);
+}
+[data-theme='dark'] {
+  color-scheme: dark;
+  --wall: color-mix(in oklab, #272b2e, var(--paper) 13%); --floor: color-mix(in oklab, #1a1d1f, var(--paper) 10%);
+  --sheet: color-mix(in oklab, #303539, var(--paper) 7%); --field: color-mix(in oklab, #1e2124, var(--paper) 5%); --ink: #f1f3f2; --soft: #c0c6c7;
+  --line: rgb(255 255 255 / .14); --rim: rgb(255 255 255 / .5); --tint: rgb(255 255 255 / .08);
+  --pencil: #ff7a66; --solid: #f1f3f2; --on-solid: #17191b; --stand: #0f1112; --lift: inset 0 1px 0 rgb(255 255 255 / .06);
+}
+/* Film is black in both. Anything inside `.on-film` takes its colours. */
+.on-film {
+  --line: var(--film-line); --ink: var(--film-ink); --soft: var(--film-soft); --rim: #ffffff80; --field: #232628; --sheet: var(--film); --tint: #ffffff1f;
+  --pencil: var(--film-pencil); --solid: var(--film-ink); --on-solid: var(--film); color: var(--ink);
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--wall); color: var(--ink); font: 400 var(--t16)/1.5 var(--text); -webkit-text-size-adjust: 100%; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, p, ul, ol, fieldset, legend, figure { margin: 0; padding: 0; border: 0; }
+fieldset { min-width: 0; }
+ul, ol { list-style: none; }
+img { display: block; }
+a { color: inherit; text-underline-offset: 3px; }
+h1, h2 { font-family: var(--display); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: var(--t32); }
+h2 { font-size: var(--t24); font-variation-settings: 'wdth' 110; }
+h3 { font-size: var(--t16); font-weight: 600; line-height: 1.4; }
+:focus-visible { outline: 2px solid var(--pencil); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.unbroken { white-space: nowrap; }
+.soft { color: var(--soft); }
+.small { font-size: var(--t14); }
+.big { font-family: var(--display); font-weight: 600; font-variation-settings: 'wdth' var(--wdth); } /* the words of a person */
+.big:lang(ar) { font-weight: 500; font-variation-settings: normal; }
+
+/* The red pencil: a hand-drawn loop, stretched over whatever was chosen. It shows on `.mark` when a radio button or
+   checkbox just before it is checked, or when it has the class `on`. --mi moves its edges. drawLoop() in dom.js draws it once more. */
+@property --sweep { syntax: '<angle>'; inherits: false; initial-value: 360deg; }
+.mark { position: relative; }
+.mark::after {
+  position: absolute; inset: var(--mi, -3px); z-index: 2; pointer-events: none; background: var(--pencil);
+  mask: var(--loop) 0 0 / 100% 100% no-repeat, conic-gradient(from 20deg, #000 var(--sweep), transparent 0); mask-composite: intersect;
+}
+.mark.on::after, input:checked + .mark::after { content: ''; }
+.mark.just::after { animation: draw .38s ease-out; }
+@keyframes draw { from { --sweep: 0deg; } to { --sweep: 360deg; } }
+
+/* Buttons */
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--sheet); font-weight: 500; white-space: nowrap; transition: background-color var(--quick), border-color var(--quick);
+}
+.button:hover { border-color: var(--rim); }
+.button.solid { background: var(--solid); color: var(--on-solid); border-color: transparent; }
+.button.solid:hover { background: color-mix(in oklab, var(--solid), var(--wall) 18%); }
+.button:disabled { opacity: .45; cursor: default; }
+.icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 10px; background: none; }
+.icon-button:hover { background: var(--tint); }
+.icon-button:disabled { opacity: .35; cursor: default; background: none; }
+.icon-button.on { background: var(--tint); }
+.link { min-height: 44px; padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Order */
+.row { display: flex; align-items: center; gap: 8px; }
+.between { justify-content: space-between; }
+.stack { display: flex; flex-direction: column; gap: 22px; }
+.scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 20px 24px; scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
+.scroll:focus-visible { outline-offset: -2px; }
+
+::placeholder { color: var(--soft); opacity: 1; }
+
+/* Parts that fold away */
+details { border-top: 1px solid var(--line); }
+summary { display: flex; align-items: center; justify-content: space-between; min-height: 52px; font-weight: 600; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary .icon { transition: transform var(--quick); }
+details[open] > summary .icon { transform: rotate(180deg); }
+details > .stack { padding-bottom: 20px; }
+
+/* Film: the contact sheet, the strip along the bottom and the moves share the same stock. .frame and .cell are pictures on it. */
+.film { background-color: var(--film); }
+.holes { height: 16px; background: var(--holes) 0 50% / 18px 9px round no-repeat; }
+.on-paper { background-color: var(--paper); background-image: radial-gradient(70% 60% at 50% 40%, rgb(255 255 255 / .24), transparent), linear-gradient(to top, rgb(255 255 255 / .14), rgb(0 0 0 / .06) 26%, transparent 60%); }
+.cell { position: relative; --mi: -4px; padding: 0; border: 0; background: none; color: inherit; font-size: var(--t14); line-height: 18px; text-align: center; }
+.cell .mark { display: block; }
+.cell .shot { display: block; overflow: hidden; }
+.cell .shot > * { display: block; width: 100%; height: 100%; }
+.cell .name { display: block; overflow: hidden; padding-top: 4px; text-overflow: ellipsis; white-space: nowrap; }
+.cell:not([aria-pressed='true']):hover .shot { outline: 2px solid var(--film-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}

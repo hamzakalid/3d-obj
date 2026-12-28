@@ -1,0 +1,88 @@
+/* The admin's page about the boss: a file on paper, counted with the red pencil. */
+.sheet.boss { width: min(1240px, 100vw - 48px); height: calc(100dvh - 48px); max-width: none; max-height: none; }
+.sheet.boss .sheet-body { padding: 0; overflow: hidden; }
+.desk { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: 100%; border-top: 1px solid var(--line); }
+.desk h3 { outline: 0; }
+.desk-side { display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 18px 22px 22px; border-inline-end: 1px solid var(--line); overflow: hidden auto; scrollbar-width: thin; }
+.desk-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-content: start; gap: 26px 24px; padding: 22px; overflow: hidden auto; scrollbar-width: thin; }
+.desk-now, .desk-sums, .desk-main > .end { grid-column: 1 / -1; }
+.desk-aside { display: grid; align-content: start; gap: 22px; }
+
+.desk .state { display: grid; justify-items: start; gap: 8px; padding: 12px 14px; border-radius: 9px; background: var(--tint); }
+.desk-now { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 4px 20px; }
+.desk-now > div { display: grid; justify-items: start; align-content: start; gap: 6px; }
+.desk-now h1 { font-size: inherit; }
+.portrait { grid-row: span 2; width: 148px; height: auto; border: 5px solid #fffefb; box-shadow: 0 1px 4px rgb(20 20 10 / .35); rotate: -1.4deg; background: #cfd6d6; }
+.away .portrait { filter: grayscale(1); }
+.thought { margin: 4px 0 0; font: 600 var(--t20)/1.35 var(--display); font-stretch: 98%; text-wrap: pretty; }
+.thought:dir(rtl) { line-height: 1.6; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; padding-top: 8px; align-content: start; }
+.facts dt { color: var(--soft); font-size: var(--t14); line-height: 1.6; }
+
+.desk-sums { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 36px; padding: 14px 0; border-block: 1px solid var(--line); }
+.tally { min-width: 110px; }
+.tally b { font: 750 var(--t34)/1 var(--display); font-stretch: 112%; }
+.strokes { display: block; max-width: 100%; height: auto; margin-top: 4px; fill: none; stroke: var(--pencil); stroke-width: 2.3; stroke-linecap: round; }
+[dir='rtl'] .strokes { scale: -1 1; }
+.desk .has { flex: 1 1 100%; }
+
+.desk-map { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.desk-map canvas { width: 100%; height: 280px; border-radius: 9px; }
+.desk-map .map-tools { position: absolute; top: 8px; right: 8px; left: auto; bottom: auto; display: flex; flex-direction: column; gap: 6px; }
+.desk-map .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+
+.desk .rows > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+.desk .rows > li:first-child { border-top: 0; }
+.desk .rows > li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.desk .rows .none, .desk .thread .none { color: var(--soft); }
+.desk .rows .icon-button { margin-block: -6px; }
+.desk .rows .kill b { color: var(--pencil); }
+.desk-deals .done p:first-child, .desk-deals .off p:first-child { color: var(--soft); }
+.desk-deals .off p:first-child { text-decoration: line-through; }
+.desk progress { appearance: none; display: block; width: 100%; height: 6px; margin-top: 6px; border: 0; border-radius: 3px; background: var(--line); overflow: hidden; }
+.desk progress::-webkit-progress-bar { background: var(--line); }
+.desk progress::-webkit-progress-value { background: var(--pencil); }
+.desk progress::-moz-progress-bar { background: var(--pencil); }
+.desk-records .seg { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 6px -10px; }
+.desk-records .seg label { cursor: pointer; }
+.desk-records .seg .mark { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 14px; font-weight: 550; }
+.desk-records .seg small { color: var(--soft); font-weight: 400; }
+.desk-records .seg input:focus-visible + .mark { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 9px; }
+
+.desk-phone { display: flex; flex-direction: column; gap: 10px; flex: 1 0 auto; min-height: 320px; }
+.desk .thread { flex: 1 1 200px; min-height: 150px; max-height: 46vh; overflow: hidden auto; display: flex; flex-direction: column; gap: 10px; padding: 2px; scrollbar-width: thin; }
+.desk .thread li { max-width: 88%; overflow-wrap: anywhere; }
+.desk .thread li p:first-child { padding: 8px 12px; border-radius: 9px; background: var(--tint); }
+.desk .thread .admin { align-self: flex-end; }
+.desk .thread .admin p:first-child { background: var(--enamel); color: var(--on-enamel); }
+.desk .thread .admin p:last-child { text-align: end; }
+.desk .thread .none { max-width: none; }
+.desk .thread .none p { padding: 0; background: none; }
+.desk-phone form { display: grid; gap: 8px; }
+.desk-phone form .label { padding: 0; }
+.desk-phone .field textarea { min-height: 62px; padding: 9px 14px; resize: none; }
+.desk-phone .button.enamel { min-height: 48px; }
+.gifts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: -6px; }
+.gifts .button { padding: 0 13px; }
+.desk .mind { display: grid; justify-items: start; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.desk .mind .field { width: 100%; }
+.desk .mind .trouble { color: var(--pencil); }
+
+/* On its own page */
+.boss-page { position: fixed; inset: 0; background: var(--sheet); color: var(--ink); padding: var(--in-t) var(--in-r) var(--in-b) var(--in-l); }
+.boss-page .desk { max-width: 1400px; margin: 0 auto; border: 0; }
+
+@media (max-width: 1019.98px) { .desk-main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 759.98px) {
+  .sheet.boss { width: 100vw; height: 100dvh; border-radius: 0; padding: var(--in-t) var(--in-r) var(--in-b) var(--in-l); }
+  .desk { display: flex; flex-direction: column; overflow: hidden auto; }
+  .desk-side, .desk-main, .desk-aside { display: contents; }
+  .desk > * > *, .desk-aside > * { margin: 0 16px; }
+  .desk .state { order: 0; margin-top: 14px; } .desk-now { order: 1; padding-top: 14px; } .desk-sums { order: 2; } .desk-phone { order: 3; min-height: 0; flex: none; } .desk .mind { order: 4; } .desk-deals { order: 5; } .desk-records { order: 6; } .desk-map { order: 7; } .desk-main > .end { order: 8; padding-bottom: 24px; }
+  .desk { gap: 20px; }
+  .desk-records .seg .mark { padding: 0 10px; }
+  .desk .thread { flex: none; max-height: 300px; min-height: 0; }
+  .desk-now { grid-template-columns: 92px minmax(0, 1fr); column-gap: 14px; }
+  .portrait { grid-row: auto; width: 92px; border-width: 4px; }
+  .facts { grid-column: 1 / -1; }
+}

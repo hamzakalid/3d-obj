@@ -1,0 +1,131 @@
+/* What is special to each panel: Clothes, Hair, Face, Body with the chart on the paper, Moves, Backdrop. */
+.panel .top { padding: 0 20px; }
+.panel .nothing { padding: 12px 4px; }
+.wrap { flex-wrap: wrap; }
+.wardrobe, .heads, .moving { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+
+/* Clothes */
+.wearing { display: flex; gap: 8px; margin: 8px -2px 0; padding: 4px 2px 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
+.worn { position: relative; display: flex; flex: 1 0 80px; flex-direction: column; max-width: 112px; text-align: center; }
+.worn:nth-last-child(n + 5), .worn:nth-last-child(n + 5) ~ .worn { flex: 0 0 72px; } /* the fifth looks out from behind the edge */
+.worn .view .thing { width: 72px; margin: 0 auto 4px; aspect-ratio: 4 / 5; }
+.worn .off { position: absolute; right: -6px; top: -8px; color: var(--soft); }
+.worn .off .icon { border-radius: 50%; background: color-mix(in oklab, var(--sheet) 84%, transparent); }
+.worn p { font-size: var(--t14); line-height: 1.3; text-wrap: balance; }
+.dots { display: flex; justify-content: center; margin-top: auto; }
+.dots:has(:nth-child(3)) { margin-inline: -6px; }
+.dot { flex: 0 1 44px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; --mi: 4px; }
+.dot i { width: 24px; height: 24px; border: 1px solid var(--rim); border-radius: 50%; background: var(--c); }
+.dyed { position: relative; isolation: isolate; }
+.dyed i, .dyed b { position: absolute; inset: 0; background-repeat: no-repeat; }
+.dyed i { filter: grayscale(1) brightness(var(--bright)) contrast(.92); }
+.dyed b { background: var(--c); mask-repeat: no-repeat; mix-blend-mode: multiply; }
+.colours { margin-top: 10px; padding: 8px 14px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+.colours .swatches { margin: 0 -12px; }
+.colours .link { min-width: 44px; margin: -6px 0; text-align: end; }
+.wardrobe .search { margin-top: 12px; }
+.store { display: grid; flex: 1; grid-template-columns: 126px minmax(0, 1fr); min-height: 0; margin-top: 14px; padding-left: 10px; border-top: 1px solid var(--line); }
+.store > .field { min-height: 0; padding: 10px 0 16px; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.store .seg { flex-direction: column; margin: 0; }
+.store .opt .mark { --mi: 1px 0; display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 10px; font-size: var(--t14); line-height: 1.2; white-space: normal; }
+.store small { font-size: var(--t12); font-weight: 400; }
+.store > .field:last-child { padding: 12px 12px 20px 6px; border-left: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--rim) transparent; }
+.store .items { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+
+/* Face */
+.features { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.features .top { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.features .top > .field:first-child { font-size: 1.0625rem; }
+.features .top > .field + .field { font-size: var(--t14); }
+.features .top > .field + .field .mark { min-height: 40px; padding: 0 8px; }
+.features .items { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); margin: 0 -6px; }
+.features .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--paper), var(--sheet) 55%); }
+.features .folds { margin-top: 0; }
+.features .folds.inner { margin: 0 0 0 14px; }
+
+/* Hair */
+.heads .items { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); margin: 0 -4px; }
+.heads .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--paper), var(--sheet) 55%); }
+.heads .search { margin: 6px 0 12px; }
+.heads h3 { margin-bottom: 6px; }
+.heads .between h3 { margin: 0; }
+
+.folds { margin-top: 20px; }
+
+/* Moves */
+.moving .top { padding-bottom: 4px; }
+.moving .seg { margin-top: 6px; font-size: var(--t14); }
+.moving .opt .mark { padding: 0 8px; }
+.moving .items { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
+.moving .item .mark { padding: 0 0 4px; --mi: -4px; }
+.moving .item:hover .mark { background: none; }
+.moving .item:hover .thing { outline: 2px solid var(--film-ink); }
+.moving .thing { background-color: var(--paper); }
+.moving .foot { padding: 6px 20px 10px; border-top: 1px solid var(--line); }
+.moving .foot .deck { display: none; }
+
+/* Body: the numbers and the handle of the chart that is printed on the paper */
+.chart { color: var(--on-paper); }
+.chart i { position: absolute; left: calc(var(--from) + 16px); top: 0; padding: 0 2px; font: 500 var(--t14)/18px var(--text); font-variant-numeric: tabular-nums; transform: translateY(calc(var(--y) - 19px)); }
+/* Left of the view tools, where those are beside it. */
+.height { position: absolute; left: min(var(--to) - 158px, 100% - 220px); top: 0; width: 150px; height: 44px; padding: 0; border: 0; background: none; cursor: ns-resize; touch-action: none; pointer-events: auto; transform: translateY(calc(var(--y) - 22px)); }
+.height span { position: absolute; right: 0; top: 7px; padding: 4px 10px; border-radius: 7px; background: #c4261a; color: #fff; font-size: var(--t14); font-weight: 600; line-height: 22px; white-space: nowrap; }
+
+/* Backdrop: rolls of paper on two rods, and the person in every light */
+.backdrop legend { display: flex; justify-content: space-between; width: 100%; padding-bottom: 6px; }
+.backdrop legend .soft { font-weight: 400; }
+.rack { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding-top: 8px; }
+.rack::before { content: ''; position: absolute; left: -6px; right: -6px; top: 12px; height: 4px; border-radius: 2px; background: var(--stand); }
+.rack .roll { position: relative; height: 82px; }
+.rack input, .lights input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.rack .mark {
+  --mi: -5px -1px -7px; --sheen: linear-gradient(rgb(255 255 255 / .2), rgb(255 255 255 / .32) 3px, transparent 7px, rgb(0 0 0 / .3) 13px, rgb(0 0 0 / .1) 14px, transparent 22px);
+  display: block; width: 34px; max-width: calc(100% - 6px); height: 56px; margin: 0 auto; border: 1px solid rgb(0 0 0 / .12); border-radius: 2px 2px 1px 1px; background: var(--sheen), var(--c); transition: height .2s ease-out;
+}
+.roll:hover .mark { height: 62px; }
+.roll input:checked + .mark, .roll.own .mark { height: 72px; }
+.rack .mix { background: var(--sheen), linear-gradient(#c4261a, #e8a93a 30%, #5f8f5a 55%, #3f7fb5 78%, #8a5fb0); }
+.roll.own .mix { background: var(--sheen), var(--c); }
+.roll.own .mark::after { content: ''; }
+.roll input:focus-visible + .mark, .light input:focus-visible + .mark { outline: 2px solid var(--pencil); outline-offset: 4px; }
+.lights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+.light { position: relative; font-size: var(--t14); text-align: center; }
+.light .mark { --mi: -5px; display: block; margin-bottom: 5px; aspect-ratio: 1; }
+.light .shot { display: block; height: 100%; overflow: hidden; border-radius: 8px; }
+.light canvas { display: block; width: 100%; height: 100%; }
+.light:hover .shot { outline: 2px solid var(--rim); }
+.light input:checked ~ span { font-weight: 600; }
+
+/* Dark clothes would vanish on the dark sheet. */
+[data-theme='dark'] .wardrobe .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--sheet), #fff 26%); }
+
+@media (max-width: 1180px) and (min-width: 768px) {
+  .store { grid-template-columns: 116px minmax(0, 1fr); }
+  .moving .items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 559.98px), (max-width: 767.98px) and (min-height: 480.02px), (max-height: 560px) {
+  .panel .top { padding: 0 16px; }
+  .wardrobe { overflow: auto; overscroll-behavior: contain; }
+  .store { display: block; flex: none; padding: 0; }
+  .store > .field { overflow: visible; }
+  .store > .field:first-child { position: sticky; top: 0; z-index: 3; padding: 0; border-bottom: 1px solid var(--line); background: var(--sheet); }
+  .store > .field:last-child { padding: 10px 10px 20px; border: 0; }
+  .store .seg, .moving .seg, .features .top .seg { flex-flow: row nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .store .seg { padding: 0 6px; }
+  .store .opt .mark { white-space: nowrap; }
+  .moving .search, .heads .search, .wardrobe .search { position: absolute; top: 4px; left: min(7.25rem, 58%); right: 54px; margin: 0; }
+  .heads .search { left: min(5.5rem, 58%); }
+  .wardrobe .search { left: min(8.5rem, 58%); }
+  /* Little room: one row of colours, so that the styles can be seen below it. */
+  .heads .scroll > .stack { gap: 8px; }
+  .heads .stack > .field:first-child > legend { position: absolute; clip-path: inset(50%); }
+  .heads .stack > .field:first-child > .swatches { display: flex; margin: 0 -16px; padding: 0 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .heads .stack > .field:first-child .sw { flex: 0 0 44px; }
+  .moving .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 12px 4px 8px; }
+  .moving .foot .deck { display: flex; flex: none; width: auto; gap: 0; }
+  .moving .foot small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .moving .switch { flex: 1 1 min-content; justify-content: flex-end; gap: 8px; font-size: var(--t14); line-height: 1.25; }
+  .chart i { left: calc(var(--from) + 8px); }
+  .height { left: min(var(--to) - 112px, 100% - 158px); }
+}
+@media (max-height: 560px) { .moving .items { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

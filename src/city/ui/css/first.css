@@ -1,0 +1,97 @@
+/* The first screen: a paper map of the town with whoever was picked standing on its square, until the town itself is there. */
+.draft { position: fixed; inset: 0; z-index: 1; overflow: hidden; background: #fffdf8; transition: opacity .9s ease; perspective: 1500px; }
+:root[data-hour='night'] .draft { background: #1b1e20; }
+.draft.gone { opacity: 0; pointer-events: none; }
+.draft .table { position: absolute; left: var(--fx); top: var(--fy); transform-origin: 0 0; transform: rotateX(58deg); }
+.draft canvas { position: absolute; left: 0; top: 0; translate: -50% -50%; mask-image: linear-gradient(to bottom, transparent 4%, #000 38%); }
+.draft .figure { position: absolute; left: var(--fx); top: var(--fy); translate: -50% -96.73%; }
+.draft .figure.new { animation: stand .3s ease-out; }
+@keyframes stand { from { opacity: 0; } }
+
+.cut { display: block; background-image: url('/city/people/who.webp'); background-repeat: no-repeat; background-size: calc(var(--sw) * var(--px)) auto; background-position: calc(var(--x) * -1 * var(--px)) calc(var(--y) * -1 * var(--px)); }
+
+.first { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.first > * { pointer-events: auto; }
+.first .top { position: absolute; inset: calc(18px + var(--in-t)) calc(20px + var(--in-r)) auto calc(20px + var(--in-l)); display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+.first .top > * { pointer-events: auto; }
+.first .top .button { min-width: 44px; border: 0; background: var(--dim); color: var(--light); }
+.first .top .button:hover { background: rgb(18 21 23 / .9); }
+
+.panel { position: absolute; display: flex; flex-direction: column; gap: 14px; width: clamp(412px, 33vw, 540px); inset-block: auto calc(20px + var(--in-b)); inset-inline-start: 20px; max-height: calc(100% - 104px - var(--in-t) - var(--in-b)); padding: 22px; overflow: hidden auto; scrollbar-width: thin; border-radius: 12px; background: var(--sheet); box-shadow: var(--lift); }
+[dir='ltr'] .panel { left: calc(20px + var(--in-l)); }
+[dir='rtl'] .panel { right: calc(20px + var(--in-r)); }
+.about { font-size: var(--t14); text-wrap: pretty; }
+.panel.brief .about { display: none; }
+.panel h1 { outline: 0; font-size: clamp(1.5rem, 1.1rem + 1.05vw, 2.25rem); font-stretch: 108%; }
+
+.faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.faces label, .faces button { --w: 66px; position: relative; display: block; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.faces .mark { display: block; --mi: -4px; }
+.face { display: grid; place-items: center; width: 100%; aspect-ratio: 5 / 6; overflow: hidden; border-radius: 6px; background-color: #cfd9d8; }
+:root[data-hour='night'] .face { background-color: #55605f; }
+.face.cut { display: block; }
+.face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+.face.by { align-content: center; gap: 3px; background: none; border: 1px dashed var(--rim); }
+.face.by small { font-size: .75rem; line-height: 1.1; }
+.faces label:hover .face, .faces button:hover .face { filter: brightness(1.05); }
+.faces input:focus-visible + .mark { outline: 2px solid var(--ink); outline-offset: 5px; border-radius: 4px; }
+.faces.kept { display: flex; overflow: auto hidden; padding: 5px; margin: -5px; scrollbar-width: thin; }
+.faces.kept label { flex: none; width: 60px; }
+.faces.kept small { display: block; padding-top: 4px; font-size: .75rem; line-height: 1.2; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.words { position: relative; }
+.words .field.mark { --mi: -6px; }
+.words .field .button { min-height: 40px; margin: 0 3px; padding: 0 14px; border: 0; background: var(--tint); }
+.words .notes { padding-top: 6px; font-size: var(--t14); color: var(--soft); }
+.bring { display: grid; gap: 8px; }
+.wrong { color: var(--pencil); font-size: var(--t14); }
+.go { display: grid; gap: 8px; }
+.go .button.enamel { position: relative; width: 100%; overflow: hidden; }
+.pair { display: grid; gap: 14px; }
+.state { display: flex; align-items: center; gap: 10px; min-height: 20px; margin: -4px 0 -12px; font-size: var(--t14); color: var(--soft); }
+.state i { flex: 1; height: 2px; background: linear-gradient(var(--pencil), var(--pencil)) no-repeat 0 0 / calc(var(--part, 0) * 100%) 100%, var(--line); transition: background-size .5s ease; }
+[dir='rtl'] .state i { background-position: 100% 0, 0 0; }
+.panel.brief .pick { display: none; }
+.panel:not(.brief) .rather { display: none; }
+.panel.brief .go { grid-template-columns: auto 1fr; }
+.panel.brief .rather { min-height: 100%; }
+.panel .pick { flex: 0 1 auto; display: grid; grid-auto-rows: max-content; gap: 14px; min-width: 0; min-height: 96px; margin: -6px; padding: 6px; overflow: hidden auto; scrollbar-width: thin; } /* scrolls when there is no room for all of it: the way in stays in sight */
+.panel > :not(.pick) { flex: none; }
+
+/* Tall windows: the person above, the panel along the bottom. */
+@media (max-aspect-ratio: 1/1) {
+  .panel { inset-inline: 0 !important; bottom: 0; width: auto; max-width: 760px; max-height: 62%; margin: 0 auto; padding: 18px 20px calc(18px + var(--in-b)); border-radius: 14px 14px 0 0; }
+  .faces:not(.kept) { grid-template-columns: repeat(9, 1fr); }
+}
+/* Phones, and laptops whose window is low: name and way in side by side, so that nothing above them is cut off. */
+@media (max-width: 599.98px), (max-height: 779.98px) {
+  .pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: end; }
+  .pair input { padding-inline-end: 0; } /* a long name needs it */
+  .panel.brief .pair { grid-template-columns: none; }
+  .go .button.enamel { padding: 0 8px; font-size: var(--t16); }
+}
+/* Small laptops: closer together and without the sentence at the top, for the field to describe somebody. */
+@media (max-height: 699.98px) {
+  .about { display: none; }
+  .panel { gap: 10px; padding-block: 16px; }
+  .panel .pick { gap: 10px; }
+}
+/* Phones, upright or lying: one row of people that goes on to the side. */
+@media (max-width: 599.98px), (max-height: 559.98px) {
+  .panel { gap: 10px; padding: 14px 16px calc(14px + var(--in-b)); }
+  .panel .pick { gap: 10px; margin-inline: -16px; padding-inline: 16px; }
+  .panel h1 { font-size: var(--t20); }
+  .faces:not(.kept) { display: flex; gap: 8px; margin: -5px -16px; padding: 5px 16px; overflow: auto hidden; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .faces:not(.kept) > * { flex: none; width: 60px; }
+  .button.enamel { min-height: 52px; }
+  .first .top { inset: calc(12px + var(--in-t)) calc(14px + var(--in-r)) auto calc(14px + var(--in-l)); }
+  .first .plate { font-size: var(--t16); }
+}
+@media (max-height: 559.98px) and (min-aspect-ratio: 1/1) {
+  .panel { width: min(52vw, 440px); inset-block: 0 0; max-height: none; border-radius: 0; padding-block: calc(12px + var(--in-t)) calc(12px + var(--in-b)); }
+  [dir='ltr'] .panel { left: 0; padding-left: calc(16px + var(--in-l)); }
+  [dir='rtl'] .panel { right: 0; padding-right: calc(16px + var(--in-r)); }
+  [dir='ltr'] .first .top { left: calc(min(52vw, 440px) + 14px); }
+  [dir='rtl'] .first .top { right: calc(min(52vw, 440px) + 14px); }
+  .panel:has(h1:focus) { outline: 0; }
+}

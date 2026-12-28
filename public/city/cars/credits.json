@@ -1,0 +1,30 @@
+[
+ {
+  "id": "bicycle",
+  "title": "Bicycle",
+  "author": "made here",
+  "licence": "CC0-1.0",
+  "address": ""
+ },
+ {
+  "id": "bus, van",
+  "title": "Generic civil service vehicles pack",
+  "author": "Comrade1280; cabin, plates, lettering and levels made here",
+  "licence": "CC-BY-4.0",
+  "address": "https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465"
+ },
+ {
+  "id": "compact, hatchback, minivan, saloon, suv, taxi",
+  "title": "Generic passenger car pack",
+  "author": "Comrade1280; cabin, plates, lettering and levels made here",
+  "licence": "CC-BY-4.0",
+  "address": "https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5"
+ },
+ {
+  "id": "signs",
+  "title": "Lettering on plates, taxi, van and bus",
+  "author": "made here with Barlow Semi Condensed and Noto Kufi Arabic",
+  "licence": "OFL-1.1",
+  "address": "https://github.com/google/fonts"
+ }
+]
