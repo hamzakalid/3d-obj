@@ -4,6 +4,7 @@ import {Solids} from '../../src/city/core/solids.js';
 import {crash, glass, gravel} from '../../src/city/sound/made.js';
 import {Crashes, dent, DENTS} from '../../src/city/traffic/damage.js';
 import {Handling} from '../../src/city/traffic/handling.js';
+import {Knocks} from '../../src/city/traffic/knock.js';
 import {Springs} from '../../src/city/traffic/springs.js';
 import {Victims} from '../../src/city/traffic/victims.js';
 
@@ -54,4 +55,16 @@ test('fast cars hit whoever does not jump aside, slow ones stop, and nobody is h
   };
   const fast = run(15, [0, 14]); assert.equal(fast.p.doing, 'hurt'); assert.ok(fast.scared, 'was warned'); assert.ok(fast.told.includes('struck')); assert.ok(fast.v > 8, 'the car goes on');
   assert.equal(run(5, [0, 14]).p.doing, undefined, 'stops when slow'); assert.equal(run(15, [0, 22], [0, 30]).p.doing, undefined, 'stops beside the mosque');
+});
+
+test('a bin rolls away, a lamp post falls only when it is hit hard', () => {
+  const run = (model, speed) => {
+    const solids = new Solids(() => 0), items = [{model, x: 0, y: 0, z: 12}], herd = {items, data: Float32Array.from([0, 0, 12, 1, 0, 0, 0, 1, 0, 0, 0, 0])}, traffic = {city: {solids, plan: {ground: () => 0}, tell() {}, world: {things: {herd}}}, seen: () => false}, knocks = new Knocks(traffic);
+    solids.add({at: [0, 12], r: .2, from: -.5, to: 3, tag: 'thing'}); knocks.update(0); const h = new Handling(solids, SALOON).put(.3, 0, 0, 0); h.speed = speed;
+    for (let t = 0; t < 5; t += 1 / 30) { h.update(1 / 30, {gas: .4}, {top: speed}); knocks.update(1 / 30); } const state = {z: h.z, count: solids.count, data: [...herd.data], rests: [...knocks.down].map(t => t.rests)};
+    for (let t = 0; t < 110; t++) knocks.update(1); return {...state, after: solids.count, home: herd.data[2]};
+  };
+  const bin = run('bin', 10), post = run('lamp_street', 14), slow = run('lamp_street', 5);
+  assert.ok(bin.z > 25 && bin.count === 0 && bin.data[2] > 13, JSON.stringify(bin)); assert.ok(Math.abs(bin.data[7] - Math.SQRT1_2) < .01 && bin.rests[0], 'lies'); assert.ok(bin.after === 1 && bin.home === 12, 'and stands again later');
+  assert.ok(post.count === 0 && post.z > 14 && post.data[2] < 16); assert.ok(slow.count === 1 && slow.z < 11, 'holds'); assert.ok([...bin.data, ...post.data].every(Number.isFinite));
 });

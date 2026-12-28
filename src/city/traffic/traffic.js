@@ -10,6 +10,7 @@ import {Fleet} from './fleet.js';
 import {Flow} from './flow.js';
 import {dryLand} from './handling.js';
 import {makeOf, paintOf, parkedCars, sizesOf} from './kinds.js';
+import {Knocks} from './knock.js';
 import {loadModels} from './models.js';
 import {Shared} from './shared.js';
 
@@ -25,7 +26,7 @@ export const NAMES = {
 };
 
 export class Traffic {
-  constructor(city) { Object.assign(this, {city, cars: new Map(), moving: [], ready: false, crashes: new Crashes(this)}); }
+  constructor(city) { Object.assign(this, {city, cars: new Map(), moving: [], ready: false, crashes: new Crashes(this), knocks: new Knocks(this)}); }
 
   async init() {
     const {city} = this, {plan, level, play, scene, files} = city;
@@ -144,7 +145,7 @@ export class Traffic {
     }
 
     const boss = city.boss?.body; if (boss?.handling && this.crashes.own(boss.car, boss.handling) > 2.5) this.effects.crash(boss.car, boss.handling.blow);
-    this.crashes.update(dt);
+    this.crashes.update(dt); this.knocks.update(dt);
 
     // What one can bump into: cars that drive are solid only close to the player. The player's own as well, so that nobody walks into its side; Drive takes that away before it moves on.
     const reach = mine ? 26 : 6;

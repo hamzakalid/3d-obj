@@ -176,7 +176,7 @@ export class Handling {
     if (!clear && this.inside()) { const {good} = this; Object.assign(this, good); this.speed *= -.2; this.side = this.spin = 0; } else this.good = {x: this.x, z: this.z, heading: this.heading};
   }
   /** What can be moved at a place that was touched. */
-  meets(x, z) { let one = null; this.solids.near(x - .3, z - .3, x + .3, z + .3, s => { if (!s.strike) return false; one = s; return true; }); return one; }
+  meets(x, z) { let one = null; this.solids.near(x - .3, z - .3, x + .3, z + .3, s => { if (!s.strike || s.to <= this.y + STEP || s.holds > Math.hypot(this.speed, this.side)) return false; one = s; return true; }); return one; }
   /** The deepest thing between the round pieces: posts, trunks and the corners of walls. */
   pierced(dx, dz) {
     const {solids, size: {long, wide, high}, y} = this, reach = Math.hypot(long, wide) / 2; let best = null;
