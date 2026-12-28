@@ -14,18 +14,24 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Loads what a hair item needs: {...item, pak, maps}. */
 export async function loadHair(library, item) {
   const path = `hair/${item.id}.pak`, pak = await library.pak(path);
+  const relief = new Set(pak.meta.groups.map(g => g.normal));
   const maps = await Promise.all(pak.meta.images.map(async (image, i) => {
+    if (relief.has(i)) return reliefMap(await packedImage(pak, image, {colorSpaceConversion: 'none'}));
     const strands = await library.once(`${path} strands ${i}`, async () => readStrands(await packedImage(pak, image)));
     return dye(strands, item.color ?? '#2b1d14');
   }));
   return {...item, pak, maps};
 }
 
+/** The bumps of braids and the like, as a normal map. */
+function reliefMap(bitmap) {
+  return Object.assign(new THREE.Texture(bitmap), {flipY: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+    minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8, needsUpdate: true});
+}
+
 /** Lightness and alpha of every pixel of a strand picture. */
 function readStrands(bitmap) {
-  const {width, height} = bitmap, canvas = document.createElement('canvas');
-  Object.assign(canvas, {width, height});
-  const g = canvas.getContext('2d', {willReadFrequently: true});
+  const {width, height} = bitmap, g = new OffscreenCanvas(width, height).getContext('2d', {willReadFrequently: true});
   g.drawImage(bitmap, 0, 0);
   bitmap.close();
   const {data} = g.getImageData(0, 0, width, height), light = new Uint8Array(width * height), alpha = new Uint8Array(width * height);
@@ -39,7 +45,7 @@ function dye({width, height, light, alpha}, color) {
   const base = new THREE.Color(color), hsl = base.getHSL({}, THREE.SRGBColorSpace);
   const warm = hsl.h > .04 && hsl.h < .2 && hsl.s > .08, grey = Math.max(0, 1 - hsl.s * 6);
   const dark = new THREE.Color().setHSL(warm ? hsl.h * .72 : hsl.h, Math.min(1, hsl.s * 1.12), hsl.l * (.24 + .3 * hsl.l + .12 * grey * hsl.l), THREE.SRGBColorSpace);
-  const pale = new THREE.Color().setHSL(hsl.h, hsl.s * .86, Math.min(1, hsl.l * 1.22 + .035), THREE.SRGBColorSpace);
+  const pale = new THREE.Color().setHSL(hsl.h, hsl.s * .86, Math.min(1, hsl.l * (1.25 - .2 * hsl.l) + .035), THREE.SRGBColorSpace);
   // The stage's tone mapping takes away a few percent of grey, which would turn dark browns orange.
   for (const c of [dark, base, pale]) {
     const low = Math.min(c.r, c.g, c.b), veil = .7 * (low < .04 ? Math.sqrt(low / 6.25) - low : .04);
@@ -85,8 +91,11 @@ class Dome {
     this.r[i] = this.pick(this.r[i], r);
   }
 
-  /** Fills gaps from their neighbours, then evens out steps. */
+  /** Fills gaps from their neighbours, then evens out steps. `known`: 1 where there were points, 0 far from any. */
   finish() {
+    this.known = new Dome(this.centre, true);
+    this.r.forEach((r, i) => { if (r !== this.none) this.known.r[i] = 1; });
+    this.known.soften(2);
     for (let round = 0; round < 5; round++) {
       const from = this.r.slice();
       for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
@@ -101,6 +110,13 @@ class Dome {
       }
     }
     return this;
+  }
+
+  soften(rounds) {
+    for (; rounds; rounds--) {
+      const from = this.r.slice(), at = (i, j) => from[clamp(j, 0, H - 1) * W + (i + W) % W];
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) this.r[j * W + i] = (at(i, j) * 2 + at(i + 1, j) + at(i - 1, j) + at(i, j + 1) + at(i, j - 1)) / 6;
+    }
   }
 
   /** Takes the innermost of each cell and its neighbours, so nothing between them is missed. */
@@ -198,17 +214,19 @@ export class Hair {
     for (const v of skin) for (let k = 0; k < 3; k++) centre[k] += (V[v * 3 + k] - T[v * 3 + k]) / skin.length;
     const usual = model.headDomes ??= headDomes(model, T, CENTRE), own = headDomes(model, V, centre), hat = capped ? hatDome(this.human, centre) : null;
     for (let o = 0; o < P.length; o += 3) {
-      const fade = clamp((P0[o + 1] - 1.48) / .06, 0, 1);
+      if (P0[o + 1] < 1.48) continue;
+      const [u0, v0, r0] = usual[0].place(P0[o], P0[o + 1], P0[o + 2]);
+      const fade = clamp((P0[o + 1] - 1.48) / .06, 0, 1) * clamp(usual[0].known.at(u0, v0) * 2 - 1, 0, 1); // the domes say nothing about the neck
       if (!fade) continue;
-      const [u0, v0, r0] = usual[0].place(P0[o], P0[o + 1], P0[o + 2]), [u, v, r] = own[0].place(P[o], P[o + 1], P[o + 2]);
+      const [u, v, r] = own[0].place(P[o], P[o + 1], P[o + 2]);
       let to = r;
       for (let d = 0; d < 2; d++) {
         const gap = r0 - usual[d].at(u0, v0), out = own[d].at(u, v) + clamp(gap, .002, .008) - r;
         if (out > 0) to = Math.max(to, r + out * clamp(1 + gap / .005, 0, 1)); // hair under or behind the ear stays there
       }
       if (hat) {
-        const skin = own[0].at(u, v), room = Math.max(.0015, hat.at(u, v) - .003 - skin), x = (to - skin) / room;
-        const ear = Math.min(to, own[1].at(u, v) + .003, hat.at(u, v) - .004);
+        const skin = own[0].at(u, v), room = Math.max(.0015, hat.at(u, v) - .005 - skin), x = (to - skin) / room;
+        const ear = Math.min(to, own[1].at(u, v) + .003, hat.at(u, v) - .005);
         if (x > .5) to = Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x)));
       }
       const s = 1 + (clamp(to - r, -.4, .03) * fade) / r;
@@ -219,8 +237,8 @@ export class Hair {
 
   /** Materials, and shading per vertex: darker between locks and at the roots, lighter at the tips. */
   paint() {
-    const {geometry, item: {pak, maps}} = this, {tone} = pak.arrays, {groups} = pak.meta, n = geometry.attributes.position.count;
-    if (tone) {
+    const {geometry, item: {pak, maps, color}} = this, {tone} = pak.arrays, {groups} = pak.meta, n = geometry.attributes.position.count;
+    if (tone && !geometry.attributes.color) { // the same for every colour
       const shade = new Uint8Array(n * 3);
       for (let i = 0; i < n; i++) {
         const l = (.3 + .7 * tone[i * 2] / 255) * (.72 + .28 * Math.sqrt(tone[i * 2 + 1] / 255));
@@ -228,15 +246,18 @@ export class Hair {
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3, true));
     }
+    // light hair shows less of the sky, which would turn its shaded side grey
+    const {r, g, b} = new THREE.Color(color ?? '#000'), sheen = 1 - .55 * Math.min(1, 2 * (.3 * r + .6 * g + .1 * b));
     const make = (g, soft) => {
       const map = maps[g.image], gain = Math.min(1, 1.15 * map.userData.top), gloss = g.gloss ?? 1;
       return new THREE.MeshPhysicalMaterial({
         color: new THREE.Color(gain, gain, gain), map, vertexColors: !!tone, side: THREE.DoubleSide,
         // a high ior with little intensity: bright highlights, but no grey sheen at grazing angles
-        roughness: .85 - .4 * gloss, ior: 1.45 + .4 * gloss, specularIntensity: .3 + .25 * gloss, specularColorMap: map, bumpMap: map, bumpScale: .4,
+        roughness: .85 - .4 * gloss, ior: 1.45 + .4 * gloss, specularIntensity: (.3 + .25 * gloss) * sheen, specularColorMap: map,
+        ...(g.normal === undefined ? {bumpMap: map, bumpScale: .4} : {normalMap: maps[g.normal]}),
         // what lies on the skin wins over it, however the face is curved
         ...(g.soft ? {polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4} : {}),
-        ...(soft ? {transparent: true, depthWrite: false, alphaTest: .02, forceSinglePass: true} : {alphaTest: g.cut})
+        ...(soft ? {transparent: true, depthWrite: false, alphaTest: g.soft ? .02 : .25, forceSinglePass: true} : {alphaTest: g.cut})
       });
     };
     // The body of the hair is solid; its soft edges are blended over it in a second pass.
@@ -270,6 +291,22 @@ export class Hair {
     this.swing = new Swing(chains, bodyBalls(human, V, chains, headAt));
     this.matrices = rig.bones.map(b => b.matrixWorld.elements);
     return this.skeleton = rig.skeleton(bones, inverses);
+  }
+
+  /** Moves the swinging parts along with a body that changed its shape. The mesh itself is moved in build.js. */
+  refit(V) {
+    if (!this.swing) return;
+    const {human: {model, rig, joints: J}, swing: {chains, rest}, skeleton} = this, T = model.a.position, h = HEAD_BONE * 3;
+    let n = rig.bones.length;
+    this.item.pak.meta.chains.forEach((c, i) => {
+      const {from, bones} = chains[i], a = c.bones[0].anchor * 3;
+      c.bones.forEach(({pos}, j) => {
+        const at = pos.map((p, k) => p + V[a + k] - T[a + k]), o = (from + j) * 3;
+        for (let k = 0; k < 3; k++) rest[o + k] = at[k] - J[h + k];
+        skeleton.boneInverses[n++].makeTranslation(-at[0], -at[1], -at[2]);
+      });
+      bones[0].position.fromArray(rest, from * 3);
+    });
   }
 
   update(dt) {

@@ -8,15 +8,15 @@
  */
 export const STRAND_STYLES = [
   {id: 'locs', name: 'Locs', keywords: ['locs', 'dreadlocks', 'dreads', 'dreadlock', 'rasta hair'],
-    lengths: {short: .13, medium: .25, long: .4}, like: {words: ['locs', 'dreadlocks', 'curls', 'twists'], texture: 'coily'}},
+    lengths: {short: .13, medium: .25, long: .4}, like: {words: ['locs', 'dreadlocks', 'twists', 'braids'], texture: 'coily'}},
   {id: 'braids', name: 'Box braids', keywords: ['box braids', 'braids', 'braided hair', 'knotless braids', 'african braids'],
-    lengths: {short: .17, medium: .3, long: .46}, like: {words: ['box braids', 'braid', 'curls', 'twists'], texture: 'coily'}},
+    lengths: {short: .17, medium: .3, long: .46}, like: {words: ['box braids', 'braids', 'twists', 'braid'], texture: 'coily'}},
   {id: 'cornrows', name: 'Cornrows', keywords: ['cornrows', 'cornrow', 'canerows', 'straight back braids'],
-    lengths: {short: .05, medium: .14, long: .28}, like: {words: ['cornrows', 'coily', 'buzz'], texture: 'coily'}},
+    lengths: {short: .05, medium: .14, long: .28}, like: {words: ['cornrows', 'cornrow', 'buzz'], texture: 'coily'}},
   {id: 'twists', name: 'Two-strand twists', keywords: ['twists', 'two-strand twists', 'twisted hair', 'senegalese twists', 'marley twists'],
-    lengths: {short: .1, medium: .2, long: .34}, like: {words: ['curls', 'curly', 'twists'], texture: 'coily'}},
+    lengths: {short: .1, medium: .2, long: .34}, like: {words: ['twists', 'locs', 'braids', 'curls'], texture: 'coily'}},
   {id: 'chunky', name: 'Chunky twists', keywords: ['chunky twists', 'chunky locs', 'thick locs', 'freeform locs', 'jumbo twists'],
-    lengths: {short: .12, medium: .22, long: .34}, like: {words: ['curls', 'curly', 'twists'], texture: 'coily'}},
+    lengths: {short: .12, medium: .22, long: .34}, like: {words: ['chunky twists', 'thick locs', 'locs', 'twists'], texture: 'coily'}},
   {id: 'afro', name: 'Afro', keywords: ['afro', 'fro', 'natural hair', 'big afro', 'picked out hair'],
     lengths: {short: .035, medium: .065, long: .1}, like: {words: ['afro'], texture: 'coily'}},
   {id: 'coily', name: 'Short coils', keywords: ['coily hair', 'short coils', 'short afro', 'teeny weeny afro', 'twa', 'kinky hair'],
@@ -49,7 +49,7 @@ export function supported(stage) {
  */
 export function fallbackFor(id, length = 'medium') {
   const {words, texture} = strandStyle(id)?.like ?? {words: [], texture: 'straight'};
-  return {words, texture, length: {coily: 'short', cornrows: 'short', crop: 'short', buzz: 'buzz', bob: 'medium'}[id] ?? length};
+  return {words, texture, length: {coily: 'short', crop: 'short', buzz: 'buzz', bob: 'medium'}[id] ?? length};
 }
 
 /** The entry of hair/index.json nearest to a strand style. */

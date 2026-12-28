@@ -1,6 +1,8 @@
 // Decides which describing word belongs to which noun, and what words like "black" mean
 // when they stand alone. The result is a list of chips, each with its possible readings.
 import {COLORS, customColor, mix, shaded, TONES} from './colors.js';
+import {AVERAGE_WEIGHT} from './people.js';
+import {ROLE} from './roles.js';
 
 const upper = s => s && s[0].toUpperCase() + s.slice(1);
 const joins = item => !item.before.brk && !item.before.in && !item.before.wear && !item.before.with;
@@ -10,6 +12,8 @@ const hasSize = (item, sizes) => item.k === 'body' && item.size && (!sizes || si
 const NOUNS = new Set(['part', 'garment', 'beard', 'makeup', 'missing', 'cut']);
 const GENERIC = new Set(['uniform', 'costume', 'suit']);
 const PEOPLE = new Set(['person', 'role']);
+/** "Military pants" are a kind of pants, but "hacker hoodie" is a hacker in a hoodie. */
+const ARMED = /^(military|army|navy|police|karate|football|basketball|doctor|chef|nurse|pilot|school)$/;
 /** Words that describe a person, or a garment in "an ugly old sweater". */
 const TRAITS = new Set(['body', 'age', 'look', 'mood', 'place']);
 /** What may stand between a colour and the person it describes. */
@@ -48,7 +52,7 @@ function mergeColors(items) {
     if (shade && plain(color) && color.color && close(next) && (shade === item || !nounTakesNext)) {
       const merged = shaded(color.color, shade.shade), step = {dark: 1.2, deep: 1.2, light: -1.2, pale: -1.5}[shade.shade] ?? 0;
       const tone = TONES[merged.name] ?? (color.color.tone === undefined ? undefined : color.color.tone + step);
-      item = {...color, color: {...merged, tone}, from: item.from, to: next.to, before: item.before};
+      item = {...color, color: {...merged, tone}, from: item.from, to: next.to, read: `${item.read} ${next.read}`, before: item.before};
       i++;
     }
     out.push(item);
@@ -76,18 +80,20 @@ function bindClause(clause) {
   const after = at => {
     const words = [];
     let j = at + 1;
-    for (; j < clause.length && !nounAt.has(j) && joins(clause[j]) && fits(clause[j], clause[at]); j++) words.push(j);
-    // "jeans white shirt": white is the shirt's, unless it says "jeans are white".
-    return nounFirst || !nounAt.has(j) || clause[words[0]]?.before.is ? words : [];
+    for (; j < clause.length && !nounAt.has(j) && joins(clause[j]) && fits(clause[j], clause[at]) && !(clause[j].before.not && hasSize(clause[j])); j++) words.push(j);
+    const {is, not} = clause[words[0]]?.before ?? {};
+    if (nounFirst || !nounAt.has(j) || is) return words;
+    return not ? words.slice(0, 1) : []; // "jeans white shirt": white is the shirt's
   };
   const before = at => {
     const noun = clause[at], near = [], beyond = [];
     const describesPerson = PEOPLE.has(clause[at + 1]?.k) && joins(clause[at + 1]); // "a tall dark haired man"
     for (let j = at - 1; j >= 0 && !used.has(j) && !nounAt.has(j) && joins(clause[j + 1]) && !clause[j + 1].before.not; j--) {
       const w = clause[j], touching = j === at - 1;
-      if (w.before.is && used.size) break; // "hair is black": taken by the noun before it
+      if (w.before.is && (used.size || PEOPLE.has(clause[j - 1]?.k))) break; // "hair is black": taken by the noun before it
+      if (w.before.not && near.length && nounAt.has(j - 1)) break; // "a shirt not red and blue jeans"
       const usable = w.k === 'place' ? fits(w, noun) && near.every(k => clause[k].style === 'traditional')
-        : w.k === 'role' ? touching && noun.k === 'garment' && !GENERIC.has(noun.garment) && noun.garment !== 'lab coat' : fits(w, noun);
+        : w.k === 'role' ? touching && noun.k === 'garment' && (j > 0 || ARMED.test(w.phrase) || w.before.in || w.before.wear || w.before.with || w.before.det) && !GENERIC.has(noun.garment) && noun.garment !== 'lab coat' : fits(w, noun);
       if (!usable && noun.k !== 'garment' && ['place', 'mood'].includes(w.k)) continue; // "with sad brown eyes"
       if (usable && !beyond.length) near.push(j);
       else if (usable || TRAITS.has(w.k)) beyond.push(j);
@@ -102,6 +108,8 @@ function bindClause(clause) {
   for (const at of nounAt) {
     let words = nounFirst ? [] : before(at);
     if (!words.length) words = after(at);
+    // "Curly afro big": a size at the very end.
+    else if (at === clause.length - 2 && joins(clause[at + 1]) && hasSize(clause[at + 1], ['short', 'medium', 'long', 'big']) && !clause[at + 1].before.not && fits(clause[at + 1], clause[at])) words.push(at + 1);
     for (const k of [at, ...words]) used.add(k);
     groups.push({noun: clause[at], words: words.sort((a, b) => a - b).map(k => clause[k])});
   }
@@ -125,7 +133,7 @@ function hairFact(words, not) {
     if (isColor(w)) fact.colors.push(w.color);
     else if (w.k === 'texture') { fact.texture = w.texture; fact.strands ??= w.strands; }
     else if (w.k === 'cut') {
-      Object.assign(fact, {length: w.length ?? fact.length, texture: w.texture ?? fact.texture, strands: w.strands ?? fact.strands, bangs: w.bangs ?? fact.bangs, bald: w.bald});
+      Object.assign(fact, {length: w.length ?? fact.length, texture: w.texture ?? fact.texture, strands: w.strands ?? fact.strands, bangs: w.bangs ?? fact.bangs, bald: w.bald, style: w.label ?? fact.style});
       if (w.find) fact.find.push(w.phrase, ...w.find);
       if (w.color) fact.colors.push(COLORS[w.color]);
     } else if (['short', 'medium', 'long'].includes(w.size)) fact.length = w.size === 'short' && strong(w.before.degree) > 1.2 ? 'buzz' : w.size;
@@ -134,7 +142,7 @@ function hairFact(words, not) {
   }
   return fact;
 }
-const wordName = w => w.color?.name ?? w.size ?? w.texture ?? (w.k === 'cut' || w.k === 'role' ? w.phrase : w.label) ?? w.pattern ?? w.style ?? w.text;
+const wordName = w => (w.color?.name ?? w.size ?? w.texture ?? (w.k === 'cut' || w.k === 'role' ? w.phrase : w.label) ?? w.pattern ?? w.style ?? w.text).replace(/^hair (?=up|down)/, '');
 const degreeName = d => !d ? '' : d >= 1.6 ? 'extremely ' : d > 1.2 ? 'very ' : d < .6 ? 'slightly ' : '';
 /** "skinny" is "very thin" already, so "super skinny" is "extremely thin". */
 const withDegree = (degree, name) => degree > 1.2 && name.startsWith('very ') ? name.replace('very', 'extremely') : degreeName(degree) + name;
@@ -161,13 +169,13 @@ const toned = (word, usual) => word?.shade ? mix(usual, {dark: '#14060a', deep: 
 
 const typed = (text, first, last) => text.slice(first.from, last.to).toLowerCase().replace(/[-\s]+/g, ' ');
 
-function wearFact(noun, words, text) {
+function wearFact(noun, words, refused) {
   const garment = noun.garment;
   const inOrder = [...words, noun].sort((a, b) => a.from - b.from);
   return {
     k: 'wear', garment, slots: noun.slots, word: noun.phrase,
-    raw: typed(text, inOrder[0], inOrder.at(-1)),
-    colors: words.filter(isColor).map(w => w.color),
+    raw: inOrder.map(i => i.read ?? '').join(' '),
+    colors: refused ? [] : words.filter(isColor).map(w => w.color), avoid: refused ? words.filter(isColor).map(w => w.color) : [],
     from: words.filter(w => w.k === 'place').map(w => w.label),
     extra: words.flatMap(w => w.k === 'pattern' ? [w.pattern] : w.k === 'role' ? [w.phrase] : hasSize(w) && ['short', 'long', 'medium'].includes(w.size) ? [w.size] : []),
     patterns: words.filter(w => w.k === 'pattern').map(w => w.pattern),
@@ -175,28 +183,31 @@ function wearFact(noun, words, text) {
   };
 }
 
-function groupReading({noun, words, shared}, not, text) {
+const SOBER = /black|navy|grey|brown|beige|white|dark blue/;
+
+/** refused: "a shirt, not black". */
+function groupReading({noun, words, shared}, not, refused) {
   const all = shared?.length ? shared : words, name = nameAll(all.filter(w => w.k !== 'look' && w.k !== 'age' && w.k !== 'mood'));
   const label = (title, plain) => not ? `${title}: not ${name || plain}` : name ? `${title}: ${name}` : plain;
   const colors = all.filter(isColor).map(w => w.color);
   switch (channel(noun)) {
-    case 'hair': return name && {kind: 'hair', label: label('Hair', 'hair'), fact: hairFact(all, not)};
+    case 'hair': return !name && not ? {kind: 'hair', label: 'Hair: bald', fact: hairFact([{k: 'cut', length: 'bald', bald: true}])} : name && {kind: 'hair', label: label('Hair', 'hair'), fact: hairFact(all, not)};
     case 'cut': {
-      const own = [...words, noun], text = nameAll([...words, {label: noun.phrase}]);
-      return {kind: 'hair', label: `Hair: ${not ? 'no ' : ''}${text}`, fact: hairFact(own, not)};
+      const own = [...words, noun];
+      return {kind: 'hair', label: `Hair: ${not ? 'no ' : ''}${nameAll([...words, {label: noun.phrase}])}`, fact: hairFact(own, not)};
     }
     case 'skin': return name && {kind: 'skin', label: label('Skin', 'skin'), fact: not ? {k: 'skin', notTone: skinFact(all).tone} : skinFact(all)};
     case 'eyes': return colors.length > 0 && {kind: 'eyes', label: label('Eyes', 'eyes'), fact: {k: 'eyes', color: colors[0], not}};
     case 'lips': return colors.length > 0 && !not && {kind: 'makeup', label: label('Lips', 'lips'), fact: {k: 'makeup', lips: colors[0].cloth}};
-    case 'brows': return name && !not && {kind: 'brows', label: label('Eyebrows', 'eyebrows'), fact: {
-      k: 'brows', color: colors[0], find: all.flatMap(w => isColor(w) ? [] : w.k === 'brow' ? [w.label] : w.texture ? [w.texture] : w.size === 'thin' ? ['thin'] : w.size ? ['thick', 'full', 'bushy'] : ['bushy', 'thick'])
+    case 'brows': return (name || noun.find) && !not && {kind: 'brows', label: label('Eyebrows', `Eyebrows: ${noun.phrase}`), fact: {
+      k: 'brows', color: colors[0], find: [...noun.find ?? []].concat(all.flatMap(w => isColor(w) ? [] : w.k === 'brow' ? [w.label] : w.texture ? [w.texture] : w.size === 'thin' ? ['thin'] : w.size ? ['thick', 'full', 'bushy'] : ['bushy', 'thick']))
     }};
     case 'lashes': return (noun.find || words.length > 0) && !not && {kind: 'makeup', label: label('Eyelashes', 'eyelashes'), fact: {k: 'lashes', find: noun.find ?? (words.some(w => w.size === 'short') ? ['short'] : ['dramatic', 'long', 'full'])}};
     case 'beard': {
       if (noun.none || not) return {kind: 'beard', label: noun.kind === 'moustache' ? 'Moustache: none' : 'Beard: none', fact: {k: 'beard', none: noun.kind ?? 'all'}};
       const size = all.map(w => w.size).filter(Boolean), title = upper(noun.label);
       const sizes = [...size.map(s => `${s === 'thick' || s === 'big' ? 'full' : s} ${noun.kind}`), ...size.map(s => s === 'long' ? 'full beard' : s)];
-      return {kind: 'beard', label: name ? `${title}: ${name}` : `Beard: ${noun.label}`, fact: {
+      return {kind: 'beard', label: name ? `${title}: ${name}` : `Facial hair: ${noun.label}`, fact: {
         k: 'beard', kind: noun.kind, color: colors[0], find: noun.label === 'beard' ? [...sizes, ...noun.find] : [...noun.find, ...sizes]
       }};
     }
@@ -210,12 +221,14 @@ function groupReading({noun, words, shared}, not, text) {
       return {kind: 'makeup', label: name ? `${upper(noun.label)}: ${name}` : `Make-up: ${noun.label}`, fact};
     }
     case 'clothes': return (name || words.length > 0) && {kind: 'clothes', label: label('Clothes', 'clothes'), fact: {
-      ...wearFact(noun, all, text), k: 'clothes', not, all: noun.before.all || words[0]?.before.all
+      ...wearFact(noun, all), k: 'clothes', not, all: noun.before.all || words[0]?.before.all
     }};
     case 'garment': {
-      const title = noun.phrase;
-      if (not) return {kind: 'clothes', label: `${upper(title)}: none`, fact: {...wearFact(noun, words, text), k: 'without'}};
-      return {kind: 'clothes', label: name ? `${upper(title)}: ${name}` : `Wearing: ${title}`, fact: wearFact(noun, words, text)};
+      // "A black costume" is a suit in French and Arabic.
+      if (noun.garment === 'costume' && colors.some(c => SOBER.test(c.name))) noun = {...noun, garment: 'suit', slots: undefined, phrase: 'suit'};
+      const title = noun.phrase.replace(/^in (a )?/, '');
+      if (not) return {kind: 'clothes', label: `${upper(title)}: none`, fact: {...wearFact(noun, words), k: 'without'}};
+      return {kind: 'clothes', label: name ? `${upper(title)}: ${refused ? 'not ' : ''}${name}` : `Wearing: ${title}`, fact: wearFact(noun, words, refused)};
     }
   }
   return null;
@@ -243,7 +256,7 @@ function wishes(color, context) {
   if (ANCESTRY[name]) return context.ancestry ? ['hair', 'skin', 'eyes', 'clothes'] : ['ancestry', 'hair', 'skin', 'clothes'];
   if (color.tone !== undefined && !NOT_SKIN.has(name)) return ['skin', 'hair', 'clothes'];
   if (['hazel', 'honey', 'amber'].includes(name)) return ['eyes', 'hair', 'clothes'];
-  if (/blond|grey|silver|red$|ginger|auburn|platinum|salt|chestnut|copper/.test(name)) return ['hair', 'clothes', 'eyes'];
+  if (/blond|grey|silver|ginger|auburn|platinum|salt|chestnut|copper/.test(name)) return ['hair', 'clothes', 'eyes'];
   return ['clothes', 'eyes', 'hair'];
 }
 
@@ -267,19 +280,19 @@ function aloneReadings(item, not, text) {
       return [{kind: 'build', label: `Weight: ${n} kg`, fact: {k: 'build', kg: n}}];
     }
     case 'body': {
-      if (item.kind === 'size') return item.size === 'long' && !not ? [{kind: 'hair', label: 'Hair: long', fact: hairFact([item])}] : [];
-      const scale = not ? 0 : degree;
+      if (item.kind === 'size') return item.size === 'long' ? [{kind: 'hair', label: `Hair: ${no}long`, fact: hairFact([item], not)}] : [];
       const fact = {k: item.kind === 'height' ? 'height' : 'build'};
       if (item.height !== undefined) fact.step = not ? (item.kind === 'height' ? item.not : 0) : item.height * (degree > 1 ? 1 + (degree - 1) * 1.7 : degree);
-      if (item.weight !== undefined) fact.weight = not ? item.not : item.weight * scale;
-      if (item.muscle !== undefined) fact.muscle = not ? 0 : item.muscle * scale;
+      if (item.weight !== undefined) fact.weight = not ? item.not : AVERAGE_WEIGHT + (item.weight - AVERAGE_WEIGHT) * degree;
+      fact.not = not;
+      if (item.muscle !== undefined) fact.muscle = not ? 0 : item.muscle * degree;
       const readings = [{kind: item.kind, label: `${item.kind === 'height' ? 'Height' : 'Build'}: ${no}${withDegree(degree, item.label)}`, fact}];
       if (item.size === 'short' || (item.size === 'long' && item.arabic)) readings.push({kind: 'hair', label: `Hair: ${very}${item.size}`, fact: hairFact([item])});
       return readings;
     }
     case 'look': {
       const by = not ? (item.by > 0 ? -.1 : .35) : item.by * degree;
-      return [{kind: 'looks', label: `Looks: ${no}${withDegree(degree, item.label)}`, fact: {k: 'look', by, expression: not ? undefined : item.expression, hint: item.gender}}];
+      return [{kind: 'looks', label: `Looks: ${no}${withDegree(degree, item.label)}`, fact: {k: 'look', by, not, expression: not ? undefined : item.expression, hint: item.gender}}];
     }
     case 'place': {
       const name = before.mix === 'half' ? `half ${item.label}` : item.label;
@@ -292,17 +305,23 @@ function aloneReadings(item, not, text) {
       return [{kind: 'skin', label: not ? `${upper(item.label)}: none` : `Skin: ${very}${item.label}`, fact: {k: 'skin', ...set, ...(!not && item.tone !== undefined && {tone: item.tone})}}];
     }
     case 'cut': return not && item.bald ? [{kind: 'hair', label: 'Hair: not bald', fact: {k: 'hair', find: [], colors: [], hairy: true}}]
-      : [{kind: 'hair', label: `Hair: ${no}${item.phrase}`, fact: hairFact([item], not)}];
+      : [{kind: 'hair', label: `Hair: ${item.bald ? item.label : no + wordName(item)}`, fact: hairFact([item], not)}];
     case 'texture': return [{kind: 'hair', label: `Hair: ${no}${item.texture}`, fact: hairFact([item], not)}];
     case 'pattern': return not ? [] : [{kind: 'clothes', label: `Clothes: ${item.pattern}`, fact: {k: 'clothes', colors: [], extra: [item.pattern], patterns: [item.pattern], styles: []}}];
-    case 'style': return [{kind: 'style', label: `Style: ${no}${item.style}`, fact: {k: 'style', style: item.style, not}}];
+    case 'style': return [{kind: 'style', label: `Style: ${no}${item.phrase.replace(/^(in|at|on|for|going to)( an?| the)? | (style|clothes|outfit)$/g, '')}`, fact: {k: 'style', style: item.style, not}}];
     case 'hint': return [{kind: 'clothes', label: `Clothes: ${item.phrase}`, fact: {k: 'clothes', colors: [], extra: [item.phrase], patterns: [], styles: [], hint: true}}];
-    case 'role': return not ? [] : [{kind: 'role', label: `Outfit: ${item.phrase}`, fact: {k: 'role', role: item.role, gender: item.gender, word: item.phrase}}];
+    case 'role': return not ? [] : [{kind: 'role', label: `Outfit: ${item.phrase.replace(/^like an? /, '')}`, fact: {k: 'role', role: item.role, gender: item.gender, word: item.phrase}}];
     case 'mood': return [{kind: 'mood', label: `Mood: ${no}${very}${item.label}`, fact: {k: 'mood', face: item.face, by: degree, act: item.act, not}}];
-    case 'action': return not ? [] : [{kind: 'action', label: `Action: ${item.label}`, fact: {k: 'action', action: item.action, want: item.want, category: item.category, ground: item.ground, word: typed(text, item, item)}}];
+    case 'action': return not ? [] : [{kind: 'action', label: `Action: ${item.label}`, fact: {k: 'action', action: item.action, want: item.want, category: item.category, ground: item.ground, any: item.any, word: typed(text, item, item)}}];
     case 'barefoot': return [{kind: 'clothes', label: 'Shoes: none', fact: {k: 'without', garment: 'shoes', raw: 'shoes', extra: []}}];
   }
   return [];
+}
+
+/** Words that mean something else after certain words. */
+function meant(item, previous) {
+  // Arabic has one word for "big" and "old".
+  if (item.arabic && item.k === 'age' && item.size && NOUNS.has(previous.k) && joins(item)) return {k: 'body', kind: 'size', label: item.size};
 }
 
 /**
@@ -311,7 +330,7 @@ function aloneReadings(item, not, text) {
  * asides: things to mention in the notes.
  */
 export function interpret(found, text, choices = {}) {
-  const items = mergeColors(found.map(i => ({...i, text: text.slice(i.from, i.to)})));
+  const items = mergeColors(found.map((i, at) => ({...i, ...at && meant(i, found[at - 1]), text: text.slice(i.from, i.to)})));
   const asides = {missing: [], religion: [], several: [], dressed: []};
   const clauses = [];
   for (const [i, item] of items.entries()) {
@@ -343,6 +362,7 @@ export function interpret(found, text, choices = {}) {
         done.add(group);
         const members = [group.noun, ...group.words].sort((a, b) => a.from - b.from);
         const not = negated(group.noun, members[0]) || Boolean(group.noun.before.not);
+        const refused = !not && group.words.length > 0 && group.words.every(w => isColor(w) && w.before.not && w.from > group.noun.from);
         const span = {from: members[0].from, to: Math.max(...members.map(m => m.to))};
         if (group.noun.k === 'missing' || (group.noun.part && ['eyes', 'lips'].includes(group.noun.part) && members.length > 1 && !members.some(isColor))) {
           if (!not) asides.missing.push(text.slice(span.from, span.to));
@@ -351,7 +371,7 @@ export function interpret(found, text, choices = {}) {
         if (not && ['brows', 'lashes'].includes(group.noun.part)) asides.missing.push(text.slice(span.from, span.to));
         const role = clause[at - 1]?.k === 'role' && (GENERIC.has(group.noun.garment) || group.noun.part === 'clothes') && members.length === 1 && last;
         if (role) { last.to = span.to; continue; } // "police uniform" is one wish
-        const reading = groupReading(group, not, text);
+        const reading = groupReading(group, not || refused && group.noun.k !== 'garment', refused);
         if (reading) drafts.push(last = {...span, readings: [reading], reading: 0});
         continue;
       }
@@ -372,6 +392,9 @@ export function interpret(found, text, choices = {}) {
   return {chips: number(drafts, text, choices), asides};
 }
 
+/** Where people come in several colours, so that "black" says which. */
+const TOLD_BY_COLOR = new Set(['african', 'european', 'american', 'british', 'french', 'brazilian', 'south_african', 'sub_saharan', 'sudanese', 'horn_african', 'caribbean', 'latin']);
+
 /** The reading that the words around a free colour force on it, if any. */
 function settled(clause, at, mixing, previous) {
   const item = clause[at], {before, color} = item, ethnic = ANCESTRY[color.name];
@@ -382,9 +405,11 @@ function settled(clause, at, mixing, previous) {
   while (j < clause.length && joins(clause[j]) && BESIDE_PERSON.has(clause[j].k)) { if (clause[j].k === 'place') place ??= clause[j]; j++; }
   const beforePerson = j < clause.length && joins(clause[j]) && PEOPLE.has(clause[j].k);
   const afterPerson = at > 0 && PEOPLE.has(clause[at - 1].k) && joins(item);
-  const skin = color.tone !== undefined && !NOT_SKIN.has(color.name);
+  const skin = color.tone !== undefined && !NOT_SKIN.has(color.name), last = clause[at - 1];
+  if (last?.k === 'role' && joins(item) && ROLE[last.role].style === 'fantasy') return 'clothes'; // "ninja black"
   if (beforePerson) return ethnic ? 'ancestry' : skin ? 'skin' : null;
-  if (place && at + 1 === clause.indexOf(place) && ethnic && ['african', 'european', 'american', 'british', 'french', 'brazilian', 'south_african'].includes(place.region)) return 'ancestry';
+  if (ethnic && place && at + 1 === clause.indexOf(place) && TOLD_BY_COLOR.has(place.region)) return 'ancestry';
+  if (ethnic && last?.k === 'place' && joins(item) && TOLD_BY_COLOR.has(last.region)) return 'ancestry'; // the Arabic order
   return afterPerson && skin && !ethnic ? 'skin' : null;
 }
 

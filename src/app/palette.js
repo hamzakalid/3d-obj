@@ -21,7 +21,7 @@ export const CLOTH = list({
   Yellow: '#e0b43a', Orange: '#d5712e', Red: '#b3202a', Wine: '#6b1f2e', Pink: '#d98aa5', Purple: '#6b4a92', Brown: '#6a4630', Beige: '#cdb692'
 });
 export const EXPRESSIONS = [
-  [null, 'Neutral'], ['happy', 'Happy'], ['grin', 'Grinning'], ['sad', 'Sad'], ['angry', 'Angry'], ['surprise', 'Surprised'], ['scared', 'Scared'],
+  [null, 'Neutral'], ['gentle', 'Calm'], ['happy', 'Happy'], ['grin', 'Grinning'], ['sad', 'Sad'], ['angry', 'Angry'], ['surprise', 'Surprised'], ['scared', 'Scared'],
   ['disgust', 'Disgusted'], ['tired', 'Tired'], ['grimace', 'Grimacing'], ['squint', 'Squinting'], ['pucker', 'Kissing'], ['snarl', 'Snarling'],
   ['blink', 'Eyes closed'], ['wink_left', 'Winking'], ['mouth_right', 'Wry'], ['blow', 'Puffed cheeks'], ['tongue', 'Tongue out']
 ];

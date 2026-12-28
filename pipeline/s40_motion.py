@@ -4,6 +4,7 @@ Sources: Mesh2Motion's human clips (CC0, partly by Quaternius) and Microsoft
 Rocketbox's idle, walk, talk and sit clips for each sex (MIT). See motion.py for
 how a clip is carried over to GNM's joints.
 """
+import json
 import re
 import subprocess
 import sys
@@ -44,7 +45,7 @@ walk-formal | Upright walk | walk | stand | walk-formal | cycle travel | formal 
 walk-relaxed | Relaxed walk | walk | stand | walk-relaxed | cycle travel soft | relaxed walk, casual walk, swagger, cool walk, easy walk, chill walk
 walk-happy | Happy walk | walk | stand | walk-happy | cycle travel soft | happy walk, bouncy walk, cheerful walk, skipping, joyful walk, light steps
 walk-heavy | Heavy walk | walk | stand | walk-large | cycle travel | heavy walk, stomping, stomp, lumbering, big steps, giant walk, plodding
-walk-limp | Limping | walk | stand | walk-injured | cycle travel | limping, limp, injured walk, hurt leg, hobbling, wounded
+walk-limp | Limping | walk | stand | walk-injured | cycle travel soft | limping, limp, injured walk, hurt leg, hobbling, wounded
 walk-scared | Scared walk | walk | stand | walk-cautious | cycle travel | scared walk, cautious walk, careful, nervous walk, afraid, frightened, tiptoe
 sneak | Sneaking | walk | stand | walk-stealth | cycle travel | sneaking, sneak, stealth, creeping, tiptoeing, spy, thief, prowling
 crouch-walk | Crouched walk | walk | stand | crouch-walk | cycle travel | crouch walk, crouched walk, walking low, duck walk
@@ -54,9 +55,9 @@ walk-carry | Carrying a box | work | stand | walk-carry | cycle travel | carryin
 walk-tightrope | Tightrope walk | walk | stand | tightrope-walk | cycle | tightrope, balancing, balance, balance beam, slackline, circus, acrobat
 walk-drunk | Staggering | walk | stand | drunk-walk | cycle travel | drunk, drunk walk, staggering, stagger, stumbling, tipsy, wobbly, dizzy walk
 zombie-walk | Zombie walk | walk | stand | zombie-walk-3 | cycle travel | zombie, zombie walk, undead, living dead, monster walk, halloween, shambling
-jog | Jogging | walk | stand | run-female | cycle travel | jogging, jog, run, running, runner, light run, easy run
-run | Running | walk | stand | jog | cycle travel | running, run, runner, fast run, race, hurry, in a hurry
-sprint | Sprinting | walk | stand | sprint | cycle travel | sprinting, sprint, running fast, dash, dashing, race, full speed, fleeing, escape
+jog | Jogging | walk | stand | run-female | cycle travel soft air=.6 | jogging, jog, run, running, runner, light run, easy run
+run | Running | walk | stand | jog | cycle travel air=.6 | running, run, runner, fast run, race, hurry, in a hurry
+sprint | Sprinting | walk | stand | sprint | cycle travel air=.6 | sprinting, sprint, running fast, dash, dashing, race, full speed, fleeing, escape
 explain | Explaining | talk | stand | idle-talking | cycle | explaining, explain, talking with hands, presenting, presentation, teaching, teacher, chatting, conversation, discussing
 sing | Singing | talk | stand | singing | cycle | singing, sing, singer, karaoke, microphone, performing, concert, on stage
 wave-friendly | Friendly wave | gesture | stand | greeting | cycle | wave, waving, hello, hi, greeting, bye, goodbye, welcome, greet
@@ -85,7 +86,7 @@ shiver | Shivering | emotion | stand | shiver | cycle | shivering, shiver, cold,
 dizzy | Dizzy | emotion | stand | dizzy | cycle | dizzy, sleepy, woozy, exhausted, tired, swaying, sick, faint, dazed
 hurt | Stomach ache | emotion | stand | idle-hurt | cycle | hurt, stomach ache, belly ache, pain, in pain, sick, injured, wounded, ill
 exhausted | Out of breath | emotion | floor | tired-hunched | cycle | exhausted, out of breath, tired, on hands and knees, panting, worn out, collapsed
-sit-talk | Sitting and talking | sit | chair | sitting-talking | cycle | sitting and talking, sit, sitting, chatting, interview, conversation, chair, meeting
+sit-talk | Sitting and talking | sit | chair | sitting-talking | cycle | sitting and talking, talking, chatting, interview, conversation, meeting
 sit-write | Writing at a desk | sit | chair | sitting-writing | cycle | writing, write, homework, studying, study, student, exam, desk, author, office
 drive | Driving | sit | chair | driving | cycle | driving, drive, driver, steering, car, bus driver, taxi driver, wheel
 sit-floor | Sitting on the floor | sit | floor | sit-ground-idle | cycle | sitting on the floor, sit on the ground, sitting on the ground, floor, picnic, beach, lounging
@@ -168,10 +169,56 @@ wave | Waving | gesture | stand | wave[0-0.65] > wave[2.1-1.45]; wave[1.45-5.5] 
 wave | Waving | gesture | stand | wave | cycle only=male | waving, wave, hello, hi, greeting, bye, goodbye, hey
 phone-call | On the phone | talk | stand | phone_talk[3.5-37] | find=12-18 | on the phone, phone, phone call, calling, call, telephone, mobile, cell phone, talking on the phone
 phone-text | Texting | talk | stand | phone_text[2.5-32] | find=10-15 | texting, text, phone, smartphone, typing, scrolling, reading a message, selfie, social media, mobile
+read | Reading a book | idle | stand | phone_text[2.5-32] | find=10-15 | reading, read, book, reading a book, novel, magazine, bookworm, reader, studying, library, poetry
 drink | Drinking | gesture | stand | drink | find=10-15 | drinking, drink, coffee, tea, beer, water, cup, glass, sip, thirsty, bar
 knock | Knocking on a door | gesture | stand | knock_door | cycle | knocking, knock, knocking on a door, door, visitor, visiting, delivery
 work-table | Working at a table | work | stand | work_table[2-26] | find=8-14 | working, work, workbench, table, cooking, cook, chef, crafting, preparing food, packing, sorting, lab
 '''
+
+# Things a movement needs, by id (both sexes) or by id with its tail: see `props` in docs/DATA.md.
+# Times (from, to, fit, draw) are shares of the clip.
+CHAIR = {'type': 'chair', 'at': 'floor'}
+TABLE = {'type': 'table', 'at': 'floor'}
+PROPS = {
+    'sit': [CHAIR], 'sit-talk': [CHAIR],
+    'sit-table': [CHAIR, TABLE | {'over': True}],
+    'sit-down': [CHAIR | {'fit': [.9, 1]}], 'stand-up': [CHAIR | {'fit': [0, .08]}],
+    'sit-write': [CHAIR, TABLE, {'type': 'paper', 'at': 'floor'}, {'type': 'pen', 'at': 'hand_r'}],
+    'drive': [CHAIR, {'type': 'wheel', 'at': 'floor'}],
+    'drums': [{'type': 'stool', 'at': 'floor'}, {'type': 'drum', 'at': 'floor'}, {'type': 'stick', 'at': 'hand_r'}, {'type': 'stick', 'at': 'hand_l'}],
+    'work-table': [TABLE | {'width': 1.3}],
+    'phone-call': [{'type': 'phone', 'at': 'hand_r', 'touch': 'ear'}],
+    'phone-text': [{'type': 'phone', 'at': 'hand_r'}], 'walk-texting': [{'type': 'phone', 'at': 'hand_r'}],
+    'read': [{'type': 'book', 'at': 'hand_r'}],
+    'drink': [{'type': 'cup', 'at': 'hand_r', 'touch': 'mouth'}],
+    'eat': [{'type': 'apple', 'at': 'hand_l', 'touch': 'mouth', 'from': .2, 'to': .85}],
+    'sing': [{'type': 'microphone', 'at': 'hand_r', 'touch': 'mouth'}],
+    'guitar': [{'type': 'guitar', 'at': 'both'}],
+    'walk-carry': [{'type': 'parcel', 'at': 'both'}],
+    'pick-up': [{'type': 'parcel', 'at': 'both', 'waits': .36}],
+    'push': [{'type': 'trolley', 'at': 'floor'}],
+    'pull-rope': [{'type': 'rope', 'at': 'both'}],
+    'chop-wood': [{'type': 'axe', 'at': 'both'}], 'fell-tree': [{'type': 'axe', 'at': 'hand_r'}],
+    'hammer': [{'type': 'hammer', 'at': 'hand_r'}], 'mine': [{'type': 'pickaxe', 'at': 'both'}],
+    'dig': [{'type': 'shovel', 'at': 'both', 'far': 'hand_l'}], 'water-plants': [{'type': 'can', 'at': 'hand_r', 'tip': 75}],
+    'repair': [{'type': 'wrench', 'at': 'hand_r'}],
+    'golf': [{'type': 'club', 'at': 'both'}], 'fishing': [{'type': 'rod', 'at': 'both'}],
+    'throw': [{'type': 'ball', 'at': 'hand_r', 'to': .24, 'flies': True}],
+    'sword-stance': [{'type': 'sword', 'at': 'hand_r'}], 'sword-swing': [{'type': 'sword', 'at': 'hand_r'}],
+    'sword-combo': [{'type': 'sword', 'at': 'hand_r'}], 'great-sword': [{'type': 'greatsword', 'at': 'both'}],
+    'shield': [{'type': 'shield', 'at': 'hand_l'}, {'type': 'sword', 'at': 'hand_r'}],
+    'archery': [{'type': 'bow', 'at': 'hand_l', 'draw': [.12, .6]}, {'type': 'arrow', 'at': 'both', 'from': .12, 'to': .6}],
+    'spear': [{'type': 'spear', 'at': 'hand_r', 'turn': [180, 0, 0], 'to': .315, 'flies': True}],
+    'staff': [{'type': 'staff', 'at': 'both'}],
+}
+
+TALKS = {'talk', 'explain', 'sing', 'sit-talk', 'phone-call'}  # the lips move by themselves
+
+
+def with_props(entry):
+    base = re.sub('-(female|male)$', '', entry['id'])
+    entry = {k: v for k, v in entry.items() if k not in ('props', 'talks')} | ({'talks': True} if base in TALKS else {})
+    return entry | ({'props': PROPS[id]} if (id := entry['id'] if entry['id'] in PROPS else base) in PROPS else {})
 
 
 def rows(table):
@@ -433,6 +480,10 @@ def pack(id, body, built):
 
 if __name__ == '__main__':
     only = set(sys.argv[1:])
+    if only == {'--props'}:  # only what stands in PROPS has changed
+        for path in (OUT / 'anim').glob('_*.json'):
+            dump_json(path, [with_props(entry) for entry in json.loads(path.read_text())])
+        sys.exit()
     body = Body()
     have = sources(body)
     total = 0
@@ -459,7 +510,7 @@ if __name__ == '__main__':
         size = pack(id, body, built)
         total += size
         entry['seconds'] = round((len(built[0]) - (0 if built[3] else 1)) / FPS, 2)
-        lists['mesh2motion' if name == 'mesh2motion' else 'rocketbox'].append(entry)
+        lists['mesh2motion' if name == 'mesh2motion' else 'rocketbox'].append(with_props(entry))
         print(f'{id:22s} {entry["seconds"]:5.1f} s {size / 1024:6.0f} KB  travel {built[4].round(2)}  '
               f'low {built[2].min():.3f}..{built[2].max():.3f}')
     if not only:

@@ -7,12 +7,12 @@ import {finishNormals} from './bound.js';
 
 const FABRICS = {
   cotton: {roughness: .88, sheen: .25, sheenRoughness: .8},
-  crepe: {roughness: .82, sheen: .3, sheenRoughness: .6},
+  crepe: {roughness: .84, sheen: .12, sheenRoughness: .7},
   canvas: {roughness: .92},
   denim: {roughness: .84, sheen: .2, sheenRoughness: .7},
   wool: {roughness: .92, sheen: .45, sheenRoughness: .75},
   knit: {roughness: .95, sheen: .5, sheenRoughness: .85},
-  silk: {roughness: .52, sheen: .55, sheenRoughness: .4},
+  silk: {roughness: .56, sheen: .15, sheenRoughness: .4},
   spandex: {roughness: .6, sheen: .35, sheenRoughness: .5},
   leather: {roughness: .5, clearcoat: .12, clearcoatRoughness: .5},
   rubber: {roughness: .55},
@@ -75,6 +75,7 @@ export function recolour(image, mask, tints) {
       sum += w * lightness(data[i], data[i + 1], data[i + 2]);
       weight += w;
     }
+    if (!weight) return;
     const mean = Math.max(.02, sum / weight), color = new THREE.Color(tint);
     const goal = Math.max(.02, (.2126 * color.r + .7152 * color.g + .0722 * color.b) ** (1 / 2.4));
     const contrast = Math.min(1, (mean / goal) ** .75);
@@ -113,10 +114,9 @@ export async function garmentMaterials(library, wear) {
   const {meta} = wear.pak, path = `wear/${wear.id}.pak`;
   const wanted = meta.mask === undefined || !wear.colors ? [] :
     (await regionsOf(library, wear)).slice(0, 3).map(r => wear.colors[r.name]);
-  const mask = wanted.some(Boolean) ? await library.packImage(path, meta.mask) : null;
   const drawn = new Map(), flat = new Map();
-  const colorMap = async (i, cut) => {
-    const bitmap = await library.packImage(path, i);
+  const colorMap = async (i, cut, at = meta.mask) => {
+    const [bitmap, mask] = await Promise.all([library.packImage(path, i), wanted.some(Boolean) && library.packImage(path, at)]);
     if (!cut && !mask) return finish(new THREE.Texture(bitmap));
     const image = cut ? bled(bitmap) : pixels(bitmap);
     if (mask) recolour(image, pixels(mask, image.width, image.height), wanted);
@@ -130,7 +130,7 @@ export async function garmentMaterials(library, wear) {
     });
     material.name = `${wear.id} ${g.fabric ?? 'cotton'}`;
     if (material.sheen) material.sheenColor.set('#ffffff').multiplyScalar(.35);
-    if (g.image !== undefined) material.map = await once(drawn, g.image, () => colorMap(g.image, g.cut));
+    if (g.image !== undefined) material.map = await once(drawn, g.image, () => colorMap(g.image, g.cut, g.mask));
     if (g.normal !== undefined) {
       material.normalMap = await once(flat, g.normal, async () =>
         finish(new THREE.Texture(await library.packImage(path, g.normal)), false));
@@ -241,7 +241,7 @@ function overlaps(inner, outer, deep) {
   const {lo: a, hi: b} = inner.box, {lo: c, hi: d} = outer.box;
   if (a.some((l, k) => l > d[k] + GAP || c[k] > b[k] + GAP)) return null;
   let any = false;
-  const under = new Grid(inner.P, inner.index, inner.out), over = new Grid(outer.P, outer.index, outer.out);
+  const [under, over] = [inner, outer].map(g => g.grid ??= new Grid(g.P, g.index, g.out));
   for (const v of outer.used) {
     const i = v * 3, {P, out} = outer;
     const t = under.meet(P[i], P[i + 1], P[i + 2], out[i], out[i + 1], out[i + 2], -GAP, deep, false);
@@ -299,6 +299,7 @@ function shift(g, need, sign, {field, sum, count, triangles}, room) {
     for (let c = 0; c < 3; c++) g.P[v * 3 + c] += g.out[v * 3 + c] * s * sign;
   }
   g.moved = true;
+  g.grid = null;
 }
 
 /** How far each vertex could sink before it meets the skin. */

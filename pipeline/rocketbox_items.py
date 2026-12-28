@@ -3,12 +3,14 @@
 take     parts of the body mesh: top bottom shoes
 parts    extra meshes of the avatar and their islands (empty: all); hat: islands of the head's texture (True: all above the brow)
 kind     how it hangs: close loose coat skirt shoe hat
-reach    height (share of the body) up or down to which the cloth is continued along the body
+reach    height (share of the body) down to which the cloth is continued along the body
+drop     islands of the body's texture to leave out
 borrow   (avatar, low corner, high corner) of a piece of another top that fills a hole
 cape     part that spans from the arms to the legs and keeps the weights its maker gave it
 twin     take only the side of the body with x above (1) or below (-1) zero, and mirror it
 soft     texels over which cut edges are rounded
 rim      metres of skin that stay under the edge of the cloth, where one can look in
+tilt     degrees by which a hat is tipped forwards
 snug     cloth that stands off the skin (made for a big belly) comes this much closer, 0 to 1
 grey     islands of the body's texture that lose their colour (straps that would look like skin)
 even     the cloth is plain: remove painted-in shadows
@@ -18,6 +20,8 @@ regions  (name, colours, parts): recolourable areas, told apart by colour; no na
          which then belong to no other region
 within   {region: (low corner, high corner)} of the body, x from the middle: nowhere else is this region looked for
 blot     texels; spots and lines of a region that are thinner disappear
+fill     texels; dark lines that are thinner disappear from the cloth itself
+dye      {region: colour} it gets instead of its own
 """
 from rocketbox import ARM, HAND
 
@@ -33,7 +37,7 @@ AVATARS = {
     'Business_Female_03': {'labels': {'skin': (46, 47)}, 'least': 40}, 'Female_Adult_11': {'labels': {'skin': (1,)}},
 }
 
-WAIST, HIPS = .59, .46
+HIPS = .46
 BELT = {'belt': ((0, .88, -1), (1, 1.2, 1))}
 ITEMS = []
 
@@ -61,7 +65,7 @@ def jacket(id, name, src, words, style, regions, **more):
 
 
 def trousers(id, name, src, words, style, regions, **more):
-    add(id, name, src, words, style, regions, **{'take': 'bottom', 'slot': 'bottom', 'layer': 2, 'reach': WAIST, **more})
+    add(id, name, src, words, style, regions, **{'take': 'bottom', 'slot': 'bottom', 'layer': 2, **more})
 
 
 def jeans(id, name, src, words, regions=(('jeans', None, None),), **more):
@@ -90,7 +94,8 @@ def uniform(id, name, src, words, style, regions, **more):
 # --- business and office ---
 SUIT = dict(slot='suit', layer=2.5, take='top bottom', fabric='wool')
 add('suit_red_tie', 'Black suit with red tie', 'Business_Male_01',
-    'suit, business suit, black suit, suit and tie, businessman, office, formal wear', 'formal work',
+    'suit, business suit, black suit, suit and tie, businessman, office, formal wear, funeral suit, smart suit, elegant, tie, red tie, office suit',
+    'formal work',
     [('suit', '#10110c #040401', None), ('shirt', '#bcb9b2 #6c665c', 'top'), ('tie', '#a02020 #7a1c1a', 'top')], **SUIT)
 add('suit_navy_tie', 'Navy business suit', 'Business_Male_02',
     'suit, business suit, navy suit, blue suit, suit and tie, lawyer, banker, formal wear', 'formal work',
@@ -114,20 +119,23 @@ jeans('jeans_belt', 'Blue jeans with belt', 'Business_Male_07', 'blue jeans, bel
       [('jeans', '#445257 #2f3c42 #7a8688', None), ('belt', '#1a1714', None)], snug=.6, within=BELT)
 add('suit_women', 'Women\'s trouser suit', 'Business_Female_01',
     'suit, trouser suit, pantsuit, business suit, black suit, businesswoman, blazer, office', 'formal work',
-    [('suit', '#1d1d1d #141414 #161819', None), ('blouse', '#abadc8 #cfd2ed #7b7d8c', 'top')], **SUIT)
+    [('suit', '#1d1d1d #141414 #161819', None), ('blouse', '#abadc8 #cfd2ed #7b7d8c', 'top')], gender='female', **SUIT)
 jacket('blazer_red', 'Red wool blazer', 'Business_Female_02', 'blazer, red blazer, tweed jacket, jacket, smart jacket, office',
        'formal work casual', [('blazer', '#572b26 #421e19 #25100e', None), ('top', '#d0cbb8 #38352c', None)])
-add('suit_skirt', 'Skirt suit', 'Business_Female_03', 'skirt suit, suit, business suit, brown suit, businesswoman, secretary, office',
-    'formal work', [('suit', None, None), ('blouse', None, range(61, 68))], **SUIT | {'kind': 'skirt'})
+add('suit_skirt', 'Skirt suit', 'Business_Female_03', "skirt suit, suit, business suit, brown suit, businesswoman, secretary, librarian, office, suit with skirt, women's suit",
+    'formal work', [('suit', None, None), ('blouse', None, range(61, 68))], gender='female', **SUIT | {'kind': 'skirt', 'layer': 3.1})
 add('suit_pinstripe', 'Pinstripe trouser suit', 'Business_Female_04',
-    'pinstripe suit, suit, trouser suit, pantsuit, business suit, lawyer, businesswoman', 'formal work',
-    [('suit', '#262722 #111210 #1f1f1b', None), ('top', '#a0a0a0 #c0c0c0', 'top')], **SUIT)
+    "pinstripe suit, suit, trouser suit, pantsuit, business suit, lawyer, businesswoman, women's suit, power suit", 'formal work',
+    [('suit', '#262722 #111210 #1f1f1b', None), ('top', '#a0a0a0 #c0c0c0', 'top')], gender='female', **SUIT)
 
 # --- men's casual ---
-shirt('polo_striped', 'Striped polo shirt', 'Male_Adult_01', 'polo shirt, polo, striped shirt, golf shirt, short sleeves', 'casual sport',
+shirt('polo_striped', 'Striped polo shirt', 'Male_Adult_01', 'striped polo shirt, striped polo, striped shirt, golf shirt, short sleeves', 'casual sport',
       [('shirt', '#cbc1b7 #a3998f', None), ('stripes', '#4c3d31 #6d6055 #261e15', None)], blot=3)
 trousers('shorts_chino', 'Chino shorts', 'Male_Adult_01', 'shorts, chino shorts, khaki shorts, cargo shorts, summer', 'casual',
-         [('shorts', '#ad9a71 #97855f #796a4b', None)])
+         whole('shorts'), drop=range(7, 31))
+shirt('polo', 'Polo shirt', 'Male_Adult_01', 'polo shirt, polo, plain polo shirt, golf shirt, collared t-shirt', 'casual sport work',
+      [('shirt', '#cbc1b7 #a3998f', None), ('collar', '#4c3d31 #6d6055 #261e15', None)], blot=15, fill=11,
+      dye={'shirt': '#2f5d50', 'collar': '#28503f'})
 shoes('sneakers_grey', 'Grey sneakers', 'Male_Adult_01', 'sneakers, trainers, canvas shoes, plimsolls, shoes', 'casual',
       [('shoes', '#514f4d #312e2c', None), ('trim', '#c8c8c6 #a3a3a1', None)], fabric='canvas')
 shirt('sweater_vneck', 'V-neck sweater', 'Male_Adult_02', 'sweater, jumper, pullover, v-neck, knit, wool sweater', 'casual',
@@ -139,7 +147,7 @@ trousers('trousers_dark', 'Dark casual trousers', 'Male_Adult_02', 'trousers, pa
 jacket('blazer_tweed', 'Tweed jacket', 'Male_Adult_03', 'tweed jacket, blazer, sports jacket, professor, checked jacket, wool jacket',
        'casual formal work', [('jacket', '#554e45 #403a32 #6e685f #27211b', None), ('shirt', '#4a1e22 #5e2428', None)])
 jacket('jacket_hooded', 'Hooded bomber jacket', 'Male_Adult_04', 'jacket, bomber jacket, hooded jacket, streetwear, black jacket', 'casual',
-       [('jacket', '#2b2c27 #171815', None), ('hood', '#848579 #9a9b90', None), (None, '#065d76 #7a3a8c', None)], fabric='canvas')
+       [('jacket', '#2b2c27 #171815', None), ('hood', '#848579 #9a9b90', None), (None, '#065d76 #7a3a8c', None)], fabric='canvas', drop=[8])
 trousers('trousers_cord', 'Brown baggy trousers', 'Male_Adult_04', 'trousers, baggy trousers, cargo trousers, brown trousers, pants',
          'casual',
          [('trousers', '#393124 #493f2f #2a2319', None), (None, '#044255', None)])
@@ -161,6 +169,9 @@ shoes('sneakers_blue', 'Blue sneakers', 'Male_Adult_06', 'sneakers, trainers, ca
       [('shoes', '#485055 #5c6369 #383f43', None), (None, '#bbbcbd #8f9194', None)], fabric='canvas')
 jacket('blazer_wool', 'Grey wool blazer', 'Male_Adult_07', 'blazer, wool jacket, grey blazer, smart casual, jacket', 'casual formal',
        [('jacket', '#3f403b #2a2a26', None), ('shirt', '#5a372b #41281f #7f4f3e', None)])
+jacket('blazer_navy', 'Navy blazer', 'Male_Adult_07',
+       'blazer, sport coat, suit jacket, smart jacket, navy blazer, dinner jacket, blue blazer', 'formal work casual',
+       [('blazer', '#3f403b #2a2a26', None), ('shirt', '#5a372b #41281f #7f4f3e', None)], dye={'blazer': '#212c49', 'shirt': '#dfe3e8'})
 shoes('shoes_red_brown', 'Red-brown derby shoes', 'Male_Adult_07', 'derby shoes, leather shoes, shoes, tan shoes', 'casual formal',
       [('shoes', '#7b493b #5c3125 #5d3d31', None), (None, '#1a120e', None)])
 shirt('shirt_blue', 'Blue shirt with rolled sleeves', 'Male_Adult_08', 'shirt, blue shirt, button-up shirt, casual shirt, rolled sleeves',
@@ -211,7 +222,7 @@ shirt('sweater_shirt', 'Sweater over a shirt', 'Female_Adult_02', 'sweater, jump
       'casual work',
       [('sweater', '#b2b4a8 #c4c5b9 #9d9e93', None), ('shirt', '#9ca3a8 #cbd4da', None)], layer=4, fabric='knit', gender='female')
 trousers('skirt_denim', 'Denim skirt', 'Female_Adult_02', 'denim skirt, skirt, jean skirt, knee-length skirt', 'casual', whole('skirt'),
-         kind='skirt', fabric='denim', gender='female')
+         kind='skirt', layer=3.1, fabric='denim', gender='female')
 shirt('tunic_purple', 'Purple summer top', 'Female_Adult_03', 'summer top, sleeveless top, purple top, tunic, strappy top', 'casual',
       whole('top'), gender='female', kind='coat')
 jacket('jacket_leather', 'Brown leather jacket', 'Female_Adult_04', 'leather jacket, brown jacket, biker jacket, hooded jacket, jacket',
@@ -227,14 +238,11 @@ jacket('blazer_pink', 'Pink tweed blazer', 'Female_Adult_05', 'pink blazer, blaz
        'casual formal work',
        [('blazer', '#dda99f #c7847c #e4c2b8', None), ('shirt', '#7f8b96 #9aa8b6', None)], gender='female')
 jeans('jeans_belted', 'Slim jeans with belt', 'Female_Adult_05', 'blue jeans, slim jeans, straight jeans, belt',
-      [('jeans', '#34525f #1a3744 #5c727d', None), ('belt', '#2a1a14 #171314', None)], gender='female')
+      [('jeans', '#34525f #1a3744 #5c727d', None), ('belt', '#2a1a14 #171314', None)], drop=[10], gender='female')
 jacket('blazer_corduroy', 'Belted brown jacket', 'Female_Adult_07',
        'brown jacket, belted jacket, corduroy jacket, blazer, autumn jacket', 'casual',
        [('jacket', '#33221b #291a13 #3f2c24', None), ('top', '#a02848 #c03858', None)], gender='female')
 jeans('jeans_grey', 'Grey-blue slim jeans', 'Female_Adult_07', 'grey jeans, slim jeans, skinny jeans', gender='female')
-boots('boots_slouch', 'Brown knee boots', 'Female_Adult_07', 'knee boots, brown boots, tall boots, riding boots, leather boots',
-      'casual', whole('boots'),
-      gender='female')
 jeans('jeans_ripped', 'Ripped jeans', 'Female_Adult_08', 'ripped jeans, torn jeans, distressed jeans', gender='female')
 jacket('cardigan_long', 'Long cardigan', 'Female_Adult_09', 'long cardigan, cardigan, knit coat, brown cardigan, cosy, wool', 'casual work',
        [('cardigan', '#594d3f #483e32 #675c4f', None), ('shirt', '#aea8a5 #d0ccca', None)], kind='coat', fabric='knit', layer=5,
@@ -242,8 +250,8 @@ jacket('cardigan_long', 'Long cardigan', 'Female_Adult_09', 'long cardigan, card
 add('dress_knit', 'Brown knit dress', 'Female_Adult_11', 'knit dress, sweater dress, dress, winter dress, brown dress, belted dress',
     'casual work',
     [('dress', None, None), ('belt', '#100a07 #1c1512', range(38, 237)), (None, '#a08040 #604a20', range(38, 237))],
-    take='top bottom', slot='dress', layer=2.5, kind='skirt', fabric='knit', gender='female')
-boots('boots_knee', 'Brown leather knee boots', 'Female_Adult_11', 'knee boots, brown boots, leather boots, tall boots', 'casual',
+    take='top bottom', slot='dress', layer=3.1, kind='skirt', fabric='knit', gender='female')
+boots('boots_knee', 'Brown leather knee boots', 'Female_Adult_11', 'knee boots, brown boots, leather boots, tall boots, riding boots', 'casual',
       whole('boots'),
       gender='female')
 shirt('hoodie_zip', 'Zip-up hoodie', 'Female_Adult_12', 'hoodie, zip-up hoodie, hooded jacket, sweatshirt, skater', 'casual sport',
@@ -263,7 +271,7 @@ shirt('blouse_blue', 'Blue satin blouse', 'Female_Adult_15', 'blouse, blue blous
       whole('blouse'), fabric='crepe', gender='female', shadows=True)
 trousers('skirt_black', 'Long black pencil skirt', 'Female_Adult_15', 'pencil skirt, long skirt, black skirt, skirt, midi skirt',
          'formal work modest',
-         whole('skirt'), kind='skirt', gender='female')
+         whole('skirt'), kind='skirt', layer=3.1, gender='female')
 boots('boots_black', 'Black mid-calf boots', 'Female_Adult_15', 'black boots, leather boots, winter boots', 'casual work',
       whole('boots'), gender='female')
 shirt('tshirt_green', 'Green T-shirt', 'Female_Adult_17', 't-shirt, green top, green t-shirt, scoop neck, top', 'casual',
@@ -279,7 +287,7 @@ boots('boots_white', 'White knee boots', 'Female_Party_01', 'white boots, knee b
       whole('boots'), gender='female')
 add('dress_party', 'Glitter party dress', 'Female_Party_02',
     'party dress, cocktail dress, glitter dress, short dress, evening dress, sequin dress', 'formal casual',
-    [('top', '#1b1714 #413834 #8d857f #3a2530 #542a29', 'top'), ('skirt', None, 'bottom')], take='top bottom', slot='dress', layer=2.5,
+    [('top', '#1b1714 #413834 #8d857f #3a2530 #542a29', 'top'), ('skirt', None, 'bottom')], take='top bottom', slot='dress', layer=3.1,
     kind='skirt', fabric={'': 'crepe', 'bottom': 'cotton'}, gender='female', rim=0)
 
 # --- traditional and modest ---
@@ -378,6 +386,14 @@ jacket('coat_doctor', 'Doctor\'s coat, shirt and tie', 'Medical_Male_03',
        'doctor, lab coat, white coat, scientist, physician, professor, surgeon', 'work',
        [('coat', '#cecdc7 #bcbcb6 #959896', None), ('shirt', '#8ca5b8 #a0b8cc', None), ('tie', None, (6, 7)),
         (None, '#5b5e63', None)], kind='coat', fabric='cotton')
+COAT = dict(kind='coat', fabric='wool')
+WINTER = 'winter coat, coat, overcoat, long coat, wool coat, warm coat, dress coat'
+jacket('coat_winter', 'Wool overcoat', 'Medical_Male_03', WINTER, 'formal casual work',
+       [('coat', '#cecdc7 #bcbcb6 #959896', None), ('shirt', '#8ca5b8 #a0b8cc', None), ('tie', None, (6, 7)), (None, '#5b5e63', None)],
+       dye={'coat': '#2c2f38', 'shirt': '#d9dadb', 'tie': '#5a1f28'}, drop=range(34, 58), gender='male', **COAT)
+jacket('coat_winter_women', "Women's wool overcoat", 'Medical_Female_02', WINTER, 'formal casual work',
+       [('coat', '#d0d0d0 #bdbdbe #989899 #6f6f72', None), ('shirt', '#8d9fbf #a8b8d8', None)], shadows=True,
+       dye={'coat': '#6b4f3a', 'shirt': '#e6e2da'}, drop=range(42, 55), gender='female', **COAT)
 add('stethoscope', 'Stethoscope', 'Medical_Male_03', 'stethoscope, doctor, nurse', 'work', [('tubes', None, None)],
     parts={'stetoskop': ()}, slot='neck',
     layer=7, fabric='rubber', px=256, gap=.022)
@@ -431,4 +447,4 @@ jeans('jeans_work', 'Jeans with brown belt', 'Wood_Male_01', 'blue jeans, work j
 hat('cap', 'Beige baseball cap', 'Wood_Male_01', 'baseball cap, cap, beige cap, trucker cap, hat', 'casual sport work', whole('cap'),
     hat=True, gap=.012)
 hat('cap_black', 'Black baseball cap', 'Male_Adult_17', 'baseball cap, black cap, cap, hat', 'casual sport', whole('cap'), hat=True,
-    gap=.012)
+    gap=.012, tilt=17)

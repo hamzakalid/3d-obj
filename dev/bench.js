@@ -11,12 +11,13 @@ const stage = await new Stage(document.querySelector('#c'), {
 }).init();
 const library = new Library();
 const human = new Human(library);
+human.lively = false; // the same picture every time
 stage.scene.add(human.group);
 
 window.bench = {
   THREE, stage, library, human, webgpu: stage.webgpu,
   /** spec, {clip, time, yaw (0 = face on, 90 = their left side), look: [x,y,z], span (metres of height shown)} */
-  async show(spec, {clip = null, time = 0, yaw = 0, look = [0, .9, 0], span = 2, settle = 0} = {}) {
+  async show(spec, {clip = null, time = 0, yaw = 0, look = [0, .9, 0], span = 2, settle = 0} = {}, type = 'image/jpeg') {
     await human.build(spec);
     human.player.tracks = [];
     if (clip) {
@@ -26,9 +27,10 @@ window.bench = {
     }
     human.update(0);
     for (let t = 0; t < settle; t += 1 / 60) human.update(1 / 60);
-    return this.view({yaw, look, span});
+    return this.view({yaw, look, span}, type);
   },
-  async view({yaw = 0, look = [0, .9, 0], span = 2} = {}) {
+  async view({yaw = 0, look = [0, .9, 0], span = 2} = {}, type = 'image/jpeg') {
+    await new Promise(requestAnimationFrame); // the renderer reads bones once per frame, so a new pose needs a new one
     const {camera, controls} = stage, a = yaw * Math.PI / 180;
     const d = span / 2 / Math.tan(camera.fov * Math.PI / 360);
     controls.target.set(...look);
@@ -43,7 +45,7 @@ window.bench = {
     copy.height = from.height;
     stage.render();
     copy.getContext('2d').drawImage(from, 0, 0);
-    return copy.toDataURL('image/jpeg', .92);
+    return copy.toDataURL(type, .92);
   }
 };
 document.title = 'ready';

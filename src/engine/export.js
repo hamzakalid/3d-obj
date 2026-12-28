@@ -22,36 +22,70 @@ function record(human, clip, name, bones) {
   const {player} = human, {loop} = clip.meta, dt = 1 / FPS;
   player.tracks = [];
   player.play(clip, 0);
-  const track = player.current, warm = Math.round(WARM_UP * FPS);
+  const playing = player.current, warm = Math.round(WARM_UP * FPS);
   for (let i = warm; i > 0; i--) {
     // A loop runs up to its start; anything else waits in its first pose.
-    track.time = (loop ? -i * dt : 0) - dt;
+    playing.time = (loop ? -i * dt : 0) - dt;
     human.update(dt);
   }
   const count = Math.max(2, Math.round(clip.duration * FPS) + 1), step = clip.duration / (count - 1);
   const times = Float32Array.from({length: count}, (_, i) => i * step);
   const turns = bones.map(() => new Float32Array(count * 4)), hips = new Float32Array(count * 3);
+  const things = human.props.of(clip).flatMap(({object, moving}, i) => [{o: object, shown: () => human.props.of(clip)[i].share}, ...moving.map(o => ({o}))]);
+  for (const t of things) Object.assign(t, {place: new Float32Array(count * 3), turn: new Float32Array(count * 4), size: new Float32Array(count * 3)});
   for (let f = 0; f < count; f++) {
     if (loop && f === count - 1) { // close the loop exactly
       turns.forEach(t => t.copyWithin(f * 4, 0, 4));
       hips.copyWithin(f * 3, 0, 3);
+      for (const {place, turn, size} of things) {
+        place.copyWithin(f * 3, 0, 3);
+        turn.copyWithin(f * 4, 0, 4);
+        size.copyWithin(f * 3, 0, 3);
+      }
       break;
     }
-    track.time = f * step - dt;
+    playing.time = f * step - dt;
     human.update(dt);
-    bones.forEach((bone, i) => {
-      const q = bone.quaternion, t = turns[i], sign = f && q.x * t[f * 4 - 4] + q.y * t[f * 4 - 3] + q.z * t[f * 4 - 2] + q.w * t[f * 4 - 1] < 0 ? -1 : 1;
-      t.set([q.x * sign, q.y * sign, q.z * sign, q.w * sign], f * 4);
-    });
+    bones.forEach((bone, i) => note(bone.quaternion, turns[i], f));
     human.rig.root.position.toArray(hips, f * 3);
+    for (const {o, shown, place, turn, size} of things) {
+      o.position.toArray(place, f * 3);
+      note(o.quaternion, turn, f);
+      if (shown) size.fill(shown(), f * 3, f * 3 + 3);
+      else o.scale.toArray(size, f * 3);
+    }
   }
-  const still = t => t.every((v, i) => Math.abs(v - t[i % 4]) < 1e-5);
+  const track = (Kind, o, key, values, n) => (values.every((v, i) => Math.abs(v - values[i % n]) < 1e-5)
+    ? new Kind(`${o.uuid}.${key}`, [0], values.slice(0, n)) : new Kind(`${o.uuid}.${key}`, times, values));
   return new THREE.AnimationClip(name, -1, [
     new THREE.VectorKeyframeTrack(`${human.rig.root.uuid}.position`, times, hips),
-    ...bones.map((bone, i) => still(turns[i])
-      ? new THREE.QuaternionKeyframeTrack(`${bone.uuid}.quaternion`, [0], turns[i].slice(0, 4))
-      : new THREE.QuaternionKeyframeTrack(`${bone.uuid}.quaternion`, times, turns[i]))
+    ...bones.map((bone, i) => track(THREE.QuaternionKeyframeTrack, bone, 'quaternion', turns[i], 4)),
+    ...things.flatMap(({o, place, turn, size}) => [track(THREE.VectorKeyframeTrack, o, 'position', place, 3),
+      track(THREE.QuaternionKeyframeTrack, o, 'quaternion', turn, 4), track(THREE.VectorKeyframeTrack, o, 'scale', size, 3)])
   ]);
+}
+
+/** Writes a turn down, on the same side as the one before, so that nothing spins the long way round. */
+function note(q, to, f) {
+  const o = f * 4, sign = f && q.x * to[o - 4] + q.y * to[o - 3] + q.z * to[o - 2] + q.w * to[o - 1] < 0 ? -1 : 1;
+  to.set([q.x * sign, q.y * sign, q.z * sign, q.w * sign], o);
+}
+
+/** Gets the things that people sit on and hold ready for the file: each shows only in its own movement. */
+function packThings(sets, used) {
+  const all = sets.map(({things}) => things.map(t => t.object));
+  for (const {animation, things} of sets) {
+    const own = things.map(t => t.object);
+    for (const o of all.flat()) if (!own.includes(o)) animation.tracks.push(new THREE.VectorKeyframeTrack(`${o.uuid}.scale`, [0], [0, 0, 0]));
+  }
+  for (const o of all.flat()) {
+    let name = o.name[0].toUpperCase() + o.name.slice(1);
+    while (used.has(name)) name += ' 2';
+    used.add(o.name = name);
+    o.scale.setScalar(0);
+    o.visible = true;
+    o.traverse(({material}) => { if (material) Object.assign(material, {transparent: false, opacity: 1}); });
+  }
 }
 
 /** Skin weights that add up to exactly one, with bone 0 wherever a weight is empty, as the format asks. */
@@ -71,12 +105,14 @@ function tidyWeights(geometry) {
 
 /**
  * Hair is drawn twice here, solid and then with soft edges, which other programs would sort
- * wrongly. The file gets one layer: the solid one, or the soft one for brows and lashes.
+ * wrongly. The file gets each part once: solid, or soft where it lies on the skin (brows, the
+ * short hairs along a hairline).
  */
 function singleLayer(mesh) {
-  const {geometry, material} = mesh, solid = [material].flat().filter(m => !m.transparent);
-  if (!Array.isArray(material) || !solid.length || solid.length === material.length) return;
-  const groups = geometry.groups.filter(g => !material[g.materialIndex].transparent);
+  const {geometry, material} = mesh;
+  if (!Array.isArray(material)) return;
+  const solid = new Set(geometry.groups.filter(g => !material[g.materialIndex].transparent).map(g => g.start));
+  const groups = geometry.groups.filter(g => !material[g.materialIndex].transparent || !solid.has(g.start));
   geometry.clearGroups();
   groups.forEach((g, i) => geometry.addGroup(g.start, g.count, i));
   mesh.material = groups.map(g => material[g.materialIndex]);
@@ -91,6 +127,7 @@ export async function exportGlb(library, spec, {clips = [], onStep = () => {}} =
   const notes = [];
   if (spec.strands) notes.push('The strand hair was replaced by the nearest ordinary style.');
   const human = new Human(library);
+  human.lively = false; // or loops would not close
   try {
     onStep('Building the person…');
     const plain = await withoutStrands(library, spec);
@@ -107,11 +144,14 @@ export async function exportGlb(library, spec, {clips = [], onStep = () => {}} =
     human.rig.bones.forEach(b => { rest[bones.indexOf(b)]?.[1].identity(); });
     const rootRest = human.rig.restHips.clone();
 
-    const animations = [];
+    const animations = [], sets = [];
+    human.props.keep = true;
     for (const [i, id] of clips.entries()) {
       onStep(clips.length > 1 ? `Recording movement ${i + 1} of ${clips.length}…` : 'Recording the movement…');
       await breath();
-      animations.push(record(human, await library.clip(id), anim.find(a => a.id === id)?.name ?? id, bones));
+      const clip = await library.clip(id), animation = record(human, clip, anim.find(a => a.id === id)?.name ?? id, bones);
+      animations.push(animation);
+      sets.push({animation, things: human.props.of(clip)});
     }
 
     // The file itself rests in the pose the body was built in, which is what riggers expect.
@@ -138,6 +178,7 @@ export async function exportGlb(library, spec, {clips = [], onStep = () => {}} =
         if (m.map && (m.transparent || m.alphaTest > 0)) m.map.userData.mimeType = 'image/png';
       }
     }
+    packThings(sets, used);
     const items = [...(plain.wear ?? []).map(w => wear.find(i => i.id === w.id)), ...(plain.hair ?? []).map(h => hair.find(i => i.id === h.id)),
       ...clips.map(id => anim.find(i => i.id === id))].filter(Boolean);
     scene.userData = {credits: ['Body: GNM Body, Google, Apache-2.0', ...new Set(items.map(i => `${i.name}: ${i.author ?? i.source}, ${i.license}`))]};

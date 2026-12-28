@@ -29,14 +29,14 @@ export class Store extends EventTarget {
     if (this.before) this.set(this.state);
   }
 
-  undo() { this.step(this.past, this.future); }
-  redo() { this.step(this.future, this.past); }
+  undo() { this.step('past', 'future'); }
+  redo() { this.step('future', 'past'); }
 
   step(from, to) {
-    this.commit();
-    if (!from.length) return;
-    to.push(this.state);
-    this.state = from.pop();
+    this.commit(); // a change still being dragged is a step of its own and ends the redo list
+    if (!this[from].length) return;
+    this[to].push(this.state);
+    this.state = this[from].pop();
     this.tell(false);
   }
 

@@ -2,13 +2,15 @@
 
 Keeps Google's mesh, joints, twist rig and skin weights as they are, and replaces
 the 352 identity numbers with a short list of meaningful controls (see CONTROLS)
-plus the output space of Google's face sampler.
+plus the output space of Google's face sampler, and adds the movements and strong
+features of looks.py.
 """
 import numpy as np
 from scipy.sparse import coo_matrix, diags
 from scipy.spatial import cKDTree
 
 from common import CACHE, OUT, Gnm, smoothstep
+from looks import Movements, Strong
 from pak import quantise, write_pak
 from shape import Decoder, body_corners, head_basis
 
@@ -59,11 +61,21 @@ def vec(c, resid=None, mask=0.0, it=10):
     return v, np.tensordot(c, JIB, 1)
 
 
+def head_size(amount):
+    """The head and its joints made larger by `amount`, from the top of the neck."""
+    joints = [i for i, n in enumerate(gnm.names) if n in ('head', 'left_eye', 'right_eye')]
+    pivot, J = gnm.J[joints[0]], np.zeros((len(gnm.names), 3))
+    J[joints] = amount * (gnm.J[joints] - pivot)
+    return amount * gnm.W[:, joints].sum(1)[:, None] * (gnm.V - pivot), J
+
+
 young = {g: corner(g, 'young', 'averagemuscle', 'averageweight') for g in ('female', 'male')}
 unit = np.eye(len(IB))
 W0, SEX = unit[61], unit[62]  # GNM's first two body components: weight, and build
 controls = {}
 controls['gender'] = vec(.5 * (young['male'] - young['female']) - .75 * SEX)  # +1 male, -1 female
+# Google's face sampler has men's larger heads too; both together would be twice the difference there is.
+controls['gender'] = tuple(a + b for a, b in zip(controls['gender'], head_size(-.04)))
 controls['weight'] = vec(W0)
 torso = 1 - head_w
 for g in ('female', 'male'):
@@ -92,6 +104,7 @@ for g in range(2):
         x[:, :64] = rng.normal(size=(300, 64))
         x[:, 64 + g] = x[:, 66 + a] = 1
         Z.append(dec(x))
+apart = np.concatenate([z - z.mean(0) for z in Z])  # how people of one ancestry and sex differ
 Z = np.concatenate(Z)
 hv = np.where((np.abs(HB).max((0, 2)) > 1e-7))[0]
 A = HB[:, hv].reshape(253, -1)
@@ -127,16 +140,30 @@ EB = d['expression_basis'].astype(np.float64)
 xc = {n: xdec(np.r_[np.zeros(64), np.eye(20)[i]]) for i, n in enumerate(EX)}
 isL, isR = (np.char.startswith(en, s + '_eye') for s in ('left', 'right'))
 low = np.char.startswith(en, 'lower_face')
-xc['blink'] = xc['wink_left'] * isL + xc['wink_right'] * isR
+both = xc['wink_left'] * isL + xc['wink_right'] * isR
+moves = Movements(gnm)
+xc['blink'] = moves.blink(both)
 xc['talk_a'] = xc['open_wide'] * low * .42
 xc['talk_o'] = xc['funnel'] * low * .8
 xc['talk_e'] = xc['happy'] * low * .55 + xc['open_wide'] * low * .12
-xc['angry'] = xc['snarl'] * .55 + xc['squeeze'] * (isL | isR) * .35 + xc['sad'] * low * .4
-xc['scared'] = xc['surprise'] * .6 + xc['grimace'] * .7
-xc['tired'] = xc['blink'] * .45 + xc['sad'] * .35
+# GNM's own moods barely move the brows, which is what a face is read by from afar.
+sad, surprise = xc['sad'], xc['surprise']
+xc['angry'] = (moves.brows(-7.6, -4.6, .5, draw=4) + moves.smile(-1.6, -.6) + xc['squint'] * (isL | isR) * .3
+               + moves.sealed(sad * low * .8 + xc['snarl'] * low * .3 + xc['squeeze'] * low * .15))
+xc['scared'] = moves.brows(8, 6, 1.5, draw=2, lids=2) + surprise * .5 + xc['grimace'] * low * .7
+xc['tired'] = moves.brows(.5, -1, -2) + both * .42 + moves.sealed(sad * low * .4)
+xc['gentle'] = moves.brows(1, 1.2, 1) + moves.smile(2.4, 1.2) + moves.sealed(xc['happy'] * low * .2)
+xc['sad'] = moves.brows(6.5, 1, -1.5, draw=1.5) + both * .12 + moves.sealed(sad * low * 1.1) + moves.smile(-2.2, -.4)
+xc['surprise'] = moves.brows(7, 8, 6, lids=2.2) + surprise + xc['open_wide'] * low * .25
+xc['happy'] = xc['happy'] + moves.brows(.8, 1.2, .8)
 XN = list(xc)
 XB = np.tensordot(np.stack([xc[n] for n in XN]), EB, 1)
 xv = np.where(np.abs(XB).max((0, 2)) > 2e-5)[0]
+
+# --- strong features --------------------------------------------------------------
+strong = {n: moves.closed(D) for n, D in Strong(gnm, HB, np.cov(apart.T)).shapes().items()}
+SB = np.stack(list(strong.values())) / 1000
+sv = np.where(np.abs(SB).max((0, 2)) > 2e-5)[0]
 
 # --- render mesh: split vertices where uvs or materials part ---------------------
 F, UV = gnm.F, d['triangle_uvs']
@@ -183,6 +210,7 @@ VBq, VBs = quantise(VB, 16)
 F1, s1 = quantise(FB[:HEAD16, hv], 16)
 F2, s2 = quantise(FB[HEAD16:, hv], 8)
 XBq, XBs = quantise(XB[:, xv], 8)
+SBq, SBs = quantise(SB[:, sv], 8)
 kern = {}
 for i in range(5):
     k, b = dec.k[i], dec.b[i]
@@ -193,7 +221,9 @@ for i in range(5):
 
 meta = {
     'format': 1, 'model': 'GNM Body 4.0', 'height': round(float(np.ptp(gnm.V[skin][:, 1])), 5),
-    'controls': CN, 'faceComps': HEAD_COMPS, 'faceComps16': HEAD16, 'expressions': XN,
+    'controls': CN, 'faceComps': HEAD_COMPS, 'faceComps16': HEAD16, 'expressions': XN, 'strong': list(strong),
+    'lids': [{'upper': u.tolist(), 'lower': w.tolist()} for u, w in moves.lids],
+    'lips': [v.tolist() for v in moves.lips],
     'genders': ['female', 'male'], 'ancestries': ['middle_eastern', 'asian', 'white', 'black'],
     'groups': groups, 'bones': bones, 'parents': parents, 'joints': 64, 'twist': twist}
 arrays = {
@@ -202,7 +232,8 @@ arrays = {
     'body': VBq, 'bodyScale': VBs, 'bodyJoint': JB.astype(np.float32),
     'faceVerts': hv.astype(np.uint16), 'faceA': F1, 'faceAScale': s1, 'faceB': F2, 'faceBScale': s2,
     'faceJoint': FJ.astype(np.float32), 'mirror': mirror.astype(np.float32),
-    'exprVerts': xv.astype(np.uint16), 'expr': XBq, 'exprScale': XBs, **kern}
+    'exprVerts': xv.astype(np.uint16), 'expr': XBq, 'exprScale': XBs,
+    'strongVerts': sv.astype(np.uint16), 'strong': SBq, 'strongScale': SBs, **kern}
 size = write_pak(OUT / 'body.pak', meta, arrays)
 print('body.pak %.1f MB' % (size / 1e6), {k: round(v.nbytes / 1e6, 2) for k, v in arrays.items() if v.nbytes > 2e5})
 

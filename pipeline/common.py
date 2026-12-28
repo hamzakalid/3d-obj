@@ -152,7 +152,7 @@ class Surface:
 
     def query(self, P, k=24, normals=None, min_dot=0.3, labels=None, compat=None):
         """Returns point, face index, barycentrics, distance; face -1 where nothing matched."""
-        _, idx = self.tree.query(P, k=k)
+        _, idx = self.tree.query(P, k=min(k, self.tree.n))
         idx = idx.reshape(len(P), -1)
         tri = self.F[idx]
         A, B, C = (self.V[tri[..., i]] for i in range(3))

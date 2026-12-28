@@ -19,8 +19,8 @@ from scipy.spatial import cKDTree
 import shape
 from bind import Host, attach, save_bound, top
 from common import CACHE, HM_BODY, OUT, SRC, Surface, dump_json, smoothstep, vertex_normals
-from garments import (carry, carve, clear_body, close_slits, compact, crop_uv, cut_off, decimate, flood, hexcolor, hidden_skin,
-                      keep_height, lengthen, paint_parts, pieces, refine, soften, webp)
+from garments import (buried, carry, carve, clear_body, close_slits, compact, crop_uv, cut_off, decimate, dyed, flood, hexcolor,
+                      hidden_skin, keep_height, lengthen, paint_parts, pieces, refine, shrink, soften, webp)
 from pak import read_pak
 from wear_items import ITEMS
 
@@ -222,26 +222,22 @@ def field(name):
     waist, body = hips + .06, host.ext & ~np.isin(host.joint_of, joints('head'))
     crotch = V[LEGS['left'] & (x < .03)][:, 1].max()
     f, hem = np.full(len(V), -1.), np.full(len(V), 1.)
-    if name in ('vest', 'tee', 'long_sleeves', 'sweatshirt', 'roll_neck'):
+    if name in ('vest', 'long_sleeves', 'roll_neck'):
         # Necklines dip at the front and climb over the shoulders.
-        high, dip, climb = {'vest': (.03, .55, 8), 'tee': (.045, .4, 6), 'roll_neck': (.098, .3, 0)}.get(name, (.05, .38, 6))
-        hem = y - hips + (.08 if name == 'tee' else .06)
+        high, dip, climb = {'vest': (.03, .55, 8), 'roll_neck': (.098, .3, 0)}.get(name, (.05, .38, 6))
+        hem = y - hips + .06
         f = np.minimum(hem, neck[1] + high - dip * (z - neck[2] + .06) + climb * x ** 2 - y)
         if name == 'vest':
             f = np.minimum(f, .145 + .34 * (neck[1] + .02 - y) - x)
         else:
             for s in ('left', 'right'):
-                a, b, stop = ('arm', 'elbow', .62) if name == 'tee' else ('elbow', 'hand', .95)
-                length = np.linalg.norm(host.gnm.joint(f'{s}_{b}') - host.gnm.joint(f'{s}_{a}'))
+                length = np.linalg.norm(host.gnm.joint(f'{s}_hand') - host.gnm.joint(f'{s}_elbow'))
                 mine = arm & ((V[:, 0] > 0) == (s == 'left'))
-                hem = np.where(mine, stop * length - along(s, a, b), hem)
+                hem = np.where(mine, .95 * length - along(s, 'elbow', 'hand'), hem)
                 f = np.where(mine, hem, f)
         f = np.where(body, f, -1)
-    elif name == 'panel':  # what shows in a deep neckline, with a small V of its own
-        f = np.where(body & ~arm, np.min([.075 - x, z, y - hips - .1, neck[1] - .09 + 1.2 * x - y], 0), -1)
-    elif name in ('boxers', 'tights', 'leggings', 'cycling', 'joggers', 'gym_shorts'):
-        low = {'boxers': crotch - .1, 'cycling': crotch - .27, 'gym_shorts': crotch - .22, 'leggings': .115,
-               'joggers': .1, 'tights': -1}[name]
+    elif name in ('boxers', 'tights', 'leggings', 'cycling'):
+        low = {'boxers': crotch - .1, 'cycling': crotch - .27, 'leggings': .115, 'tights': -1}[name]
         hem = np.where(y > crotch + .02, 1, y - low)
         f = np.where(body & ~arm, np.minimum(waist - y, y - low), -1)
     elif name in ('socks', 'knee_socks'):
@@ -250,9 +246,6 @@ def field(name):
         for s in ('left', 'right'):
             mine = arm & (np.sign(V[:, 0]) == (1 if s == 'left' else -1))
             f = np.where(mine, along(s, 'hand', 'hand_middle_1') + .035, f)
-    elif name == 'beanie':
-        f = cap(.36, .042)
-        hem = f
     elif name == 'skullcap':
         f = hem = cap(.3, .075)
     elif name == 'headband':
@@ -260,9 +253,9 @@ def field(name):
     return f, hem
 
 
-def from_body(name, tile, offset, rim=.0004, relax=0, cuff=None, flare=None):
-    """tile: metres per repeat of the weave; cuff, flare: (extra offset, width) of a band along the
-    edge, or of a widening towards the hems, which then stand open (negative: they hug the skin)."""
+def from_body(name, tile, offset, rim=.0004, relax=0, flare=None):
+    """tile: metres per repeat of the weave; flare: (extra offset, width) of a change towards the hems
+    (negative: they hug the skin)."""
     meta, a = read_pak(OUT / 'body.pak')
     g = next(g for g in meta['groups'] if g['name'] == 'skin')
     tri = a['index'][g['start']:g['start'] + g['count']].reshape(-1, 3).astype(np.int64)
@@ -275,13 +268,8 @@ def from_body(name, tile, offset, rim=.0004, relax=0, cuff=None, flare=None):
     e1, e2 = uv[on[:, 1]] - uv[on[:, 0]], uv[on[:, 2]] - uv[on[:, 0]]
     scale = np.sqrt(area.sum() / np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum())
     thick, hides = np.full(len(V), offset), f > .006
-    if cuff:
-        thick += cuff[0] * (np.minimum(f, hem) < cuff[1])
     if flare:
         thick += flare[0] * (1 - smoothstep(0, flare[1], hem))
-        if flare[0] > 0:
-            rim = np.where(hem < .02, thick - .002, rim)
-            hides &= hem > .035
     P, uv, F, M = carve(host, vmap, uv, tri, f, thick, scale / tile, rim, relax)
     bi, bw = top(M, 8)
     si, sw = top(M @ host.W, 4)
@@ -423,20 +411,9 @@ def fit(item, m):
         return P, links, hidden_skin(host, P, F, reach=.12, rim=.045)
     legs = 'together' if kind == 'skirt' else 'apart'
     P = clear_body(host, P, F, gap, zones(P, m, legs), deep)
-    if 'below' in item:  # a waistband hugs the waist
-        Q, f, b, _ = Surface(V, host.F[(host.ext & ~ARMS)[host.F].all(1)]).query(P)
-        out = P - Q
-        P -= out * (smoothstep(item['below'] - .11, item['below'] - .01, P[:, 1])
-                    * np.clip(1 - gap / np.maximum(np.linalg.norm(out, axis=1), 1e-9), 0, 1))[:, None]
-    if 'inner' in item:  # a blouse below a jacket lies close to the skin
-        s = np.isin(m['part'], item['inner'])
-        Q, f, b, _ = Surface(V, host.F).query(P[s])
-        n = np.einsum('ij,ijk->ik', b, N[host.F[f]])
-        P[s] -= n * np.clip(((P[s] - Q) * n).sum(1) - .0015, 0, .008)[:, None]
     z = zones(P, m, legs)
     if kind == 'skirt':
-        close = (.008, .03) if 'below' in item else (.002, .025)
-        links = attach(host, P, F, loose=close, smooth=24, skin_smooth=45, zones=z, spacing=.05, k=16)
+        links = attach(host, P, F, loose=(.002, .025), smooth=24, skin_smooth=45, zones=z, spacing=.05, k=16)
         return P, skirt_links(P, links), hidden_skin(host, P, F, reach=.8, rim=.03, skirt=True)
     if kind == 'loose':
         links = attach(host, P, F, loose=(.004, .04), smooth=14, skin_smooth=10, zones=z)
@@ -445,23 +422,6 @@ def fit(item, m):
 
 
 # --- colours ---------------------------------------------------------------------
-
-def add_panel(P, F, links, hides, m, color):
-    """Closes a deep neckline with a piece cut from the body, painted like the texture's spot nearest to `color`."""
-    a = from_body('panel', 1, .001)
-    n, k = len(P), len(a['P'])
-    rgb = np.asarray(m['image'].convert('RGB'), float)
-    h, w = rgb.shape[:2]
-    at = np.clip((m['uv'] * [w, h]).astype(int), 0, [w - 1, h - 1])
-    spot = m['uv'][np.abs(rgb[at[:, 1], at[:, 0]] - color).sum(1).argmin()]
-    m['uv'] = np.r_[m['uv'], spot + (a['P'][:, :2] - a['P'][:, :2].mean(0)) * .01]
-    m['part'] = np.r_[m['part'], np.full(k, m['part'].max() + 1)]
-    m['ref'] = np.r_[m['ref'], np.zeros(k, m['ref'].dtype)]
-    m['F'] = np.r_[F, a['F'] + n]
-    wide = [np.pad(a['links'][x], ((0, 0), (0, links[x].shape[1] - a['links'][x].shape[1]))) for x in links]
-    links = {x: np.r_[links[x], w].astype(links[x].dtype) for x, w in zip(links, wide)}
-    return np.r_[P, a['P']], m['F'], links, hides | a['hides']
-
 
 def lab(rgb):
     c = np.asarray(rgb, np.float32) / 255
@@ -501,11 +461,6 @@ def relief(rgb, strength):
     return Image.fromarray((n * 127.5 + 127.5).astype(np.uint8))
 
 
-def shrink(image, size):
-    k = min(1, size / max(image.size))
-    return image.resize((max(4, round(image.width * k)), max(4, round(image.height * k))), Image.LANCZOS)
-
-
 def cloth_tile(item, name):
     """A small repeating weave in the item's colour, its normal map and an all-white mask."""
     base = np.asarray(Image.open(FORGE / 'textures' / f'fabric-{name}.webp').convert('RGB'), np.float32).mean(-1)
@@ -539,11 +494,18 @@ def painted(item, m):
     part, used = paint_parts(uv, m['F'], m['part'], image.size)
     solid = used & (rgba[..., 3] > 128) if cut else used
     rgb = flood(rgba[..., :3], solid)
+    if 'light' in item:
+        rgb = np.round(255 * (rgb / 255) ** item['light']).astype(np.uint8)
     masks, colors = region_masks(item, rgb, part, solid)
+    if 'dye' in item:
+        soft = np.dstack([gaussian_filter(np.float32(k), 1) for k in masks])
+        regions = [{'name': r['name'], 'color': c} for r, c in zip(item['regions'], colors)]
+        rgb, _, regions = dyed(np.float32(rgb) / 255, solid, soft, regions, item['dye'])
+        rgb, colors = np.uint8(255 * np.clip(rgb, 0, 1) + .5), [r['color'] for r in regions]
     if cut:
-        images = [webp(Image.fromarray(np.dstack([rgb, rgba[..., 3]])), item.get('quality', 82))]
+        images = [webp(Image.fromarray(np.dstack([rgb, rgba[..., 3]])), 82)]
     else:
-        images = [webp(Image.fromarray(rgb), item.get('quality', 80))]
+        images = [webp(Image.fromarray(rgb), 80)]
     group, mask = {'image': 0, 'cut': .5 if cut else 0}, None
     if masks:
         sheet = np.zeros((*part.shape, 3), np.uint8)
@@ -593,21 +555,20 @@ def build(item):
         part = pieces(np.c_[P, uv], F) if item.get('islands') else pieces(P, F)
         if 'parts' in item:
             F = F[np.isin(part[F[:, 0]], item['parts'])]
-        for side, sign in (('above', 1), ('below', -1)):
-            if side in item:
-                P, uv, F, ref, part = cut_off(P, uv, F, (P[:, 1] - item[side]) * sign, ref, part)
+        if 'above' in item:
+            P, uv, F, ref, part = cut_off(P, uv, F, P[:, 1] - item['above'], ref, part)
         P, uv, F, ref, part = compact(P, uv, F, ref, part)
         if 'zip' in item:
             P = close_slits(P, F, item['zip'], P[:, 1] < 1.35)
         if 'tuck' in item:
             P, uv, F, ref, part = lengthen(P, uv, F, host, item['tuck'], ref, part)
         P, uv, F, ref, part = decimate(P, uv, F, item.get('triangles', 9000), ref, part)
-        P, uv, F, ref, part = refine(P, uv, F, item.get('edge', .042), ref, part)
+        P, uv, F, ref, part = refine(P, uv, F, .042, ref, part)
         m |= dict(P=P, uv=uv, F=F, ref=ref[:, 0], part=part) | ({'sleeve': ref[:, 1] > 0} if 'sleeve' in m else {})
     P, links, hides = fit(item, m)
+    if item.get('fit', 'tight') in ('tight', 'loose', 'skirt', 'drape'):
+        m['F'] = m['F'][~buried(host, P, m['F'])]
     F = m['F']
-    if 'panel' in item:
-        P, F, links, hides = add_panel(P, F, links, hides, m, item['panel'])
     # Outward winding: most faces of each part should look away from the body.
     out = np.einsum('vk,vki->vi', links['bindWeight'] / 65535., N[links['bindIndex']])
     n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
@@ -649,6 +610,7 @@ def catalogue():
         source = i['src'].split(':')[0]
         out.append({'id': i['id'], 'name': i['name'], 'slot': i['slot'], 'layer': i['layer'], 'keywords': i['words'],
                     'gender': i.get('gender', 'any'), 'regions': meta['regions'], 'style': i['style'],
+                    **({'hood': True} if i.get('hair') == 'hide' else {}),
                     'source': {'avatar': 'MakeHuman community', 'forge': 'MakeHuman community via HumanForge',
                                'body': 'Cut from the GNM body, weave from HumanForge'}[source],
                     'author': i.get('author', 'MakeHuman team'),

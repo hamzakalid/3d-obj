@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {carryOver, checkSpec, isAmendment, packLink, unpackLink} from '../../src/app/character.js';
+import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
+import {parsePak} from '../../src/lib/pak.js';
+import {understand} from '../../src/parse/index.js';
+import {carryOver, checkSpec, findCode, isAmendment, packLink, unpackLink} from '../../src/app/character.js';
 
 const hair = [{id: 'bob', kind: 'hair'}, {id: 'afro', kind: 'hair'}, {id: 'brows', kind: 'brows'}];
 const known = {
-  wear: [{id: 'shirt'}, {id: 'jeans'}], hair, anim: [{id: 'idle'}, {id: 'wave'}], expressions: ['happy', 'angry'],
+  wear: [{id: 'shirt', regions: [{name: 'body'}, {name: 'trim'}]}, {id: 'jeans', regions: []}], hair, anim: [{id: 'idle'}, {id: 'wave'}], expressions: ['happy', 'angry'],
   strandStyles: [{id: 'locs', lengths: {short: .1, medium: .2}}]
 };
 const spec = {
@@ -21,6 +25,16 @@ test('a link brings back the same character', async () => {
   const back = await unpackLink(packed);
   assert.deepEqual(back, state);
   assert.deepEqual(checkSpec(back.spec, known), spec);
+});
+
+test('a code is made of letters, digits and hyphens, and is found in what people paste', async () => {
+  for (let seed = 1; seed < 40; seed++) {
+    const state = {text: 'رجل / + é', seed, choices: {}, spec: {...spec, seed}}, packed = await packLink(state);
+    assert.match(packed, /^[A-Za-z0-9-]+$/);
+    assert.equal((await unpackLink(packed)).seed, seed);
+    for (const pasted of [`p-${packed}`, `#p-${packed}`, ` p-${packed.slice(0, 60)}\n${packed.slice(60)} `, `https://example.org/anybody/?a=1#p-${packed}`]) assert.equal(findCode(pasted), packed);
+  }
+  for (const other of ['', 'tall old man', '#', '#p-short', 'pirate p-', 'a woman with a very long description that goes on and on p-and has more words']) assert.equal(findCode(other), null, other);
 });
 
 test('a damaged link is refused', async () => {
@@ -46,6 +60,45 @@ test('unknown and wild values do not get through', () => {
   assert.deepEqual(out.expression, {happy: 1.2});
   assert.equal(out.animation, 'idle');
   assert.throws(() => checkSpec(null, known));
+});
+
+test('a link cannot smuggle in wrong types, foreign keys or floods', async () => {
+  const hostile = JSON.parse(`{"gender": null, "age": "40", "ancestry": ["asian"], "expression": {"__proto__": 1, "constructor": 1, "happy": "x"},
+    "skin": {"__proto__": {"color": "#ffffff"}, "color": 1, "lips": 0.5, "shadow": "red", "wrinkles": "a", "freckles": "b", "blush": true,
+      "stubble": {"amount": "x", "color": "zz"}, "scalp": true, "note": "word"},
+    "eyes": {"color": true, "url": "x"}, "props": {"id": "chair"}, "hair": {"id": "bob"}, "strands": {"style": "locs", "length": ["medium"], "color": 3}, "animation": ["idle"],
+    "wear": [{"id": "shirt", "colors": {"__proto__": "#ffffff", "sleeve": "#ffffff", "trim": "#123456"}}, {"id": "jeans", "colors": {"body": "#ffffff"}}]}`);
+  const out = checkSpec(hostile, known);
+  assert.deepEqual(out, {
+    seed: 1, gender: 0, ancestry: {}, expression: {}, skin: {}, eyes: {}, hair: [], animation: 'idle',
+    strands: {style: 'locs', length: 'short'}, wear: [{id: 'shirt', colors: {trim: '#123456'}}, {id: 'jeans'}]
+  });
+  assert.equal(Object.getPrototypeOf(out.skin), Object.prototype);
+  assert.equal(checkSpec({props: false}, known).props, false);
+
+  const twice = checkSpec({wear: Array(40).fill({id: 'shirt'}), hair: [{id: 'bob'}, {id: 'afro'}, {id: 'brows'}, {id: 'bob'}]}, known);
+  assert.deepEqual(twice.wear, [{id: 'shirt'}]);
+  assert.deepEqual(twice.hair, [{id: 'bob'}, {id: 'brows'}], 'one head of hair');
+
+  const odd = await unpackLink(await packLink({text: null, seed: 'x', choices: {'black:1': 'off', 'red:1': 2, 'a:1': -1, 'b:1': 'constructor', 'c:1': {}}, spec: 5}));
+  assert.deepEqual(odd, {text: '', seed: 0, choices: {'black:1': 'off', 'red:1': 2}, spec: 5});
+
+  const bomb = await packLink({text: '', seed: 1, choices: {}, spec: {wear: Array(2e6).fill(0)}});
+  assert.ok(bomb.length < 10000);
+  await assert.rejects(unpackLink(bomb), /too long/);
+});
+
+test('everything the reader of descriptions says gets through', async () => {
+  const [wear, hair, anim] = ['wear', 'hair', 'anim'].map(f => JSON.parse(readFileSync(new URL(`../../public/data/${f}/index.json`, import.meta.url))));
+  const {expressions} = (await parsePak(new Uint8Array(readFileSync(new URL('../../public/data/body.pak', import.meta.url))).buffer)).meta;
+  const said = `woman with red lipstick, blue eye shadow, freckles and blush | old bald man with stubble and wrinkles | goth with long black locs, crying |
+    very fat man, 2 m tall, ripped jeans, yellow raincoat, laughing | thin Korean dancer with a green bob and bushy brows | happy pirate with a red beard | #ff8800 hoodie, grey eyes, winking |
+    mixed Brazilian swimmer, tattoos, cornrows | angry king in a purple robe | nun | astronaut sleeping | ugly evil boss, smooth dark skin, amber eyes, pink afro`;
+  for (const text of said.split('|')) for (let seed = 1; seed < 9; seed++) {
+    const {spec} = understand(text, {wear, hair, anim}, {seed}), out = checkSpec(spec, {wear, hair, anim, expressions, strandStyles: STRAND_STYLES});
+    for (const w of spec.wear) if (!Object.keys(w.colors ?? {}).length) delete w.colors;
+    for (const key of Object.keys(spec)) assert.deepEqual(out[key], spec[key], `${key} of “${text.trim()}”: does checkSpec know this field?`);
+  }
 });
 
 test('changed words keep what was set by hand', () => {

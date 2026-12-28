@@ -1,9 +1,10 @@
 // Reads a description of a person and returns a character spec (docs/DATA.md).
-import {cast, Shelf} from './cast.js';
+import {cast} from './cast.js';
 import {person} from './compose.js';
 import {interpret} from './grammar.js';
 import {Draw} from './random.js';
 import {LONGEST, Reader} from './reader.js';
+import {Shelf} from './shelf.js';
 
 const NONE = [];
 let ready = null;
@@ -22,14 +23,16 @@ const listed = (words, most = 8) => {
   return all.length > most ? `${shown} and ${all.length - most} more` : shown;
 };
 
-function remarks(text, asides, strange, fixes) {
+function remarks(text, asides, {strange, fixes, names}, dressed) {
   const notes = [], say = (level, line) => notes.push({level, text: line});
   if (text.length > LONGEST) say('warn', `Only the first ${LONGEST} characters were read.`);
   const read = [...new Map(fixes)].filter(([from, to]) => from.toLowerCase() !== to);
   if (read.length) say('info', `Read ${read.slice(0, 6).map(([from, to]) => `“${from}” as “${to}”`).join(', ')}.`);
   if (strange.length) say('warn', `Not understood: ${listed(strange)}.`);
   if (asides.missing.length) say('warn', `Not possible yet: ${listed(asides.missing)}.`);
-  if (asides.religion.length) say('info', `${listed(asides.religion)} says nothing about looks. Name the clothes instead, for example hijab, thobe or suit.`);
+  if (names.brand.length) say('info', `Clothes here have no brand names, so ${listed(names.brand)} was left out.`);
+  if (names.famous.length) say('info', `Everyone here is made up, so ${listed(names.famous)} was left out. Describe the look instead.`);
+  if (asides.religion.length && !dressed) say('info', `${listed(asides.religion)} says nothing about looks. Name the clothes instead, for example hijab, thobe or suit.`);
   if (asides.several.length) say('info', 'One person at a time, so this is a single person.');
   if (asides.dressed.length) say('info', 'People here always wear clothes.');
   return notes;
@@ -41,9 +44,9 @@ function remarks(text, asides, strange, fixes) {
  */
 export function understand(text, catalogues, {seed = 1, choices = {}} = {}) {
   const input = String(text ?? ''), {shelf, reader} = prepare(catalogues);
-  const {items, strange, fixes} = reader.read(input);
-  const {chips, asides} = interpret(items, input, choices);
-  const notes = remarks(input, asides, strange, fixes), draw = new Draw(seed);
+  const found = reader.read(input);
+  const {chips, asides} = interpret(found.items, input, choices);
+  const notes = remarks(input, asides, found, chips.some(c => c.readings[0].kind === 'clothes')), draw = new Draw(seed);
   const facts = chips.filter(c => c.reading >= 0).map(c => ({hint: c.hint, ...c.readings[c.reading].fact, text: c.text}));
   const who = person(facts, draw, notes), {features, uneven, skin, eyes, expression, ...body} = who;
   const {hair, strands, stubble, wear, animation} = cast(shelf, facts, who, draw, notes);

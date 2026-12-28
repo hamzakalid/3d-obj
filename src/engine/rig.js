@@ -17,6 +17,7 @@ export class Rig {
     this.parents = parents;
     this.twist = twist.map(t => ({...t, axis: new THREE.Vector3(...t.axis)}));
     this.byName = new Map(bones.map((name, i) => [name, this.bones[i]]));
+    this.at = Object.fromEntries(bones.map((name, i) => [name, i]));
     this.rest = new Float32Array(bones.length * 3);
     this.inverses = this.bones.map(() => new THREE.Matrix4());
   }

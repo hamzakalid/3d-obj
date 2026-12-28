@@ -25,6 +25,8 @@ const REPLACES = {
   bottom: ['full', 'suit', 'dress', 'bottom'],
   shoes: ['full', 'shoes']
 };
+// Hats, hoods that are up and headscarves: one at a time.
+const onHead = item => item?.slot === 'head' || Boolean(item?.hood);
 const fits = (item, gender) => !item.gender || item.gender === 'any' || (item.gender === 'male') === (gender >= .5);
 
 /** Which halves of the body an item covers. Thin layers under the clothes tell by their words. */
@@ -50,8 +52,14 @@ export function dressed(wear, all, gender) {
 }
 
 export function putOn(wear, item, all, gender) {
-  const slotOf = w => all.find(i => i.id === w.id)?.slot, gone = REPLACES[item.slot] ?? [item.slot];
-  const lost = wear.some(w => ['full', 'suit', 'dress'].includes(slotOf(w))), next = wear.filter(w => !gone.includes(slotOf(w)));
+  const of = w => all.find(i => i.id === w.id), slotOf = w => of(w)?.slot, gone = REPLACES[item.slot] ?? [item.slot];
+  const lost = wear.some(w => ['full', 'suit', 'dress'].includes(slotOf(w)));
+  const next = wear.filter(w => !gone.includes(slotOf(w))).flatMap(w => {
+    if (!onHead(item) || !onHead(of(w))) return [w];
+    // A hoodie makes room for a hat, but something else has to take its place.
+    const instead = covers(of(w)).some(half => half !== 'head' && half !== 'scarf') && plain(all.filter(i => i.slot === slotOf(w) && !i.hood), gender);
+    return instead ? [{id: instead.id}] : [];
+  });
   // Swapping a whole outfit for one half of one needs the other half too.
   const other = {top: 'bottom', bottom: 'top'}[item.slot];
   if (lost && other && !next.some(w => slotOf(w) === other)) {

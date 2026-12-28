@@ -1,9 +1,9 @@
 // The character spec on its way through the app: checking, comparing, packing into a link.
 // No DOM and no three.js here.
 
-export const LIMITS = {
+const LIMITS = {
   gender: [0, 1], age: [18, 90], heightCm: [140, 210], weight: [-2.5, 3], muscle: [0, 1.6],
-  features: [0, 2.2], uneven: [0, 1]
+  features: [0, 2.2], uneven: [0, 1], variety: [0, 1.5]
 };
 export const ANCESTRIES = ['middle_eastern', 'asian', 'white', 'black'];
 
@@ -11,40 +11,54 @@ const isColor = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const between = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 const isObject = v => v && typeof v === 'object' && !Array.isArray(v);
 
-/** Numbers, colours and single words, also one level down (stubble: {amount, color}). */
-function plainValues(from, depth = 0) {
-  const out = {};
-  for (const [k, v] of Object.entries(isObject(from) ? from : {}).slice(0, 24)) {
-    if (v === null || typeof v === 'boolean' || isColor(v)) out[k] = v;
-    else if (Number.isFinite(v)) out[k] = between(v, [0, 1.5]);
-    else if (typeof v === 'string' && /^[a-z_ -]{1,24}$/i.test(v)) out[k] = v;
-    else if (isObject(v) && !depth) out[k] = plainValues(v, 1);
-  }
-  return out;
+const EYE_COLORS = ['brown', 'hazel', 'amber', 'green', 'blue', 'grey'];
+const SKIN_AMOUNTS = {freckles: 1.5, blemishes: 1, blush: 1.5, wrinkles: 1};
+
+/** The entries of `raw` that name something in `all`, each thing once and never more than a person can wear. */
+function known(raw, all) {
+  const out = new Map(), at = new Map(all.map(a => [a.id, a]));
+  for (const i of (Array.isArray(raw) ? raw : []).slice(0, 64)) if (isObject(i) && at.has(i.id) && !out.has(i.id)) out.set(i.id, [i, at.get(i.id)]);
+  return [...out.values()].slice(0, 16);
 }
 
-/** Keeps what is known and in range. Links come from strangers, so nothing is taken as given. */
+function checkSkin(raw) {
+  const skin = {}, painted = v => isObject(v) && Number.isFinite(v.amount) && {amount: between(v.amount, [0, 1]), ...(isColor(v.color) && {color: v.color})};
+  if (!isObject(raw)) return skin;
+  if (isColor(raw.color)) skin.color = raw.color;
+  for (const [key, most] of Object.entries(SKIN_AMOUNTS)) if (Number.isFinite(raw[key])) skin[key] = between(raw[key], [0, most]);
+  if (raw.wrinkles === null) skin.wrinkles = null; // as the age has it
+  for (const key of ['lips', 'shadow']) if (raw[key] === null || isColor(raw[key])) skin[key] = raw[key];
+  for (const key of ['stubble', 'scalp']) if (painted(raw[key])) skin[key] = painted(raw[key]);
+  return skin;
+}
+
+/**
+ * Keeps what is known and in range. Links come from strangers, so nothing is taken as given:
+ * every field of the spec has its own rule here, and one without a rule does not get through.
+ */
 export function checkSpec(raw, {wear, hair, anim, expressions, strandStyles = []}) {
   if (!isObject(raw)) throw new Error('Not a character');
   const spec = {seed: Number.isFinite(raw.seed) ? raw.seed >>> 0 : 1};
   for (const [key, range] of Object.entries(LIMITS)) if (Number.isFinite(raw[key])) spec[key] = between(raw[key], range);
   spec.gender ??= 0;
-  if (Number.isFinite(raw.variety)) spec.variety = between(raw.variety, [0, 1.5]);
-  const weights = (from, names, range) => Object.fromEntries(Object.entries(isObject(from) ? from : {})
-    .filter(([k, v]) => names.includes(k) && Number.isFinite(v)).map(([k, v]) => [k, between(v, range)]));
+  const weights = (from, names, range) => Object.fromEntries(names.filter(k => isObject(from) && Object.hasOwn(from, k) && Number.isFinite(from[k]))
+    .map(k => [k, between(from[k], range)]));
   spec.ancestry = weights(raw.ancestry, ANCESTRIES, [0, 1]);
   spec.expression = weights(raw.expression, expressions, [0, 1.2]);
-  for (const part of ['skin', 'eyes']) spec[part] = plainValues(raw[part]);
-  const known = (list, all) => (Array.isArray(list) ? list : []).filter(i => isObject(i) && all.some(a => a.id === i.id)).slice(0, 16);
-  spec.hair = known(raw.hair, hair).map(({id, color}) => isColor(color) ? {id, color} : {id});
-  spec.wear = known(raw.wear, wear).map(({id, colors}) => {
-    const good = Object.entries(isObject(colors) ? colors : {}).filter(([k, v]) => isColor(v) && k.length < 40);
-    return good.length ? {id, colors: Object.fromEntries(good)} : {id};
+  spec.skin = checkSkin(raw.skin);
+  const eyes = isObject(raw.eyes) && raw.eyes.color;
+  spec.eyes = isColor(eyes) || EYE_COLORS.includes(eyes) ? {color: eyes} : {};
+  const kinds = new Set();
+  spec.hair = known(raw.hair, hair).filter(([, {kind}]) => !kinds.has(kind) && kinds.add(kind))
+    .map(([{id, color}]) => isColor(color) ? {id, color} : {id});
+  spec.wear = known(raw.wear, wear).map(([{id, colors}, item]) => {
+    const good = (item.regions ?? []).map(r => r.name).filter(name => isObject(colors) && Object.hasOwn(colors, name) && isColor(colors[name]));
+    return good.length ? {id, colors: Object.fromEntries(good.map(name => [name, colors[name]]))} : {id};
   });
   const s = raw.strands, style = isObject(s) && strandStyles.find(i => i.id === s.style);
-  spec.strands = style ? {
-    style: style.id, length: Object.hasOwn(style.lengths, s.length) ? s.length : Object.keys(style.lengths)[0], ...(isColor(s.color) && {color: s.color})
-  } : null;
+  const lengths = Object.keys(style ? style.lengths : {});
+  spec.strands = style ? {style: style.id, length: lengths.find(l => l === s.length) ?? lengths[0], ...(isColor(s.color) && {color: s.color})} : null;
+  if (raw.props === false) spec.props = false; // the movement without its chair, phone or tool
   spec.animation = anim.some(a => a.id === raw.animation) ? raw.animation : anim[0]?.id ?? null;
   return spec;
 }
@@ -81,19 +95,46 @@ export function isAmendment(last, next) {
 
 const VERSION = 1;
 const round = (key, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
-const pipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+const TEXT = 400, PACKED = 20000, UNPACKED = 100000; // characters and bytes a link may have
 
-/** {text, seed, choices, spec} -> a short text that is safe in a web address. */
+/** Sends bytes through a stream and stops when more than UNPACKED come out: a short link can hold a flood. */
+async function pipe(bytes, stream) {
+  const out = new Uint8Array(UNPACKED), reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  let size = 0;
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    if (size + part.value.length > UNPACKED) {
+      reader.cancel().catch(() => {});
+      throw new Error('Link too long');
+    }
+    out.set(part.value, size);
+    size += part.value.length;
+  }
+  return out.slice(0, size);
+}
+
+/** What was picked for words with several readings: {[chip]: number or 'off'}. */
+const checkChoices = raw => Object.fromEntries(Object.entries(isObject(raw) ? raw : {}).slice(0, TEXT)
+  .filter(([id, v]) => id.length <= TEXT && (v === 'off' || (Number.isInteger(v) && v >= 0 && v < 100))));
+
+/**
+ * {text, seed, choices, spec} -> a code for links and for passing on by hand. Letters, digits and
+ * hyphens only: other signs get lost where pages are shown inside other pages.
+ */
 export async function packLink({text, seed, choices, spec}) {
   const json = JSON.stringify([VERSION, text, seed, choices, spec], round);
   const bytes = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-0').replaceAll('/', '-1').replace(/=+$/, '');
 }
 
 export async function unpackLink(packed) {
-  const bytes = Uint8Array.from(atob(packed.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-  if (bytes.length > 20000) throw new Error('Link too long');
+  if (packed.length > PACKED) throw new Error('Link too long');
+  const bytes = Uint8Array.from(atob(packed.replaceAll('-0', '+').replaceAll('-1', '/')), c => c.charCodeAt(0));
   const [version, text, seed, choices, spec] = JSON.parse(new TextDecoder().decode(await pipe(bytes, new DecompressionStream('deflate-raw'))));
   if (version !== VERSION) throw new Error('Link from another version');
-  return {text: String(text).slice(0, 400), seed: seed >>> 0, choices: isObject(choices) ? choices : {}, spec};
+  return {text: typeof text === 'string' ? text.slice(0, TEXT) : '', seed: seed >>> 0, choices: checkChoices(choices), spec};
+}
+
+/** The packed part of a code or of a whole link, as somebody pasted it, or null when there is none. */
+export function findCode(text) {
+  return text.replace(/\s+/g, '').match(/(?:^|#)p-([A-Za-z0-9-]{40,})$/)?.[1] ?? null;
 }

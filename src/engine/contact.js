@@ -63,6 +63,7 @@ export class Contact {
       }
     }
     const {rest} = this.rig, bones = [], arms = [];
+    this.floorOwners = who.flatMap((w, o) => w ? [this.owner[o / 26 | 0]] : []);
     for (const {shape: {position: P, skinIndex, skinWeight}, v} of who.filter(Boolean)) {
       for (let k = 0; k < 4; k++) {
         const w = skinWeight[v * 4 + k] / 65535, b = skinIndex[v * 4 + k];
@@ -182,6 +183,46 @@ export class Contact {
       if (y < low) low = y;
     }
     return low;
+  }
+
+  /** Where the outermost points of some joints are in the pose last solved: [x, y, z, ...]. */
+  outline(joints) {
+    const {floorBones: bones, floorArms: m, quat, pos} = this, wanted = new Set(joints.map(name => this.at[name])), out = [];
+    this.floorOwners.forEach((owner, i) => {
+      if (!wanted.has(owner)) return;
+      B.set(0, 0, 0);
+      for (let k = i * 4; k < i * 4 + 4; k++) {
+        const w = m[k * 4];
+        if (w) B.addScaledVector(pos[bones[k]], w).add(A.set(m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3]).applyQuaternion(quat[bones[k]]));
+      }
+      out.push(B.x, B.y, B.z);
+    });
+    return out;
+  }
+
+  /** Runs `look`, which may pose the body, without a trace in how the arms ease from pose to pose. */
+  unchanged(look) {
+    const kept = this.arms.map(arm => arm.eased.map(q => q.clone()));
+    const result = look();
+    this.arms.forEach((arm, i) => arm.eased.forEach((q, j) => q.copy(kept[i][j])));
+    return result;
+  }
+
+  /** Bends one arm so that its hand moves by `by` and keeps facing the way it does. Needs solve() before and after. */
+  moveHand(side, by) {
+    const {quat, pos} = this, arm = this.arms[side === 'left' ? 0 : 1], {upper, fore, hand, turn} = arm, {bones} = this.rig;
+    if (by.lengthSq() < 1e-8) return;
+    turn.upper.identity();
+    turn.fore.identity();
+    arm.elbow.copy(pos[fore]);
+    arm.wrist.copy(pos[hand]);
+    arm.push.copy(by);
+    this.reach(arm);
+    turn.upper.multiply(quat[upper]);
+    turn.fore.multiply(quat[fore]);
+    bones[upper].quaternion.copy(quat[arm.shoulder]).conjugate().multiply(turn.upper).normalize();
+    bones[fore].quaternion.copy(turn.upper).conjugate().multiply(turn.fore).normalize();
+    bones[hand].quaternion.copy(turn.fore).conjugate().multiply(quat[hand]).normalize();
   }
 
   /** How deep a ball lies inside the body; the way out is left in D. */

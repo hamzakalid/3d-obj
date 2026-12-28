@@ -85,6 +85,10 @@ function skinPanel({ui, store, catalogues}) {
     ui.swatches({label: 'Skin tone', colors: SKIN_TONES, get: s => s.skin?.color, set: (s, v) => { (s.skin ??= {}).color = v; }}),
     ui.slider({label: 'Freckles', min: 0, max: 1, step: .05, get: s => s.skin?.freckles ?? 0, set: (s, v) => { (s.skin ??= {}).freckles = v; }, say: amount}),
     ui.slider({
+      label: 'Blemishes', min: 0, max: 1, step: .05, get: s => s.skin?.blemishes ?? 0, set: (s, v) => { (s.skin ??= {}).blemishes = v; },
+      say: v => words([[.03, 'None'], [.3, 'A few'], [.65, 'Some'], [9, 'Many']], v)
+    }),
+    ui.slider({
       label: 'Red cheeks', min: 0, max: 1, step: .05, get: s => s.skin?.blush ?? 0, set: (s, v) => { (s.skin ??= {}).blush = v; },
       say: v => words([[.05, 'None'], [.4, 'A little'], [.75, 'Clear'], [9, 'Strong']], v)
     }),
@@ -167,9 +171,9 @@ function clothesPanel({ui, store, catalogues, thumb}) {
   const drawWorn = s => {
     const focus = document.activeElement?.dataset?.keep;
     list.replaceChildren(...(s.wear ?? []).filter(w => byId.has(w.id)).map(w => {
-      const item = byId.get(w.id), regions = item.regions ?? [], src = thumb('wear', w.id);
+      const item = byId.get(w.id), regions = item.regions ?? [], picture = thumb('wear', w.id);
       return h('li',
-        src ? h('img', {src, alt: '', width: 40, height: 50}) : h('span.no-picture'),
+        h('span.picture', {style: picture}),
         h('div.worn', h('span', item.name), regions.length > 0 && h('div.regions', regions.map(r => {
           const id = `${w.id}/${r.name}`;
           const input = h('input', {
@@ -239,6 +243,8 @@ function motionPanel({ui, store, viewer, catalogues, thumb}) {
     set: (s, v) => { const top = strongest(s); if (top) s.expression = {[top[0]]: v}; }
   });
   const talk = ui.toggle({label: 'Talk', hint: 'Moves the mouth, without sound', get: () => viewer.human.talking, set: on => { viewer.human.talking = on; }});
+  const objects = ui.toggle({label: 'Show objects', hint: 'The chair, phone or tool a movement needs', get: s => s.props !== false,
+    set: on => store.edit(s => { if (on) delete s.props; else s.props = false; })});
   const play = h('button.button', {type: 'button', onclick: () => viewer.setPlaying(!viewer.playing)});
   const drawPlay = () => play.replaceChildren(icon(viewer.playing ? 'pause' : 'play'), viewer.playing ? 'Pause' : 'Play');
   viewer.addEventListener('play', drawPlay);
@@ -263,7 +269,7 @@ function motionPanel({ui, store, viewer, catalogues, thumb}) {
   refill();
   return all([
     mood, {node: strength.node, sync: s => { strength.node.hidden = !strongest(s); strength.sync(s); }}, talk,
-    h('div.row', play), speedSlider,
+    h('div.row', play), speedSlider, objects,
     h('div.pair', find.node, kinds.node),
     {node: clips.node, sync: s => { shown = s; clips.sync(s); }}
   ]);

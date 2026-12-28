@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {dressed, putOn, takeOff} from '../../src/app/wardrobe.js';
 
 const item = (id, slot, gender = 'any', keywords = []) => ({id, slot, gender, name: id, keywords, style: ['casual']});
 const all = [
   item('vest', 'under', 'any', ['undershirt']), item('boxers', 'under', 'any', ['boxer shorts']), item('tshirt', 'top'), item('blouse', 'top', 'female'),
-  item('jeans', 'bottom'), item('skirt', 'bottom', 'female'), item('gown', 'dress', 'female'), item('suit', 'suit'), item('coat', 'outer'), item('robot', 'full'), item('boots', 'shoes'), item('cap', 'head')
+  item('jeans', 'bottom'), item('skirt', 'bottom', 'female'), item('gown', 'dress', 'female'), item('suit', 'suit'), item('coat', 'outer'), item('robot', 'full'), item('boots', 'shoes'), item('cap', 'head'),
+  {...item('hoodie', 'top'), hood: true}, {...item('hijab', 'scarf'), hood: true}
 ];
 const ids = wear => wear.map(w => w.id).sort().join(' ');
 const wear = text => text.split(' ').filter(Boolean).map(id => ({id}));
@@ -23,4 +25,21 @@ test('clothes that cannot be worn together replace each other', () => {
   assert.equal(ids(putOn(wear('tshirt jeans boots cap'), all.find(i => i.id === 'robot'), all, 0)), 'cap robot');
   assert.equal(ids(putOn(wear('tshirt jeans'), all.find(i => i.id === 'coat'), all, 0)), 'coat jeans tshirt');
   assert.equal(ids(putOn(wear('suit boots'), all.find(i => i.id === 'jeans'), all, 1)), 'boots jeans tshirt');
+});
+
+test('no hat goes over a hood that is up or over a headscarf', () => {
+  const on = (text, id) => ids(putOn(wear(text), all.find(i => i.id === id), all, 0));
+  assert.equal(on('hoodie jeans', 'cap'), 'cap jeans tshirt');
+  assert.equal(on('cap jeans tshirt', 'hoodie'), 'hoodie jeans');
+  assert.equal(on('hijab gown', 'cap'), 'cap gown');
+  assert.equal(on('hoodie jeans', 'hijab'), 'hijab jeans tshirt');
+});
+
+test('the catalogue: skirts and dresses hang over boots, and what covers the head says so', () => {
+  const catalogue = JSON.parse(readFileSync(new URL('../../public/data/wear/index.json', import.meta.url)));
+  const named = words => catalogue.filter(i => words.test(i.name));
+  for (const i of [...catalogue.filter(i => i.slot === 'dress'), ...named(/\bskirt\b(?! suit)/i).filter(i => i.slot === 'bottom')]) assert.ok(i.layer > 3, i.id);
+  for (const i of named(/hood up|hijab|khimar|ghutra|'s hood/i)) assert.ok(i.hood, i.id);
+  assert.ok(!catalogue.some(i => i.hood && i.slot === 'outer'), 'a hood that hangs down leaves room for a hat');
+  assert.equal(new Set(catalogue.map(i => i.id)).size, catalogue.length);
 });

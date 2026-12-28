@@ -11,7 +11,7 @@ import itertools
 
 import numpy as np
 
-from common import CACHE, HM_BODY, MPFB, SRC, Gnm, Surface, smoothstep, vertex_normals
+from common import CACHE, HM_BODY, MPFB, SRC, Surface, smoothstep, vertex_normals
 
 TARGETS = MPFB / 'targets' / 'macrodetails'
 GENDERS, AGES = ('female', 'male'), ('young', 'old')
@@ -45,12 +45,11 @@ class Transfer:
         self.idx = tri[f]
         # rotation of each limb between the two rest poses, blended over the skin
         Rj = []
-        near = gnm.W[:, :]
         P0, P1 = self(V0), self(V1)
         for j in range(64):
-            w = near[:, j] ** 2 * (self.dist < .01)
+            w = gnm.W[:, j] ** 2 * (self.dist < .01)
             if w.sum() < 1:
-                Rj.append(np.eye(3)), 
+                Rj.append(np.eye(3))
                 continue
             a = P0 - (w[:, None] * P0).sum(0) / w.sum()
             b = P1 - (w[:, None] * P1).sum(0) / w.sum()
@@ -128,7 +127,6 @@ def head_basis(gnm):
     B -= B[:, ring].mean(1, keepdims=True)  # hold the neck still
     B *= smoothstep(.02, .7, w)[None, :, None]
     JB = np.zeros((253, 64, 3))
-    hj = [str(n) for n in h['joint_names']]
     for n in ('left_eye', 'right_eye'):
         side = gnm.group(n)
         JB[:, gnm.names.index(n)] = B[:, side].mean(1)

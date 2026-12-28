@@ -1,18 +1,19 @@
 // The words the reader knows: a tree of phrases, each ending in a sense {k: kind, ...}.
-import {ARABIC, plainArabic} from './arabic.js';
-import {GARMENT, PATTERNS, ROLE_WORDS, STYLES} from './clothes.js';
+import {ARABIC, ARABIZI, plainArabic} from './arabic.js';
+import {GARMENT, PATTERNS, STYLES} from './clothes.js';
 import {COLOR_ALIASES, COLORS, TONES} from './colors.js';
-import {ORDINARY, SKIP} from './ordinary.js';
+import {BRANDS, FAMOUS, MENS_NAMES, ORDINARY, SKIP, WOMENS_NAMES} from './ordinary.js';
 import {
-  ACTIONS, AGES, BEARDS, BUILDS, CUTS, DECADES, LOOKS, MAKEUP, MISSING, MOODS, NUMBERS, PERSON, RELIGIONS, SKIN, TEXTURES
+  ACTIONS, AGES, BEARDS, BUILDS, CUTS, DECADES, LOOKS, MAKEUP, MISSING, MISSING_WEAR, MOODS, NUMBERS, PERSON, RELIGIONS, SKIN, TEXTURES
 } from './people.js';
 import {PLACES} from './places.js';
+import {ROLE_WORDS} from './roles.js';
 
 const list = text => text.split(',').map(s => s.trim()).filter(Boolean);
 
 // Plurals that are words of their own ("shorts" is not "short").
 const KEEP = new Set('shorts tights boxers overalls scrubs trunks pumps flats slides shades pjs locs trainers braids aviators joggers yes his hers is as'.split(' '));
-const ODD = {scarves: 'scarf', wives: 'wife', knives: 'knife', feet: 'foot', teeth: 'tooth', children: 'child', elves: 'elf', hooves: 'hoof'};
+const ODD = {__proto__: null, scarves: 'scarf', wives: 'wife', knives: 'knife', feet: 'foot', teeth: 'tooth', children: 'child', elves: 'elf', hooves: 'hoof'};
 
 /** One form for singular and plural. */
 export function fold(word) {
@@ -23,8 +24,9 @@ export function fold(word) {
   return /(ss|x|ch|sh)es$/.test(word) ? word.slice(0, -2) : word.slice(0, -1);
 }
 
+const WORDS = new RegExp(String.raw`${ARABIZI}|\d+|[\p{L}\p{M}]+`, 'gu');
 export const splitWords = text => /^[a-z ]*$/.test(text) ? text.split(' ').filter(Boolean)
-  : text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').normalize('NFC').match(/\d+|[\p{L}\p{M}]+/gu) ?? [];
+  : text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').normalize('NFC').match(WORDS) ?? [];
 
 export class Lexicon {
   constructor() {
@@ -38,7 +40,7 @@ export class Lexicon {
   add(phrase, sense) {
     const typed = splitWords(phrase), words = typed.map(w => fold(plainArabic(w)));
     if (!words.length) return;
-    const idle = sense.k === 'skip' || sense.k === 'ordinary';
+    const idle = sense.k === 'skip' || sense.k === 'ordinary' || sense.name;
     let node = this.root;
     for (const word of words) {
       if (!this.words.has(word)) this.words.set(word, idle ? 0 : 1);
@@ -70,23 +72,24 @@ export class Lexicon {
 }
 
 const GLUE = {
-  'without, lacking, free of, minus': {not: true, wide: true},
+  'without, lacking, free of, minus, remove, take off, delete, get rid of': {not: true, wide: true},
   'not, no, non, never, isnt, arent, wasnt, doesnt have, dont have, does not have, do not have, has no, have no, with no, lacks, instead of, w o, neither': {not: true},
   'or, nor': {or: true},
-  'and, plus, as well as': {and: true},
+  'and, plus, as well as, n': {and: true},
   'with, w, has, have, having, got, whos got': {with: true},
   'in': {in: true},
   'wearing, wear, wears, wore, dressed, dressed in, dressed up, dressed up in, dressed as, dressed like, clothed, clothed in, clad, clad in, dresses in, puts on, sporting, in a, in an': {wear: true},
   'is, are, was, were, looks, looking, seems': {is: true},
-  'all, entirely, completely, totally, head to toe, only in, fully': {all: true},
+  'all, everything, entirely, completely, totally, head to toe, only in, fully': {all: true},
   'a, an, the': {det: true},
   'but, however, except': {brk: true}
 };
 const DEGREES = {
   'extremely, super, insanely, incredibly, unbelievably, ultra, mega, hugely, very very, so so, really really': 1.7,
-  'very, so, really, too, much, highly, truly, deeply, damn, totally very, seriously': 1.35,
+  'most, the most, a lot of': 1.7,
+  'very, so, really, too, much, more, highly, truly, deeply, damn, totally very, seriously': 1.35,
   'quite, pretty much, rather, fairly': .8,
-  'slightly, a bit, a little, a little bit, little bit, bit, somewhat, kind of, kinda, sort of, a tad, mildly, a touch, lightly': .45
+  'slightly, a bit, a little, a little bit, little bit, bit, somewhat, kind of, kinda, sort of, a tad, mildly, a touch, lightly, less': .45
 };
 
 // Colour words that describe skin or hair but not cloth.
@@ -116,11 +119,12 @@ export function baseLexicon() {
 
   const parts = {
     skin: 'skin, complexion, skinned, skintone, skin tone, skin color, skin colour', hair: 'hair, haired, hairs, hairstyle, haircut, hairdo',
-    eyes: 'eye, eyes, eyed, iris', brows: 'eyebrow, eyebrows, brow, brows, monobrow, unibrow', lashes: 'lashes, eyelashes, eyelash',
+    eyes: 'eye, eyes, eyed, iris', brows: 'eyebrow, eyebrows, brow, brows', lashes: 'lashes, eyelashes, eyelash',
     lips: 'lips, lip', clothes: 'clothes, cloth, clothing, outfit, outfits, attire, garments, garment, dressing, wardrobe, clothings'
   };
   for (const [part, words] of Object.entries(parts)) l.addAll(words, {k: 'part', part});
 
+  l.addAll('monobrow, unibrow, joined eyebrows, connected eyebrows', {k: 'part', part: 'brows', find: ['monobrow', 'unibrow', 'joined']});
   l.addAll('false lashes, fake lashes, false eyelashes, fake eyelashes', {k: 'part', part: 'lashes', find: ['dramatic', 'long']});
   for (const word of ['arched', 'angled', 'curved', 'feathered', 'pencil thin']) l.add(word, {k: 'brow', label: word});
 
@@ -152,20 +156,26 @@ export function baseLexicon() {
   l.addAll('wearing nothing, nothing on, without clothes, naked, nude, topless, shirtless, undressed, no clothes, no shirt, bare chest, bare chested, underwear, lingerie, bra, panties, boxers, no pants, no trousers', {k: 'dressed'});
 
   for (const line of ACTIONS.trim().split('\n')) {
-    const [id, words, want, category, ground] = line.split('|').map(s => s.trim());
-    for (const word of list(words)) l.add(word, {k: 'action', action: id, label: /ing\b/.test(word) ? word : list(words).find(w => w.endsWith('ing')) ?? word, want: list(want), category: category.split(' '), ground: ground || undefined});
+    const [id, words, want, category, ground, any] = line.split('|').map(s => s.trim());
+    const all = list(words), named = all.find(w => w.endsWith('ing')) ?? all[0];
+    for (const word of all) l.add(word, {k: 'action', action: id, label: /ing\b/.test(word) ? word : /ing\b/.test(all[0]) ? all[0] : named, want: list(want), category: category.split(' '), ground: ground || undefined, any: Boolean(any)});
   }
   for (const line of MISSING) l.addAll(line, {k: 'missing'});
+  l.addAll(MISSING_WEAR, {k: 'missing', worn: true});
   l.addAll(RELIGIONS, {k: 'religion'});
+  l.addAll(BRANDS, {k: 'brand'});
+  l.addAll(FAMOUS, {k: 'famous'});
   l.addAll('two people, group, crowd, couple, family, friends, twins, two men, two women, men and women', {k: 'several'});
 
   for (const word of Object.keys(DECADES)) l.add(word, {k: 'skip'});
   for (const word of Object.keys(NUMBERS)) l.add(word, {k: 'skip'});
   for (const word of SKIP.split(/\s+/)) l.add(word, {k: 'skip'});
   for (const word of ORDINARY.split(/\s+/)) l.add(word, {k: 'ordinary'});
+  for (const name of MENS_NAMES.split(/\s+/)) l.add(name, {k: 'person', label: 'man', gender: 1, weak: true, name: true});
+  for (const name of WOMENS_NAMES.split(/\s+/)) l.add(name, {k: 'person', label: 'woman', gender: 0, weak: true, name: true});
   for (const {phrase, means, gender} of ARABIC) {
     const sense = l.meaning(means);
-    if (sense) l.add(phrase, {...sense, arabic: true, hint: gender});
+    if (sense) l.add(phrase, {...sense, arabic: true, hint: gender, size: /^كبيره?$/.test(phrase) ? 'big' : /^صغيره?$/.test(phrase) ? 'small' : sense.size});
   }
   return l;
 }

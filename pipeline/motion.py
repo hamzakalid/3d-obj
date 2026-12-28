@@ -14,6 +14,7 @@ from common import OUT
 from pak import read_pak
 
 UP = np.array([0., 1, 0])
+MOST_ROLL = np.radians(140)
 
 
 def unit(v):
@@ -347,7 +348,12 @@ def localise(body, G):
         arm, elbow, hand = G[f'{s}_arm'], G[f'{s}_elbow'], f'{s}_hand'
         axis = unit(body.p(hand) - body.p(f'{s}_elbow'))
         roll = twist(arm.inv() * elbow, axis)
-        G[f'{s}_elbow'] = elbow * R.from_rotvec(-roll[:, None] * axis)
+        plain = elbow * R.from_rotvec(-roll[:, None] * axis)
+        if hand in G:  # what no wrist can turn stays with the elbow, and the skin never flips over
+            whole = np.unwrap(twist(plain.inv() * G[hand], axis))
+            whole -= 2 * np.pi * np.round(np.median(whole) / (2 * np.pi))
+            plain = plain * R.from_rotvec((whole - np.clip(whole, -MOST_ROLL, MOST_ROLL))[:, None] * axis)
+        G[f'{s}_elbow'] = plain
     W, out = [None] * 64, np.zeros((n, 64, 4))
     for i, name in enumerate(body.names):
         p = body.parents[i]

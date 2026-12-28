@@ -8,7 +8,7 @@ const {BodyModel, normalsOf} = await import('../../src/engine/body.js');
 const {boundGeometry} = await import('../../src/engine/bound.js');
 const {recolour, separate} = await import('../../src/engine/cloth.js');
 const {bodyControls, faceWeights} = await import('../../src/engine/figure.js');
-const {Human} = await import('../../src/engine/human.js');
+const {trim} = await import('../../src/engine/build.js');
 
 const pak = async path => {
   const file = await readFile(new URL(`../../public/data/${path}`, import.meta.url));
@@ -22,7 +22,7 @@ async function dress(spec, ids) {
   garments.sort((a, b) => a.pak.meta.layer - b.pak.meta.layer);
   garments.forEach((g, i) => {
     g.geometry = boundGeometry(g.pak, model, V);
-    Human.prototype.trim(g.geometry, g.pak, garments.slice(i + 1).map(o => o.pak.arrays.cover));
+    trim(g.geometry, g.pak, garments.slice(i + 1).map(o => o.pak.arrays.cover));
   });
   return {V, garments};
 }

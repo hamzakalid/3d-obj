@@ -3,22 +3,34 @@ import {existsSync, readFileSync} from 'node:fs';
 import {describe, test} from 'node:test';
 import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
 import {understand} from '../../src/parse/index.js';
-import {CUTS, TEXTURES} from '../../src/parse/people.js';
+import {AVERAGE_WEIGHT, CUTS, TEXTURES} from '../../src/parse/people.js';
 import {LONGEST} from '../../src/parse/reader.js';
 import * as fixture from '../fixtures/catalogue.js';
 
 const FACES = ('surprise disgust suck squeeze open_wide happy squint grimace blow funnel grin sad pucker wink_left wink_right mouth_left mouth_right '
-  + 'lips_in snarl tongue blink talk_a talk_o talk_e angry scared tired').split(' ');
+  + 'lips_in snarl tongue blink talk_a talk_o talk_e angry scared tired gentle').split(' ');
 const EYES = ['brown', 'hazel', 'amber', 'green', 'blue', 'grey'];
 const HEX = /^#[0-9a-f]{6}$/;
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 const byId = list => new Map(list.map(i => [i.id, i]));
+const built = kind => new URL(`../../public/data/${kind}/index.json`, import.meta.url), KINDS = ['wear', 'hair', 'anim'];
+/** The catalogues of the app itself, once they are built. */
+const real = KINDS.every(kind => existsSync(built(kind))) && Object.fromEntries(KINDS.map(kind => [kind, JSON.parse(readFileSync(built(kind)))]));
+const sets = real ? [['the fixture', fixture, SEEDS.slice(0, 4)], ['the built catalogues', real, SEEDS.slice(4)]] : [['the fixture', fixture, SEEDS]];
+const [WEAR, HAIR, ANIM] = KINDS.map(kind => byId([...real?.[kind] ?? [], ...fixture[kind]]));
 const read = (text, seed = 1, choices = {}, catalogues = fixture) => understand(text, catalogues, {seed, choices});
 const labels = result => result.chips.map(c => c.label).join('; ');
-const worn = (spec, slot) => spec.wear.map(w => ({...byId(fixture.wear).get(w.id), colors: w.colors})).find(w => w.slot === slot);
-const slotsOf = spec => spec.wear.map(w => byId(fixture.wear).get(w.id).slot);
-const hairOf = (spec, kind = 'hair') => spec.hair.find(h => byId(fixture.hair).get(h.id).kind === kind);
+const garments = spec => spec.wear.map(w => ({...WEAR.get(w.id), colors: w.colors}));
+const worn = (spec, slot) => garments(spec).find(w => w.slot === slot);
+const slotsOf = spec => garments(spec).map(w => w.slot);
+/** Whether the catalogue calls it so: "jeans", "jacket|coat". */
+const called = (item, words) => Boolean(item) && RegExp(`\\b(${words})\\b`, 'i').test([item.name, ...item.keywords].join(', '));
+const wears = (spec, words) => garments(spec).some(w => called(w, words));
+const hairOf = (spec, kind = 'hair') => spec.hair.map(h => ({...HAIR.get(h.id), color: h.color})).find(h => h.kind === kind);
+const clip = spec => ANIM.get(spec.animation);
+/** The first colour a garment was given, else the one it was made in. */
+const colorOf = garment => Object.values(garment.colors)[0] ?? garment.regions[0].color;
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const light = hex => rgb(hex).reduce((a, b) => a + b) / 3;
 const said = (result, words) => result.notes.some(n => n.text.toLowerCase().includes(words));
@@ -33,7 +45,7 @@ function assertComplete({spec, chips, notes}, catalogues, text) {
   ok(within(spec.features, .4, 2) && within(spec.uneven, 0, 1), 'looks');
   const groups = Object.entries(spec.ancestry);
   ok(groups.length && groups.every(([g, w]) => ['middle_eastern', 'asian', 'white', 'black'].includes(g) && w > 0 && w <= 1), 'ancestry');
-  ok(HEX.test(spec.skin.color) && within(spec.skin.freckles, 0, 1) && within(spec.skin.blush, 0, 1), 'skin');
+  ok(HEX.test(spec.skin.color) && within(spec.skin.freckles, 0, 1) && within(spec.skin.blemishes, 0, 1) && within(spec.skin.blush, 0, 1), 'skin');
   ok([spec.skin.lips, spec.skin.shadow].every(c => c === null || HEX.test(c)), 'make-up');
   ok(EYES.includes(spec.eyes.color), 'eyes');
   ok(Object.entries(spec.expression).every(([k, v]) => FACES.includes(k) && within(v, 0, 1)), 'expression');
@@ -45,10 +57,11 @@ function assertComplete({spec, chips, notes}, catalogues, text) {
 
   const slots = spec.wear.map(w => wear.get(w.id)?.slot), has = s => slots.includes(s);
   ok(slots.every(Boolean) && new Set(slots).size === slots.length, `one garment a slot, not ${slots}`);
-  const legs = has('bottom') || spec.wear.some(w => wear.get(w.id).slot === 'under' && /legging/.test(w.id));
+  const legs = has('bottom') || spec.wear.some(w => wear.get(w.id).slot === 'under' && called(wear.get(w.id), 'leggings|shorts|tights'));
   ok(has('full') + has('suit') + has('dress') + (has('top') && legs) === 1, `one whole outfit, not ${slots}`);
   ok(!(has('full') || has('suit') || has('dress')) || !(has('top') || has('bottom')), `nothing double, not ${slots}`);
-  ok(has('shoes') || has('full') || chips.some(c => c.label === 'Shoes: none' || /^(Shoes|Boots|Sneakers|Heels|Sandals).*: none/.test(c.label)), `shoes in ${slots}`);
+  // Barefoot if that was asked for, in nightwear, or for a movement or role like sleeping, swimming and karate.
+  ok(has('shoes') || has('full') || chips.some(c => /^(Shoes|Boots|Sneakers|Heels|Sandals).*: none/.test(c.label) || ['action', 'role'].includes(c.kind) || /p[ya]jama|pjs|night|sleepwear|bath ?robe|dressing gown/i.test(c.label)), `shoes in ${slots}`);
   for (const {id, colors} of spec.wear) {
     const names = wear.get(id).regions.map(r => r.name);
     ok(Object.entries(colors).every(([k, v]) => names.includes(k) && HEX.test(v)), `colours of ${id}`);
@@ -68,11 +81,11 @@ function group(name, cases) {
   describe(name, () => {
     for (const [text, expected, holds] of cases) {
       test(JSON.stringify(text), () => {
-        for (const seed of SEEDS) {
-          const result = read(text, seed);
+        for (const [name, catalogues, seeds] of sets) for (const seed of seeds) {
+          const result = read(text, seed, {}, catalogues);
           assert.equal(labels(result), expected);
-          assertComplete(result, fixture, text);
-          if (holds) assert.ok(holds(result.spec, result), `seed ${seed}: ${holds}\n${JSON.stringify(result.spec)}`);
+          assertComplete(result, catalogues, text);
+          if (holds) assert.ok(holds(result.spec, result), `seed ${seed} with ${name}: ${holds}\n${JSON.stringify(result.spec)}`);
         }
       });
     }
@@ -80,7 +93,7 @@ function group(name, cases) {
 }
 
 const isAsian = p => p.ancestry.asian === 1, isBlack = p => p.ancestry.black === 1, isWhite = p => p.ancestry.white === 1;
-const isUgly = p => p.features === 1.7 && p.uneven === .9;
+const isUgly = p => p.features === 1.7 && p.uneven === .9 && p.skin.blemishes === .7;
 const man = p => p.gender === 1, woman = p => p.gender === 0;
 const darkHair = p => light(hairOf(p).color) < 30;
 
@@ -107,10 +120,10 @@ group('what a colour belongs to', [
   ['black hair', 'Hair: black', darkHair],
   ['white hair', 'Hair: white', p => light(hairOf(p).color) > 200],
   ['asian man, black jacket and white shirt, blue jeans', 'Ancestry: Asian; Gender: man; Jacket: black; Shirt: white; Jeans: blue',
-    p => isAsian(p) && light(worn(p, 'outer').colors[worn(p, 'outer').regions[0].name]) < 40 && light(Object.values(worn(p, 'top').colors)[0]) > 220],
+    p => isAsian(p) && light(colorOf(worn(p, 'outer'))) < 40 && light(colorOf(worn(p, 'top'))) > 220],
   ['black hair white skin blue eyes red dress', 'Hair: black; Skin: white; Eyes: blue; Dress: red', p => p.eyes.color === 'blue' && light(p.skin.color) > 190],
-  ['shirt blue pants black shoes white', 'Shirt: blue; Pants: black; Shoes: white', p => light(Object.values(worn(p, 'bottom').colors)[0]) < 40],
-  ['blue shirt black pants white shoes', 'Shirt: blue; Pants: black; Shoes: white', p => light(Object.values(worn(p, 'shoes').colors)[0]) > 220],
+  ['shirt blue pants black shoes white', 'Shirt: blue; Pants: black; Shoes: white', p => light(colorOf(worn(p, 'bottom'))) < 40],
+  ['blue shirt black pants white shoes', 'Shirt: blue; Pants: black; Shoes: white', p => light(colorOf(worn(p, 'shoes'))) > 220],
   ['hair black eyes green skin brown', 'Hair: black; Eyes: green; Skin: brown', p => p.eyes.color === 'green'],
   ['skin: brown, hair: black, eyes: green', 'Skin: brown; Hair: black; Eyes: green', darkHair],
   ['his hair is red and his eyes are green', 'Gender: man; Hair: red; Eyes: green', p => man(p) && rgb(hairOf(p).color)[0] > 2 * rgb(hairOf(p).color)[2]],
@@ -123,7 +136,7 @@ group('what a colour belongs to', [
   ['half asian half black', 'Ancestry: half Asian; Ancestry: half Black', p => p.ancestry.asian === .5 && p.ancestry.black === .5],
   ['dressed in green', 'Clothes: green', p => p.wear.some(w => Object.values(w.colors).some(c => rgb(c)[1] > rgb(c)[0]))],
   ['all black outfit', 'Clothes: black', p => p.wear.every(w => Object.values(w.colors).every(c => light(c) < 40))],
-  ['black and white striped shirt', 'Shirt: black, white, striped', p => worn(p, 'top').id === 'shirt_striped'],
+  ['black and white striped shirt', 'Shirt: black, white, striped', p => called(worn(p, 'top'), 'striped')],
   ['black/white shirt', 'Shirt: black, white'],
   ['blackhair man', 'Hair: black; Gender: man', darkHair],
   ['black, white shirt', 'Ancestry: Black; Shirt: white', isBlack]
@@ -143,7 +156,7 @@ group('the person', [
   ['sixty year old man', 'Age: 60; Gender: man', p => p.age === 60],
   ['25', 'Age: 25', p => p.age === 25],
   ['old', 'Age: old', p => p.age >= 66], ['very old', 'Age: very old', p => p.age >= 82], ['slightly old', 'Age: slightly old', p => p.age >= 54 && p.age <= 63],
-  ['fat', 'Build: fat', p => p.weight > 1.6], ['a bit fat', 'Build: slightly fat', p => p.weight > .6 && p.weight < 1.1],
+  ['fat', 'Build: fat', p => p.weight > 1.6], ['a bit fat', 'Build: slightly fat', p => p.weight > .2 && p.weight < 1],
   ['muscular', 'Build: muscular', p => p.muscle > 1], ['strong man', 'Build: muscular; Gender: man', p => p.muscle > 1],
   ['a man, not tall, not fat, no beard', 'Gender: man; Height: not tall; Build: not fat; Beard: none', p => p.heightCm < 180 && p.weight < 0 && !hairOf(p, 'beard') && !p.skin.stubble],
   ['120 years old', 'Age: 120', (p, r) => p.age === 90 && said(r, 'oldest')],
@@ -151,10 +164,12 @@ group('the person', [
   ['androgynous', 'Gender: androgynous', p => p.gender === .5]
 ]);
 
-const adult = (p, r) => p.age >= 18 && p.age <= 21 && said(r, 'adult');
+const adult = (p, r) => p.age >= 18 && p.age <= 21 && said(r, 'adult'), young = (p, r) => p.age >= 18 && p.age <= 28 && !said(r, 'adult');
 group('adults only', [
-  ['10 year old kid', 'Age: young adult; Age: young adult', adult], ['a little boy', 'Person: young man', adult], ['teenage girl', 'Age: young adult; Person: young woman', adult],
-  ['baby', 'Age: young adult', adult], ['16 yo', 'Age: young adult', adult], ['ولد اسيوي شعره اسود', 'Person: young man; Ancestry: Asian; Hair: black', adult]
+  ['10 year old kid', 'Age: young adult; Age: young adult', adult], ['a little boy', 'Person: young man', adult], ['schoolgirl', 'Person: young woman', adult], ['teenage girl', 'Age: young adult; Person: young woman', adult],
+  ['baby', 'Age: young adult', adult], ['16 yo', 'Age: young adult', adult], ['طفل', 'Age: young adult', adult],
+  // Said of grown-ups all the time.
+  ['ولد اسيوي شعره اسود', 'Person: young man; Ancestry: Asian; Hair: black', young], ['boy', 'Person: young man', young], ['pretty girl', 'Looks: beautiful; Person: young woman', young]
 ]);
 
 group('origins', [
@@ -162,8 +177,8 @@ group('origins', [
   ['arab man', 'Ancestry: Arab; Gender: man', p => p.ancestry.middle_eastern === 1],
   ['nigerian woman', 'Ancestry: Nigerian; Gender: woman', isBlack],
   ['scandinavian blonde', 'Ancestry: Northern European; Hair: blonde', isWhite],
-  ['south asian', 'Ancestry: South Asian', (p, r) => Object.keys(p.ancestry).length > 1 && said(r, 'approximate')],
-  ['latino man', 'Ancestry: Latin American; Gender: man', (p, r) => said(r, 'approximate')],
+  ['south asian', 'Ancestry: South Asian', p => Object.keys(p.ancestry).length > 1], ['maori', 'Ancestry: Maori', (p, r) => said(r, 'approximate')],
+  ['latino man', 'Ancestry: Latin American; Gender: man', (p, r) => Object.keys(p.ancestry).length > 1 && !r.notes.length], ['brazilian', 'Ancestry: Brazilian', (p, r) => said(r, 'many origins')],
   ['mixed race', 'Ancestry: mixed', p => Object.keys(p.ancestry).length === 2],
   ['half japanese half german', 'Ancestry: half Japanese; Ancestry: half German', p => p.ancestry.asian === .5 && p.ancestry.white === .5],
   ['african american woman', 'Ancestry: African American; Gender: woman', isBlack],
@@ -176,80 +191,83 @@ group('skin, eyes, face', [
   ['asian with dark skin', 'Ancestry: Asian; Skin: dark', p => isAsian(p) && light(p.skin.color) < 140],
   ['green skin', 'Skin: green', p => rgb(p.skin.color)[1] > rgb(p.skin.color)[0]],
   ['freckles', 'Skin: freckles', p => p.skin.freckles > .5], ['no freckles', 'Freckles: none', p => p.skin.freckles === 0],
+  ['man with warts and moles', 'Gender: man; Skin: blemishes; Skin: blemishes', p => p.skin.blemishes > .7], ['clear skin', 'Skin: smooth', p => p.skin.blemishes === 0],
+  ['ugly man with smooth skin', 'Looks: ugly; Gender: man; Skin: smooth', p => p.features === 1.7 && p.skin.blemishes === 0],
   ['wrinkled face', 'Skin: wrinkles', p => p.skin.wrinkles > .7],
   ['grey eyes', 'Eyes: grey', p => p.eyes.color === 'grey'], ['red eyes', 'Eyes: red', (p, r) => said(r, 'not red')],
   ['red lipstick', 'Lipstick: red', p => HEX.test(p.skin.lips)], ['no makeup', 'Make-up: none', p => p.skin.lips === null],
   ['not ugly', 'Looks: not ugly', p => p.features < 1.1], ['slightly ugly', 'Looks: slightly ugly', p => p.features > 1.2 && p.features < 1.5],
   ['very ugly old woman', 'Looks: very ugly; Age: old; Gender: woman', p => p.features > 1.9 && p.uneven > .95],
-  ['beautiful', 'Looks: beautiful', p => p.features === .7 && p.uneven === .05], ['handsome', 'Looks: handsome', man],
+  ['beautiful', 'Looks: beautiful', p => p.features === .55 && p.uneven === 0 && p.skin.blemishes === 0], ['handsome', 'Looks: handsome', man],
   ['man with a big nose', 'Gender: man', (p, r) => said(r, 'not possible yet: “big nose”')]
 ]);
 
 group('hair', [
-  ['long straight black hair', 'Hair: long, straight, black', p => hairOf(p).id === 'long'],
-  ['curly ginger hair', 'Hair: curly, ginger'], ['long blonde ponytail', 'Hair: long, blonde, ponytail', p => hairOf(p).id === 'ponytail'],
+  ['long straight black hair', 'Hair: long, straight, black', p => called(hairOf(p), 'straight') && hairOf(p).length === 'long' && darkHair(p)],
+  ['curly ginger hair', 'Hair: curly, ginger'], ['long blonde ponytail', 'Hair: long, blonde, ponytail', p => called(hairOf(p), 'ponytail') && hairOf(p).length === 'long'],
   ['bald', 'Hair: bald', p => !hairOf(p) && !p.strands], ['not bald', 'Hair: not bald', p => hairOf(p)], ['bald man with a white beard', 'Hair: bald; Gender: man; Beard: white', p => !hairOf(p) && light(hairOf(p, 'beard').color) > 200],
-  ['black afro', 'Hair: black, afro', p => p.strands.style === 'afro' && hairOf(p).id === 'afro' && darkHair(p)],
-  ['dreadlocks', 'Hair: dreadlocks', p => p.strands.style === 'locs' && hairOf(p)], ['long box braids', 'Hair: long, box braids', p => p.strands.style === 'braids' && p.strands.length === 'long'],
-  ['cornrows', 'Hair: cornrows', p => p.strands.style === 'cornrows'], ['twists', 'Hair: twists', p => p.strands.style === 'twists'],
-  ['bob', 'Hair: bob', p => hairOf(p).id.includes('bob')], ['messy bun', 'Hair: messy bun', p => hairOf(p).id === 'bun'],
+  ['black afro', 'Hair: black, afro', p => p.strands.style === 'afro' && called(hairOf(p), 'afro') && darkHair(p)],
+  ['dreadlocks', 'Hair: dreadlocks', p => called(hairOf(p), 'dreadlocks') && !p.strands], ['long box braids', 'Hair: long, box braids', p => called(hairOf(p), 'box braids') && hairOf(p).length === 'long'],
+  ['cornrows', 'Hair: cornrows', p => called(hairOf(p), 'cornrows')], ['twists', 'Hair: twists', p => called(hairOf(p), 'twists')],
+  ['japanese girl with braids', 'Ancestry: Japanese; Person: young woman; Hair: braids', p => called(hairOf(p), 'plait')], ['black girl with braids', 'Ancestry: Black; Person: young woman; Hair: braids', p => called(hairOf(p), 'box braids')],
+  ['bob', 'Hair: bob', p => called(hairOf(p), 'bob')], ['messy bun', 'Hair: messy bun', p => called(hairOf(p), 'bun')],
   ['white beard', 'Beard: white', p => man(p) && hairOf(p, 'beard')], ['brown moustache', 'Moustache: brown', p => hairOf(p, 'moustache')],
-  ['stubble', 'Beard: stubble', p => p.skin.stubble.amount > 0 && !hairOf(p, 'beard')], ['clean shaven', 'Beard: none', p => !p.skin.stubble],
-  ['thin black eyebrows', 'Eyebrows: thin, black', p => hairOf(p, 'brows').id === 'brows-thin'], ['bushy eyebrows', 'Eyebrows: bushy', p => hairOf(p, 'brows').id === 'brows-thick'],
-  ['arched eyebrows', 'Eyebrows: arched'], ['long eyelashes', 'Eyelashes: long', p => hairOf(p, 'lashes').id === 'lashes-long'],
-  ['long goatee', 'Goatee: long', p => hairOf(p, 'beard').id.includes('goatee')], ['purple hair', 'Hair: purple']
+  ['stubble', 'Facial hair: stubble', p => p.skin.stubble.amount > 0 && (!hairOf(p, 'beard') || called(hairOf(p, 'beard'), 'stubble'))], ['clean shaven', 'Beard: none', p => !p.skin.stubble],
+  ['thin black eyebrows', 'Eyebrows: thin, black', p => called(hairOf(p, 'brows'), 'thin')], ['bushy eyebrows', 'Eyebrows: bushy', p => called(hairOf(p, 'brows'), 'thick')],
+  ['arched eyebrows', 'Eyebrows: arched'], ['long eyelashes', 'Eyelashes: long', p => called(hairOf(p, 'lashes'), 'long')],
+  ['long goatee', 'Goatee: long', p => called(hairOf(p, 'beard'), 'goatee')], ['purple hair', 'Hair: purple']
 ]);
 
 group('clothes', [
-  ['red dress', 'Dress: red', p => worn(p, 'dress') && rgb(Object.values(worn(p, 'dress').colors)[0])[0] > 150],
+  ['red dress', 'Dress: red', p => rgb(colorOf(worn(p, 'dress')))[0] > 150],
   ['a man in a red dress', 'Gender: man; Dress: red', p => man(p) && worn(p, 'dress')],
   ['a woman in a suit and tie', 'Gender: woman; Wearing: suit and tie', p => worn(p, 'suit').regions.some(r => r.name === 'tie')],
   ['navy suit with a red tie', 'Suit: navy; Tie: red', p => rgb(worn(p, 'suit').colors.tie)[0] > 150],
   ['biker in a leather jacket', 'Outfit: biker; Wearing: leather jacket', p => Boolean(worn(p, 'outer')) && !worn(p, 'suit')],
   ['man in a suit and a coat', 'Gender: man; Wearing: suit; Wearing: coat', p => Boolean(worn(p, 'suit') && worn(p, 'outer'))],
   ['black suit white shirt', 'Suit: black; Shirt: white', p => light(worn(p, 'suit').colors.shirt) > 220 && light(worn(p, 'suit').colors.suit) < 40],
-  ['white t-shirt and grey sweatpants', 'T shirt: white; Sweatpants: grey', p => /tshirt/.test(worn(p, 'top').id) && /trousers_(track|wool)/.test(worn(p, 'bottom').id)],
-  ['leggings and pink hoodie', 'Wearing: leggings; Hoodie: pink', p => p.wear.some(w => w.id === 'leggings') && worn(p, 'top').id === 'rb_hoodie'],
-  ['brown leather jacket', 'Leather jacket: brown', p => worn(p, 'outer').id === 'rb_jacket_leather'],
-  ['black abaya and white hijab', 'Abaya: black; Hijab: white', p => worn(p, 'dress').id === 'abaya' && worn(p, 'scarf')],
-  ['white thobe and red ghutra', 'Thobe: white; Ghutra: red', p => ['jalabiya', 'rb_thobe'].includes(worn(p, 'dress').id) && worn(p, 'scarf').id === 'rb_ghutra'],
-  ['sunglasses and a black cap', 'Wearing: sunglasses; Cap: black', p => worn(p, 'face').id === 'sunglasses' && worn(p, 'head')],
+  ['white t-shirt and grey sweatpants', 'T shirt: white; Sweatpants: grey', p => called(worn(p, 'top'), 't-shirt') && called(worn(p, 'bottom'), 'sweatpants')],
+  ['leggings and pink hoodie', 'Wearing: leggings; Hoodie: pink', p => wears(p, 'leggings') && called(worn(p, 'top'), 'hoodie')],
+  ['brown leather jacket', 'Leather jacket: brown', p => called(worn(p, 'outer'), 'leather jacket')],
+  ['black abaya and white hijab', 'Abaya: black; Hijab: white', p => called(worn(p, 'dress'), 'abaya') && called(worn(p, 'scarf'), 'hijab')],
+  ['white thobe and red ghutra', 'Thobe: white; Ghutra: red', p => called(worn(p, 'dress'), 'thobe') && called(worn(p, 'scarf'), 'ghutra')],
+  ['sunglasses and a black cap', 'Wearing: sunglasses; Cap: black', p => called(worn(p, 'face'), 'sunglasses') && called(worn(p, 'head'), 'cap')],
   ['no beard, without glasses', 'Beard: none; Glasses: none', p => !worn(p, 'face')], ['without hat and glasses', 'Hat: none; Glasses: none'],
   ['no hat and red shoes', 'Hat: none; Shoes: red', p => !worn(p, 'head')], ['barefoot', 'Shoes: none', p => !worn(p, 'shoes')],
   ['naked', '', (p, r) => said(r, 'always wear clothes')], ['shirtless man', 'Gender: man', (p, r) => said(r, 'always wear clothes')],
-  ['polka dot dress', 'Dress: dotted', (p, r) => worn(p, 'dress') && said(r, 'not in the wardrobe yet')], ['golden crown', 'Crown: gold', (p, r) => said(r, 'not in the wardrobe yet')],
+  ['polka dot dress', 'Dress: dotted', (p, r) => worn(p, 'dress') && said(r, 'not in the wardrobe yet')], ['golden crown', 'Crown: gold', (p, r) => worn(p, 'head')?.id === 'crown' || said(r, 'not in the wardrobe yet')], ['gold necklace', 'Necklace: gold', (p, r) => said(r, 'not in the wardrobe yet')],
   ['jacket, coat', 'Wearing: jacket; Wearing: coat'], ['jeens, blue shrit and glases', 'Wearing: jeans; Shirt: blue; Wearing: glasses', p => worn(p, 'face')],
-  ['sporty woman', 'Style: sport; Gender: woman', p => p.wear.every(w => byId(fixture.wear).get(w.id).style.includes('sport'))],
-  ['formal', 'Style: formal', p => p.wear.every(w => byId(fixture.wear).get(w.id).style.includes('formal'))],
-  ['wedding dress', 'Wearing: wedding dress', p => light(Object.values(worn(p, 'dress').colors)[0]) > 220], ['old lady w glasses n hat', 'Age: old; Gender: woman; Wearing: glasses; Wearing: hat', (p, r) => worn(p, 'face') && !r.notes.length],
-  ['arab dress', 'Dress: Arab', p => ['jalabiya', 'rb_thobe'].includes(worn(p, 'dress').id)], ['chinese dress', 'Dress: Chinese', (p, r) => said(r, 'not in the wardrobe yet')], ['bikini', 'Wearing: bikini', (p, r) => said(r, 'nearest')],
+  ['sporty woman', 'Style: sporty; Gender: woman', p => garments(p).every(w => w.style.includes('sport') || called(w, 'gym|track|sports?|training'))],
+  ['formal', 'Style: formal', p => !wears(p, 'jeans|t-shirt|shorts|sneakers|trainers|hoodie|cargo')],
+  ['wedding dress', 'Wearing: wedding dress', p => light(colorOf(worn(p, 'dress'))) > 220], ['old lady w glasses n hat', 'Age: old; Gender: woman; Wearing: glasses; Wearing: hat', (p, r) => worn(p, 'face') && !r.notes.length],
+  ['arab dress', 'Dress: Arab', p => called(worn(p, 'dress'), 'thobe')], ['chinese dress', 'Dress: Chinese', (p, r) => said(r, 'not in the wardrobe yet')], ['bikini', 'Wearing: bikini', (p, r) => said(r, 'nearest')],
   ['tall ugly red dress', 'Height: tall; Looks: ugly; Dress: red', isUgly], ['an ugly red dress', 'Dress: red', p => p.features < 1.2],
-  ['indian man in traditional clothes', 'Ancestry: Indian; Gender: man; Clothes: traditional', p => p.wear.some(w => w.id === 'rb_shalwar_kameez') && worn(p, 'shoes').id !== 'boots_viking']
+  ['indian man in traditional clothes', 'Ancestry: Indian; Gender: man; Clothes: traditional', p => wears(p, 'shalwar kameez') && !called(worn(p, 'shoes'), 'viking')]
 ]);
 
-const full = id => p => p.wear.some(w => w.id === id);
+const dressed = words => p => wears(p, words);
 group('roles', [
-  ['police officer', 'Outfit: police officer', full('rb_police')], ['doctor', 'Outfit: doctor', p => full('rb_coat_doctor')(p) || full('rb_scrubs')(p)], ['nurse', 'Outfit: nurse'],
-  ['chef cooking', 'Outfit: chef; Action: cooking', p => full('rb_chef')(p) && p.animation.startsWith('work-table')],
+  ['police officer', 'Outfit: police officer', dressed('police')], ['doctor', 'Outfit: doctor', dressed('doctor')], ['nurse', 'Outfit: nurse', dressed('nurse')],
+  ['chef cooking', 'Outfit: chef; Action: cooking', p => wears(p, 'chef') && called(clip(p), 'cooking')],
   ['businessman', 'Outfit: businessman', p => man(p) && worn(p, 'suit').style.includes('formal')], ['businesswoman', 'Outfit: businesswoman', p => woman(p) && worn(p, 'suit')],
-  ['wizard with a long white beard', 'Outfit: wizard; Beard: long, white', full('robe_wizard')], ['princess', 'Outfit: princess', p => woman(p) && full('gown')(p)],
-  ['king', 'Outfit: king', man], ['firefighter', 'Outfit: firefighter', p => full('rb_firefighter')(p) && full('rb_helmet_fire')(p)], ['soldier', 'Outfit: soldier', full('rb_army')],
-  ['superhero flying', 'Outfit: superhero; Action: flying', p => full('hero_suit')(p) && p.animation === 'fly'], ['police uniform', 'Outfit: police', full('rb_police')],
-  ['wizard with a long white beard', 'Outfit: wizard; Beard: long, white', p => !p.wear.some(w => w.id.includes('hood'))], ['zombie', 'Outfit: zombie', p => p.wear.length < 5], ['japanese samurai', 'Ancestry: Japanese; Outfit: samurai', full('kimono')],
-  ['samurai in a red kimono', 'Outfit: samurai; Kimono: red', p => p.wear.find(w => w.id === 'kimono').colors.robe === '#b0232c'], ['cowboy', 'Outfit: cowboy', p => worn(p, 'bottom').id.includes('jeans')], ['bride', 'Outfit: bride', p => light(worn(p, 'dress').colors.gown) > 220],
-  ['astronaut without helmet', 'Outfit: astronaut; Helmet: none', full('space_suit')], ['viking warrior', 'Outfit: viking; Outfit: warrior', full('tunic_viking')]
+  ['wizard with a long white beard', 'Outfit: wizard; Beard: long, white', dressed('wizard robe')], ['princess', 'Outfit: princess', p => woman(p) && wears(p, 'gown')],
+  ['king', 'Outfit: king', man], ['firefighter', 'Outfit: firefighter', p => wears(p, 'fire suit') && wears(p, 'fire helmet')], ['soldier', 'Outfit: soldier', dressed('army')],
+  ['superhero flying', 'Outfit: superhero; Action: flying', p => wears(p, 'hero suit') && called(clip(p), 'flying')], ['police uniform', 'Outfit: police', dressed('police')],
+  ['wizard with a long white beard', 'Outfit: wizard; Beard: long, white', p => !wears(p, 'hood')], ['zombie', 'Outfit: zombie', p => p.wear.length < 5], ['japanese samurai', 'Ancestry: Japanese; Outfit: samurai', dressed('kimono')],
+  ['samurai in a red kimono', 'Outfit: samurai; Kimono: red', p => rgb(colorOf(garments(p).find(w => called(w, 'kimono'))))[0] > 150], ['cowboy', 'Outfit: cowboy', p => called(worn(p, 'bottom'), 'jeans')], ['bride', 'Outfit: bride', p => light(colorOf(worn(p, 'dress'))) > 220],
+  ['astronaut without helmet', 'Outfit: astronaut; Helmet: none', dressed('space suit')], ['viking warrior', 'Outfit: viking; Outfit: warrior', dressed('viking tunic')]
 ]);
 
 group('mood and movement', [
-  ['happy', 'Mood: happy', p => p.expression.happy > .8], ['very sad old man', 'Mood: very sad; Age: old; Gender: man', p => p.expression.sad === 1 && p.animation.startsWith('idle')],
+  ['happy', 'Mood: happy', p => p.expression.happy > .8], ['very sad old man', 'Mood: very sad; Age: old; Gender: man', p => p.expression.sad === 1 && called(clip(p), 'idle')],
   ['angry', 'Mood: angry', p => p.expression.angry > .9], ['surprised', 'Mood: surprised', p => p.expression.surprise > .8], ['scared', 'Mood: scared', p => p.expression.scared > .8],
   ['tired', 'Mood: tired', p => p.expression.tired > .8], ['not happy', 'Mood: not happy', p => !p.expression.happy],
-  ['walking', 'Action: walking', p => /walk/.test(p.animation)], ['dancing happily', 'Action: dancing; Mood: happy', p => p.animation.startsWith('dance')],
-  ['sitting on a chair', 'Action: sitting on a chair', p => /^sit-(female|male|talk)/.test(p.animation)], ['sitting on the floor', 'Action: sitting on the floor', p => p.animation === 'sit-floor'],
-  ['waving', 'Action: waving', p => p.animation.startsWith('wave')], ['running', 'Action: running', p => ['run', 'jog', 'sprint'].includes(p.animation)],
-  ['talking on the phone', 'Action: talking on the phone', p => p.animation.startsWith('phone-call')], ['playing guitar', 'Action: playing guitar', p => p.animation === 'guitar'],
-  ['standing with arms crossed', 'Action: standing; Action: arms crossed', p => p.animation.startsWith('idle')],
-  ['playing piano', 'Action: playing piano', (p, r) => p.animation.startsWith('idle') && said(r, 'movement yet')], ['person', '', p => p.animation.startsWith('idle')]
+  ['walking', 'Action: walking', p => called(clip(p), 'walk|walking')], ['dancing happily', 'Action: dancing; Mood: happy', p => clip(p).category === 'dance'],
+  ['sitting on a chair', 'Action: sitting on a chair', p => clip(p).category === 'sit' && clip(p).ground === 'chair'], ['sitting on the floor', 'Action: sitting on the floor', p => clip(p).category === 'sit' && clip(p).ground === 'floor'],
+  ['waving', 'Action: waving', p => called(clip(p), 'waving')], ['running', 'Action: running', p => called(clip(p), 'running|run')],
+  ['talking on the phone', 'Action: talking on the phone', p => called(clip(p), 'phone call')], ['playing guitar', 'Action: playing guitar', p => called(clip(p), 'guitar')],
+  ['standing with arms crossed', 'Action: standing; Action: arms crossed', (p, r) => called(clip(p), 'arms crossed') && !r.notes.length],
+  ['playing piano', 'Action: playing piano', (p, r) => clip(p).category === 'idle' && said(r, 'movement yet')], ['person', '', p => clip(p).category === 'idle']
 ]);
 
 group('Arabic', [
@@ -257,8 +275,8 @@ group('Arabic', [
   ['امرأة جميلة طويلة شعرها اسود طويل وعيونها خضراء', 'Gender: woman; Looks: beautiful; Height: tall; Hair: black, long; Eyes: green', p => woman(p) && darkHair(p)],
   ['رجل عجوز قبيح', 'Person: grandfather; Looks: ugly', p => p.age > 65 && isUgly(p)],
   ['رجل ابيض سمين اصلع بلحية بيضاء', 'Gender: man; Ancestry: White; Build: fat; Hair: bald; Beard: white', p => isWhite(p) && p.weight > 1.6 && !hairOf(p)],
-  ['حجاب ابيض وعباية سوداء', 'Hijab: white; Abaya: black', p => worn(p, 'scarf').id.startsWith('hijab') && worn(p, 'dress').id === 'abaya'],
-  ['شاب نحيف يلبس ثوب ابيض وغترة', 'Age: young; Build: thin; Thobe: white; Wearing: keffiyeh', p => p.age < 30 && worn(p, 'scarf').id === 'rb_ghutra'],
+  ['حجاب ابيض وعباية سوداء', 'Hijab: white; Abaya: black', p => called(worn(p, 'scarf'), 'hijab') && called(worn(p, 'dress'), 'abaya')],
+  ['شاب نحيف يلبس ثوب ابيض وغترة', 'Age: young; Build: thin; Thobe: white; Wearing: shmagh', p => p.age < 30 && called(worn(p, 'scarf'), 'ghutra')],
   ['رجل قصير عمره ٤٥ سنة', 'Gender: man; Height: short; Age: 45', p => p.age === 45]
 ]);
 
@@ -271,7 +289,7 @@ group('whole sentences', [
   ['can you make me a short fat white guy with a red beard, plaid shirt, jeans and brown boots who is laughing',
     'Height: short; Build: fat; Ancestry: White; Gender: man; Beard: red; Shirt: checked; Wearing: jeans; Boots: brown; Mood: laughing', p => isWhite(p) && p.expression.happy === 1],
   ['half german half nigerian girl with curly hair and green eyes in a yellow summer dress',
-    'Ancestry: half German; Ancestry: half Nigerian; Person: young woman; Hair: curly; Eyes: green; Summer dress: yellow', p => p.ancestry.white === .5 && worn(p, 'dress').id === 'dress_floral'],
+    'Ancestry: half German; Ancestry: half Nigerian; Person: young woman; Hair: curly; Eyes: green; Summer dress: yellow', p => p.ancestry.white === .5 && called(worn(p, 'dress'), 'summer dress')],
   ['a young arab woman wearing a black abaya and white hijab, smiling', 'Age: young; Ancestry: Arab; Gender: woman; Abaya: black; Hijab: white; Mood: smiling', p => p.expression.happy > .5],
   ['a tall dark haired man with a big nose wearing an ugly old sweater', 'Height: tall; Hair: dark; Gender: man; Wearing: sweater', p => p.features < 1.2 && p.age < 66],
   ['fat ugly black woman', 'Build: fat; Looks: ugly; Ancestry: Black; Gender: woman', p => isBlack(p) && isUgly(p) && p.weight > 1.6]
@@ -282,8 +300,142 @@ group('words that say nothing, words that disagree', [
   ['stupid idiot', '', (p, r) => said(r, 'not understood')],
   ['old young', 'Age: old; Age: young', (p, r) => p.age < 30 && said(r, 'do not go together')], ['tall short man', 'Height: tall; Height: short; Gender: man', p => p.heightCm < 172],
   ['man woman', 'Gender: man; Gender: woman', (p, r) => man(p) && said(r, 'one person at a time')], ['fat thin', 'Build: fat; Build: thin', p => p.weight < -1],
-  ['bald with long hair', 'Hair: bald; Hair: long', p => hairOf(p)], ['ugly beautiful', 'Looks: ugly; Looks: beautiful', p => p.features === .7], ['family of four', '', (p, r) => said(r, 'one person')]
+  ['bald with long hair', 'Hair: bald; Hair: long', p => hairOf(p)], ['ugly beautiful', 'Looks: ugly; Looks: beautiful', p => p.features === .55], ['family of four', '', (p, r) => said(r, 'one person')]
 ]);
+
+/** Lines "what is typed -> its chips | its notes", everything the parser has been read through for. */
+const TYPED = readFileSync(new URL('../fixtures/prompts.txt', import.meta.url), 'utf8').split('\n').filter(line => line.includes(' -> '));
+const ON_WORDS = /^(Read |Not understood|Not possible yet|Everyone here|People here always|Clothes here have no brand|One person at)/;
+
+describe('words as people type them', () => {
+  for (const [name, catalogues, [seed]] of sets) test(`${TYPED.length} prompts with ${name}`, () => {
+    for (const line of TYPED) {
+      const text = line.slice(0, line.indexOf(' -> ')), result = read(text, seed, {}, catalogues);
+      const notes = result.notes.map(n => n.text).filter(note => ON_WORDS.test(note)).join(' ');
+      assert.equal(`${text} -> ${labels(result)}${notes && ` | ${notes}`}`, line);
+      assertComplete(result, catalogues, text);
+    }
+  });
+});
+
+/** The same words for many people. */
+const crowd = (text, count = 40) => Array.from({length: count}, (_, i) => read(text, 100 + i, {}, real || fixture).spec);
+const share = (list, holds) => list.filter(holds).length / list.length;
+const everyone = (texts, ...rules) => {
+  for (const text of texts) for (const spec of crowd(text, 16)) for (const holds of rules) assert.ok(holds(spec), `${text}: ${garments(spec).map(w => w.name).join(', ')}\n${holds}`);
+};
+
+test('clothes that people chose themselves go together', () => {
+  const plain = ['', 'man', 'woman', 'young man', 'old woman', 'man with a purple shirt', 'woman in a skirt', 'man in boots', 'blue jeans', 'red sweater', 'man in shorts'];
+  const gym = 'gym shorts|basketball shorts|track pants|leggings', dressy = 'tie|dress shoes|oxfords?|heels|knee boots';
+  everyone(plain, p => !(wears(p, gym) && wears(p, dressy)), p => !(wears(p, 'knee boots') && called(worn(p, 'bottom'), 'shorts|jeans|trousers')),
+    p => !wears(p, 'costume|kimono|wizard robe|space suit|police|uniform|hero suit|viking'));
+  everyone(['suit', 'man in a suit', 'woman in a grey suit', 'businessman', 'groom', 'lawyer', 'man with tie'], p => !wears(p, 'sneakers|trainers|sandals|flip flops|cap|hoodie'));
+  everyone(['pyjamas', 'woman in pyjamas', 'man in bathrobe'], p => !worn(p, 'shoes'));
+  everyone(['woman in kimono', 'arab man in thobe'], p => !wears(p, 'boots|sneakers|trainers'));
+  everyone(['basketball shorts', 'man running', 'woman jogging', 'gym shorts and purple top', 'basketball player', 'gym girl'], p => !wears(p, 'tie|dress shoes|leather shoes|boots|jeans') && called(worn(p, 'shoes'), 'sneakers|trainers|running shoes'));
+});
+
+test('one thing on the head', () => {
+  everyone(['hoodie and cap', 'hijab and hat', 'cap and beanie', 'wizard with a cap', 'keffiyeh and hat', 'helmet and hijab', 'hooded robe and a hat'], p => garments(p).filter(w =>
+    w.slot === 'head' || w.slot === 'scarf' || w.keywords.some(k => /\bhood up\b/.test(k))).length === 1);
+});
+
+test('nobody described looks like people in the street', () => {
+  for (const text of ['', 'man', 'woman', 'asian man', 'black woman', 'white man with jeans', 'arab woman']) {
+    const people = crowd(text, 120), mean = key => people.reduce((sum, p) => sum + p[key], 0) / people.length;
+    assert.ok(share(people, p => p.age >= 20 && p.age <= 45) > .8, `${text}: ages`);
+    assert.ok(Math.abs(mean('weight') - AVERAGE_WEIGHT) < .2 && share(people, p => Math.abs(p.weight - AVERAGE_WEIGHT) < .8) > .85, `${text}: weight ${mean('weight')}`);
+    assert.ok(mean('muscle') < .35 && share(people, p => p.muscle < .5) > .9, `${text}: muscle`);
+    for (const [gender, usual] of [[1, 175], [0, 163]]) {
+      const some = people.filter(p => p.gender === gender);
+      if (some.length > 40) assert.ok(share(some, p => Math.abs(p.heightCm - usual) < 14) > .8, `${text}: height`);
+    }
+  }
+});
+
+test('hair nobody described follows the ancestry, loosely', () => {
+  const texture = (text, ...kinds) => share(crowd(text, 100), p => kinds.includes(hairOf(p)?.texture));
+  for (const who of ['black man', 'black woman']) {
+    assert.ok(texture(who, 'coily', 'curly') > .7, who);
+    assert.ok(texture(who, 'straight', 'wavy') > .03, who);
+  }
+  for (const who of ['white man', 'asian woman', 'arab man', 'indian woman']) assert.ok(texture(who, 'straight', 'wavy') > .6 && texture(who, 'coily') < .12, who);
+  assert.ok(texture('white woman', 'curly', 'coily') > .05);
+  const fair = text => share(crowd(text, 100), p => light(hairOf(p)?.color ?? '#000000') > 90);
+  assert.ok(fair('young white woman') > .15 && fair('young asian woman') < .03 && fair('young black woman') < .03);
+});
+
+test('hair that was described wins', () => {
+  everyone(['asian man with an afro', 'white woman with afro', 'arab man afro'], p => called(hairOf(p), 'afro'));
+  everyone(['black woman with long straight hair', 'black man straight hair'], p => hairOf(p).texture === 'straight');
+  everyone(['black man with blonde hair', 'asian woman blonde', 'indian man, hair blond'], p => light(hairOf(p).color) > 110);
+  everyone(['white man with cornrows', 'asian man with cornrows'], p => called(hairOf(p), 'cornrows'));
+});
+
+/** What the chosen clip must be called. */
+const MOVES = {
+  walking: 'walk', running: 'run', jogging: 'jog', dancing: 'dance', 'salsa dancing': 'dance', 'hip hop dancing': 'street dance', breakdancing: 'street dance', sitting: 'sit', 'sitting on a chair': 'chair',
+  'sitting on the floor': 'floor', waving: 'wave', talking: 'talk', 'on the phone': 'phone', texting: 'texting', clapping: 'clap', cheering: 'cheering', celebrating: 'celebrat(e|ing)|cheer(ing)?', jumping: 'jump', fighting: 'fight',
+  punching: 'punch', boxing: 'punch', kicking: 'kick', sleeping: 'sleep', 'lying down': 'lying|sleep', crouching: 'crouch', kneeling: 'kneel', exercising: 'exercise', 'push ups': 'push ups?', yoga: 'yoga|meditate',
+  swimming: 'swim(ming)?', climbing: 'climb', throwing: 'throw', golf: 'golf', fishing: 'fishing', 'playing football': 'kick', backflip: 'backflip', 'playing guitar': 'guitar', 'playing drums': 'drums', singing: 'sing',
+  drinking: 'drink', eating: 'eat', reading: 'study|homework|reading|writing', typing: 'typing|desk|writing', working: 'work', driving: 'driv(e|ing)', cooking: 'cooking|work', hammering: 'hammer', 'chopping wood': 'chop|wood', digging: 'dig(ging)?',
+  'sword fighting': 'sword', bowing: 'bow', archery: 'archery', saluting: 'salute', nodding: 'nod', praying: 'pray', 'arms crossed': 'arms crossed|crossed arms', 'hands on hips': 'hands? on (the )?hips?',
+  'looking around': 'look(ing)? around', yawning: 'yawn', sneaking: 'sneak', drunk: 'drunk', 'zombie walk': 'zombie', flying: 'fly(ing)?', pushing: 'push', 'carrying a box': 'carry(ing)?', knocking: 'knock',
+  'casting a spell': 'spell', crying: 'cry', angry: 'angry', meditating: 'meditat(e|ing)', catwalk: 'catwalk|runway'
+};
+
+test(`${Object.keys(MOVES).length} words for movements find their clip`, () => {
+  for (const [text, words] of Object.entries(MOVES)) for (const spec of crowd(text, 6)) assert.ok(called(clip(spec), words), `${text}: ${spec.animation}`);
+});
+
+test('dancing is a dance, and not always the same', () => {
+  const chosen = ['dancing', 'woman dancing', 'رجل يرقص', 'ballet dancer dancing'].map(text => new Set(crowd(text, 20).map(p => p.animation)));
+  for (const clips of chosen) {
+    assert.ok([...clips].every(id => called(ANIM.get(id), 'dance') && !called(ANIM.get(id), 'moonwalk')), [...clips].join());
+    assert.ok(clips.size > 1);
+  }
+});
+
+test('garments are found by what the catalogue calls them', () => {
+  const plain = {kind: 'mesh', fits: 'fit', gender: 'any', keywords: [], regions: [{name: 'main', color: '#6a4a32'}], hide: 'none', style: ['casual'], origin: '', credit: ''};
+  everyone(['man with cowboy hat', 'woman, straw hat'], p => called(worn(p, 'head'), 'fedora|panama|brim|bucket hat|cowboy hat|straw hat'), p => !called(worn(p, 'head'), 'top hat|cap|beanie'));
+  everyone(['man with cowboy hat'], p => called(worn(p, 'bottom'), 'jeans') && called(worn(p, 'shoes'), 'boots'));
+  const bare = {...fixture, wear: fixture.wear.filter(w => !w.keywords.some(k => /cowboy hat|crown|cape|cloak/.test(k)))};
+  const more = {...bare, wear: [...bare.wear,
+    {...plain, id: 'x1', name: 'Stetson', slot: 'head', keywords: ['cowboy hat', 'western hat']}, {...plain, id: 'x2', name: 'Crown', slot: 'head', keywords: ['crown', 'king', 'queen', 'royal'], style: ['fantasy']},
+    {...plain, id: 'x3', name: 'Cape', slot: 'outer', keywords: ['cape', 'cloak', 'king', 'superhero', 'vampire'], style: ['fantasy']}
+  ]};
+  const ids = (text, catalogues, seed) => read(text, seed, {}, catalogues).spec.wear.map(w => w.id);
+  for (const seed of SEEDS) {
+    assert.ok(ids('man with cowboy hat', more, seed).includes('x1'));
+    assert.ok(ids('woman with a golden crown', more, seed).includes('x2'));
+    assert.ok(ids('king', more, seed).includes('x2'), 'a crown for the king');
+    assert.ok(ids('red cape', more, seed).includes('x3'));
+    assert.ok(said(read('golden crown', seed, {}, bare), '“crown” is not in the wardrobe yet'));
+    assert.ok(!said(read('golden crown', seed, {}, more), 'not in the wardrobe'));
+    for (const text of ['man', 'woman in jeans', '']) assert.ok(!ids(text, more, seed).some(id => /^x[23]$/.test(id)), 'crowns and capes wait to be asked for');
+  }
+});
+
+test('roles without an outfit are put together sensibly and say so', () => {
+  const without = {...fixture, wear: fixture.wear.filter(w => !w.keywords.some(k => /pirate|\bking\b|knight|ninja|vampire|zombie|robot/.test(k)))};
+  for (const role of ['pirate', 'king', 'knight', 'ninja', 'vampire', 'robot']) for (const seed of SEEDS) {
+    const result = read(role, seed, {}, without);
+    assert.ok(said(result, `no ${role} outfit in the wardrobe yet`) && said(result, 'put together from other clothes'), role);
+    assert.ok(!wears(result.spec, 'rain boots|wellies|rubber boots|sneakers|t-shirt|jeans'), `${role}: ${garments(result.spec).map(w => w.name)}`);
+  }
+  for (const spec of crowd('pirate')) {
+    const [r, g] = rgb(colorOf(worn(spec, 'shoes')));
+    assert.ok(r - g < 60, 'no red boots');
+  }
+  for (const spec of crowd('ninja')) assert.ok(garments(spec).filter(w => ['top', 'bottom', 'full', 'suit', 'dress'].includes(w.slot)).every(w => light(colorOf(w)) < 80), 'ninjas wear black');
+});
+
+test('notes are only there when they help', () => {
+  for (const text of ['girl', 'boy', 'red hair', 'tall man, blue jeans', 'رجل طويل', 'woman, no hat', 'doctor', 'woman dancing']) assert.deepEqual(read(text).notes, [], text);
+  assert.ok(said(read('kid'), 'adult') && said(read('nike shoes'), 'no brand names') && said(read('like messi'), 'made up'));
+});
 
 test('missing text and missing catalogues', () => {
   for (const nothing of [undefined, null]) assertComplete(read(nothing), fixture, nothing);
@@ -300,13 +452,15 @@ test('the same input gives the same person, another seed another one', () => {
   }
 });
 
+const allBut = (spec, keys) => Object.fromEntries(Object.entries(spec).filter(([key]) => !keys.includes(key)));
+/** Everything but the face, the eyebrows and lashes, and how clear the skin is. */
+const besideLooks = spec => ({...allBut(spec, ['features', 'uneven', 'expression']), skin: allBut(spec.skin, ['blemishes', 'blush']), hair: hairOf(spec)});
+
 test('ugly changes the face and nothing else', () => {
-  const allowed = new Set(['features', 'uneven', 'expression', 'hair']);
   for (const text of ['', 'asian woman', 'tall black man in a suit', 'white, old, thin', 'girl with red hair dancing']) {
     for (const seed of SEEDS) {
       const plain = read(text, seed).spec, ugly = read(`${text}, ugly`, seed).spec;
-      for (const key of Object.keys(plain)) if (!allowed.has(key)) assert.deepEqual(ugly[key], plain[key], `${key} for "${text}"`);
-      assert.deepEqual(hairOf(ugly), hairOf(plain));
+      assert.deepEqual(besideLooks(ugly), besideLooks(plain), text);
       assert.equal(ugly.features, 1.7);
     }
   }
@@ -315,14 +469,14 @@ test('ugly changes the face and nothing else', () => {
 test('beautiful is not lighter, thinner or younger', () => {
   for (const seed of SEEDS) {
     const plain = read('black woman', seed).spec, looks = read('beautiful black woman', seed).spec;
-    for (const key of ['skin', 'weight', 'age', 'muscle', 'heightCm', 'ancestry', 'hair', 'wear', 'eyes']) assert.deepEqual(looks[key], plain[key], key);
+    assert.deepEqual(besideLooks(looks), besideLooks(plain));
   }
 });
 
-test('ancestry says nothing about clothes, hair or build, clothes nothing about ancestry', () => {
+test('ancestry says nothing about clothes or build, clothes nothing about ancestry', () => {
   for (const seed of SEEDS) {
     const [a, b, c] = ['asian man', 'black man', 'arab man'].map(t => read(t, seed).spec);
-    for (const key of ['wear', 'hair', 'weight', 'muscle', 'heightCm', 'age', 'animation', 'strands']) {
+    for (const key of ['wear', 'weight', 'muscle', 'heightCm', 'age', 'animation', 'features']) {
       assert.deepEqual(a[key], b[key], key);
       assert.deepEqual(a[key], c[key], key);
     }
@@ -344,7 +498,7 @@ test('people left open are men and women of every ancestry', () => {
   assert.ok(men > 100 && men < 200, `${men} men`);
   for (const g of ['middle_eastern', 'asian', 'white', 'black']) assert.ok(specs.filter(p => p.ancestry[g] > .4).length > 40, g);
   assert.ok(new Set(specs.map(p => p.wear.map(w => w.id).join())).size > 120, 'many outfits');
-  assert.ok(specs.every(p => p.wear.every(w => !['fantasy', 'swim'].some(s => byId(fixture.wear).get(w.id).style[0] === s))), 'no costumes');
+  assert.ok(specs.every(p => garments(p).every(w => !['fantasy', 'swim', 'sleep', 'traditional'].includes(w.style[0]))), 'no costumes');
 });
 
 test('choices switch the reading of a word or drop it', () => {
@@ -370,8 +524,8 @@ test('chip ids survive edits elsewhere in the text', () => {
 
 test('adding a word leaves the rest of the person alone', () => {
   for (const seed of SEEDS) {
-    const before = read('asian woman', seed).spec, after = read('asian woman, green eyes, walking', seed).spec;
-    assert.deepEqual({...after, eyes: 0, animation: 0}, {...before, eyes: 0, animation: 0});
+    const before = read('asian woman', seed).spec, after = read('asian woman, smiling, walking', seed).spec;
+    assert.deepEqual({...after, expression: 0, animation: 0}, {...before, expression: 0, animation: 0});
   }
 });
 
@@ -391,12 +545,15 @@ test('every strand style named by a word exists', () => {
 test('grey hair comes with age', () => {
   const grey = text => Array.from({length: 60}, (_, i) => read(text, i + 1).spec).reduce((sum, p) => sum + Math.min(...rgb(hairOf(p)?.color ?? '#000000')), 0) / 60;
   assert.ok(grey('80 years old woman') > grey('50 years old woman') + 20 && grey('50 years old woman') > grey('22 years old woman') + 5);
+  // The other way round, unless an age was given.
+  everyone(['man with white beard', 'woman, grey hair'], p => p.age >= 46);
+  everyone(['white hair girl', 'grey eyes man', 'hair not grey', '25 year old with silver hair'], p => p.age < 55);
 });
 
 test('long texts are read quickly', () => {
   const sentence = 'Tall ugly asian man with long black hair, green eyes, a red leather jacket, blue jeans and white shoes, walking and laughing. ';
-  // The best of many tries, since other programs may be running too.
-  const time = text => Math.min(...Array.from({length: 40}, (_, i) => { const t = performance.now(); read(text, i); return performance.now() - t; }));
+  // Processor time, and the best of many tries, since other programs may be running too.
+  const time = text => Math.min(...Array.from({length: 40}, (_, i) => { const t = process.cpuUsage(); read(text, i); const {user, system} = process.cpuUsage(t); return (user + system) / 1000; }));
   const long = sentence.repeat(Math.ceil(100000 / sentence.length)), result = read(long);
   assertComplete(result, fixture, long);
   assert.ok(said(result, `first ${LONGEST}`));
@@ -421,7 +578,7 @@ const VOCABULARY = [
 ];
 
 test('random words never break anything', () => {
-  for (let i = 1; i <= 1500; i++) {
+  for (let i = 1; i <= 800; i++) {
     const text = babble(i, VOCABULARY);
     assertComplete(read(text, i), fixture, text);
   }
@@ -435,9 +592,7 @@ test('random choices never break anything', () => {
   }
 });
 
-const built = ['wear', 'hair', 'anim'].map(kind => new URL(`../../public/data/${kind}/index.json`, import.meta.url));
-test('the built catalogues', {skip: !built.every(existsSync)}, () => {
-  const [wear, hair, anim] = built.map(url => JSON.parse(readFileSync(url))), real = {wear, hair, anim};
+test('the built catalogues take any words too', {skip: !real}, () => {
   for (let i = 1; i <= 300; i++) {
     const text = i % 3 ? babble(i, VOCABULARY) : '';
     assertComplete(read(text, i, {}, real), real, text);

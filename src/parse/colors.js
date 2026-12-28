@@ -105,19 +105,35 @@ export const customColor = code => {
 };
 
 export const DENIM = ['#3e5a7d', '#55708f', '#2a3a55', '#6d86a1'];
-
-// Everyday outfits in colours that sit well together; every garment falls back on one of these.
 export const LEATHER = ['#1d1a18', '#33251c', '#4f3727', '#6a4a32'];
 
+// Outfits in colours that sit well together; every garment falls back on one of these.
 export const PALETTES = [
-  {top: '#ece7dc', bottom: '#2f3d54', outer: '#6b5138', shoes: '#efece6', dress: '#7c3440', accent: '#b5854f'},
-  {top: '#8fa3b5', bottom: '#38393f', outer: '#23262d', shoes: '#2b2826', dress: '#34506e', accent: '#c4b59b'},
-  {top: '#55624d', bottom: '#c2ab84', outer: '#3f4338', shoes: '#6a4a32', dress: '#5a6b52', accent: '#c98b4a'},
-  {top: '#ab5743', bottom: '#33415a', outer: '#4c3a30', shoes: '#4f3727', dress: '#a4523d', accent: '#e4d3b0'},
-  {top: '#f1efea', bottom: '#4a4d54', outer: '#7d8288', shoes: '#26262a', dress: '#48505e', accent: '#96434a'},
-  {top: '#2f3b52', bottom: '#b8a98c', outer: '#59616d', shoes: '#ebe8e1', dress: '#2f3b52', accent: '#a93f3c'},
-  {top: '#d7b9ac', bottom: '#5b4a45', outer: '#8b6d5e', shoes: '#d9cfc2', dress: '#c08b84', accent: '#6f7f6a'},
-  {top: '#7a8f86', bottom: '#2b2e36', outer: '#38424a', shoes: '#efece6', dress: '#3f6663', accent: '#d2b068'},
-  {top: '#6c5470', bottom: '#3a3c46', outer: '#2c2933', shoes: '#33302f', dress: '#6c4a6d', accent: '#c9b4bf'},
-  {top: '#d5a849', bottom: '#38506b', outer: '#4d5643', shoes: '#f0ede7', dress: '#c79439', accent: '#7a4b34'}
+  {top: '#ece7dc', bottom: '#2f3d54', outer: '#6b5138', shoes: '#efece6', dress: '#7c3440'},
+  {top: '#8fa3b5', bottom: '#38393f', outer: '#23262d', shoes: '#2b2a2c', dress: '#34506e'},
+  {top: '#55624d', bottom: '#c2ab84', outer: '#3f4338', shoes: '#d9d4ca', dress: '#5a6b52'},
+  {top: '#9c5342', bottom: '#33415a', outer: '#4c3a30', shoes: '#e8e4dc', dress: '#9a4f3c'},
+  {top: '#f1efea', bottom: '#4a4d54', outer: '#7d8288', shoes: '#26262a', dress: '#48505e'},
+  {top: '#2f3b52', bottom: '#b8a98c', outer: '#59616d', shoes: '#ebe8e1', dress: '#2f3b52'},
+  {top: '#a87f8c', bottom: '#5b4a45', outer: '#8b6d5e', shoes: '#d9cfc2', dress: '#c08b84'},
+  {top: '#7a8f86', bottom: '#2b2e36', outer: '#38424a', shoes: '#efece6', dress: '#3f6663'},
+  {top: '#5f5160', bottom: '#3a3c46', outer: '#2c2933', shoes: '#33302f', dress: '#5f4460'},
+  {top: '#c29a4b', bottom: '#38506b', outer: '#4d5643', shoes: '#f0ede7', dress: '#b98d3e'},
+  {top: '#2b2d33', bottom: '#5c6068', outer: '#3b4048', shoes: '#e4e1da', dress: '#2b2d33'},
+  {top: '#a9b4bd', bottom: '#2f3340', outer: '#4a5563', shoes: '#c9c7c2', dress: '#7f93a6'}
 ];
+/** The same for the office, for an evening out and for the gym. */
+export const SMART = [
+  {top: '#f2f0ea', bottom: '#2a2d35', outer: '#23293a', dress: '#23293a'}, {top: '#cfdbe8', bottom: '#26304a', outer: '#2b2d33', dress: '#5f2530'},
+  {top: '#e6e3dd', bottom: '#4a4d54', outer: '#3b4048', dress: '#2c4a3c'}, {top: '#dde2e6', bottom: '#8c8371', outer: '#26304a', dress: '#1f1f23'}
+];
+export const SPORTY = [
+  {top: '#e9e8e4', bottom: '#23252b', outer: '#2b3350', shoes: '#e9e7e2'}, {top: '#26304a', bottom: '#1f2126', outer: '#3b4048', shoes: '#d9d8d4'},
+  {top: '#8a9096', bottom: '#232b40', outer: '#23262d', shoes: '#e9e7e2'}, {top: '#8d2f33', bottom: '#23252b', outer: '#23252b', shoes: '#efece6'},
+  {top: '#2b5f63', bottom: '#26282e', outer: '#26304a', shoes: '#c9c9c6'}, {top: '#26282d', bottom: '#4a4e55', outer: '#5b6068', shoes: '#2b2a2c'}
+];
+/** Quiet company for a garment in a strong colour. */
+export const QUIET = {top: ['#f1efea', '#2b2d33', '#8b8f94', '#e5dfd2'], bottom: ['#2b2e36', '#33415a', '#4a4d54', '#b8a98c'], outer: ['#2b2d33', '#59616d', '#6b5b4c'], shoes: ['#efece6', '#26262a', '#c9c7c2'], dress: ['#2b2d33', '#48505e']};
+export const SUITS = ['#25272d', '#1f2a44', '#5a5e66', '#3a3f4a'];
+export const SUITS_HER = [...SUITS, '#5f2530', '#cfc4b0', '#2c4a3c'];
+export const ROBES = ['#2f3c5e', '#6b2633', '#5e6f5f', '#3d3e46', '#553a52', '#5a6a7a', '#8a5a3c'];

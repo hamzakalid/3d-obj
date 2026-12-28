@@ -1,7 +1,7 @@
 """Reference evaluator: the same shape maths the app runs, for fitting and checking assets."""
 import numpy as np
 
-from common import OUT, SRC
+from common import OUT
 from pak import read_pak
 
 
@@ -11,7 +11,6 @@ class Person:
         self.a = a
         self.V, self.J = a['position'].astype(np.float64), a['joint'].astype(np.float64)
         self.body = a['body'] * a['bodyScale'][:, None, None].astype(np.float64)
-        n = len(a['faceA'])
         self.face = np.concatenate([a['faceA'] * a['faceAScale'][:, None, None].astype(np.float64),
                                     a['faceB'] * a['faceBScale'][:, None, None].astype(np.float64)])
         self.fv, self.tri = a['faceVerts'], a['vmap'][a['index']].astype(np.int64)

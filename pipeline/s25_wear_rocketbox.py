@@ -14,6 +14,7 @@ for library in ('NUMBA', 'OPENBLAS', 'OMP'):  # the items are what runs side by 
     os.environ[library + '_NUM_THREADS'] = '1'
 
 import numpy as np
+from PIL import Image
 from scipy import ndimage as ndi
 from scipy.sparse import coo_matrix, csr_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
@@ -21,14 +22,14 @@ from scipy.spatial import cKDTree
 
 from bind import Host, attach, save_bound, top
 from common import OUT, Surface, dump_json, smoothstep, vertex_normals
-from garments import first_hit, hidden_skin, neighbours
+from garments import buried, dyed, first_hit, hidden_skin, neighbours
 from pak import read_pak
 from rocketbox import (ARM, BONES, FOOT, HAND, LEG, MAP, REGION, RIGHT, TORSO, Atlas, Avatar, Fit, Outfit, draw_uv,
                        even_out, lab, lift_shadows, solid, spread, unpack, webp, weld)
 from rocketbox_items import AVATARS, ITEMS
 
 # Metres between skin and cloth, so that layers start out in the right order.
-GAP = {1: .004, 1.5: .003, 2: .006, 2.5: .009, 3: .008, 4: .011, 5: .015, 6: .012, 7: .008, 8: .005}
+GAP = {1: .004, 1.5: .003, 2: .006, 2.5: .009, 3: .008, 3.1: .009, 4: .011, 5: .015, 6: .012, 7: .008, 8: .005}
 CROTCH = .66  # of the lowest trousers
 HANGS_FROM = {'loose': CROTCH, 'coat': CROTCH + .14, 'skirt': CROTCH + .04}  # and lower, between the legs
 HIDING = {  # how hidden_skin() looks at each kind
@@ -111,7 +112,8 @@ def is_closed(item):
 def pieces(item):
     name, out = item['src'], []
     if 'take' in item:
-        out.append(Piece(name, 'body', lambda o: np.isin(o.label[o.island], item['take'].split()), is_closed(item)))
+        out.append(Piece(name, 'body', lambda o: np.isin(o.label[o.island], item['take'].split()) & ~np.isin(o.island, item.get('drop', ())),
+                         is_closed(item)))
     if 'twin' in item:
         out[0].twin(item['twin'])
     if 'borrow' in item:  # fills a hole that another garment used to hide
@@ -155,10 +157,36 @@ def pieces(item):
     return out
 
 
-def lengthen(P, F, uv, body, to):
-    """Continues a garment along the body, up or down to height `to`, with mirrored cloth: for
-    trousers that ended under a shirt and shirts that ended in trousers. Returns new parts and
-    the triangle each new one continues."""
+def plain_patch(piece, uv, scale, island, label):
+    """Middle of a place in the texture where the cloth is plain and as usual, its half width in metres, and
+    the triangle there."""
+    h, w = piece.texel.shape
+    small = np.asarray(Image.fromarray((piece.rgba[..., :3] * 255).astype(np.uint8)).resize((w, h), Image.BOX), np.float32) / 255
+    names, many = np.unique(label, return_counts=True)
+    t = np.where(label == names[many.argmax()])[0]
+    centre = uv[t].mean(1)
+    usual = np.median(look_up(small, centre), 0)
+    for half in (.05, .035, .022, .012):
+        best = None
+        for k in np.random.default_rng(0).permutation(len(t))[:700]:
+            r = max(2, int(half * scale * w))
+            x, y = (centre[k] * (w, h)).astype(int)
+            box = slice(max(y - r, 0), y + r + 1), slice(max(x - r, 0), x + r + 1)
+            if (piece.texel[box] != island[t[k]]).any() or piece.bare[box].any():
+                continue
+            seen = small[box].reshape(-1, 3)
+            bad = np.abs(seen.mean(0) - usual).sum() + 2 * seen.std(0).sum()
+            if best is None or bad < best[0]:
+                best = bad, centre[k], half, t[k]
+        if best:
+            return best[1:]
+    raise ValueError('no plain cloth')
+
+
+def lengthen(P, F, uv, body, to, piece, island, label):
+    """Continues a garment along the body, up or down to height `to`, with plain cloth: for
+    trousers that ended under a shirt and shirts that ended in trousers. Returns new parts, the new
+    triangles first, and the triangle whose place in the texture each one has."""
     up = to > P[F][..., 1].mean()
     at = weld(P, 1e-4)[1]
     corners = np.concatenate([np.c_[np.arange(len(F)), np.full(len(F), a), np.full(len(F), (a + 1) % 3)] for a in range(3)])
@@ -171,24 +199,18 @@ def lengthen(P, F, uv, body, to):
         return P, F, uv, np.arange(len(F))
     size = np.linalg.norm(P[F[:, 0]] - P[F[:, 1]], axis=1)
     scale = np.median(np.linalg.norm(uv[:, 0] - uv[:, 1], axis=1) / np.maximum(size, 1e-6))
-    strip, faces, sheet, owner, n = [P], [F], [uv], [np.arange(len(F))], len(P)
+    centre, half, source = plain_patch(piece, uv, scale, island, label)
+    strip, faces, sheet, n = [P], [], [], len(P)
     quad = np.array([[1, 0, 2], [1, 2, 3]])
     for e in rim:
-        t, a, b = corners[e]
-        edge_uv = uv[t, [a, b]]
-        inward = uv[t].mean(0) - edge_uv.mean(0)
-        inward /= np.linalg.norm(inward) + 1e-9
-        rows, cloth = [P[E[e]]], [edge_uv + inward * scale * .025]  # beyond the shadow painted along the edge
-        for s in (1 / 3, 2 / 3, 1):
-            Q = P[E[e]].copy()
-            Q[:, 1] += (to - Q[:, 1]) * s
-            rows.append(Q)
-            cloth.append(cloth[0] + inward * scale * np.abs(Q[:, 1] - P[E[e], 1])[:, None])
+        ends = P[E[e]]
+        width, tall = min(np.linalg.norm(ends[0] - ends[1]), 2 * half), min(abs(to - ends[:, 1].mean()), 2 * half)
+        rows = [ends * [1, 1 - s, 1] + [0, to * s, 0] for s in (0, 1 / 3, 2 / 3, 1)]
+        cloth = [centre + scale * np.array([[-width / 2, s * tall], [width / 2, s * tall]]) for s in (-1 / 2, -1 / 6, 1 / 6, 1 / 2)]
         for s in range(3):
             strip.append(np.r_[rows[s], rows[s + 1]])
             faces.append(quad + n)
             sheet.append(np.r_[cloth[s], cloth[s + 1]][quad])
-            owner.append([t, t])
             n += 4
     Q = np.concatenate(strip)
     fresh = np.zeros(len(Q), bool)
@@ -197,7 +219,8 @@ def lengthen(P, F, uv, body, to):
     fresh[len(P):] &= ~np.isin(place[len(P):], place[:len(P)])
     q, f, _, _ = body.query(Q, k=16)
     Q[fresh] = q[fresh] + body.N[f][fresh] * .006
-    return Q, np.concatenate(faces), np.concatenate(sheet), np.concatenate(owner)
+    owner = np.r_[np.full(2 * len(faces), source), np.arange(len(F))]
+    return Q, np.concatenate([*faces, F]), np.concatenate([*sheet, uv]), owner
 
 
 def split_long(P, F, uv, longest):
@@ -552,7 +575,7 @@ def build(item):
         keep = p.clear() < .99
         V, T, uv, own = p.P, p.F[keep], p.uv[keep], np.where(keep)[0]
         if item.get('reach') and s == 0:
-            V, T, uv, more = lengthen(V, T, uv, f.skin, item['reach'] * tall)
+            V, T, uv, more = lengthen(V, T, uv, f.skin, item['reach'] * tall, p, p.island[own], p.label[own])
             own = own[more]
         isl, lab_ = p.island[own], p.label[own]
         P.append(V)
@@ -592,8 +615,12 @@ def build(item):
     if item.get('shadows'):
         plain = region_mask(rgb, cloth, *texels, item)[0][..., 0] > .5
         rgb = np.where(cloth[..., None], lift_shadows(rgb, cloth & plain), rgb)
-    images = [webp(rgb, alpha if cut else None, item.get('quality', 84))]
+    if 'fill' in item:
+        rgb = spread(ndi.grey_closing(rgb, (item['fill'], item['fill'], 1)), cloth)
     mask, regions = region_mask(rgb, cloth, *texels, item)
+    if 'dye' in item:
+        rgb, mask, regions = dyed(rgb, cloth, mask, regions, item['dye'])
+    images = [webp(rgb, alpha if cut else None, item.get('quality', 84))]
     images.append(webp(mask[::2, ::2], quality=60))
 
     # shape
@@ -610,11 +637,17 @@ def build(item):
         for side in (P[:, 0] > 0, P[:, 0] <= 0):
             middle = (P[side].min(0) + P[side].max(0)) / 2 * [1, 0, 1]
             P[side] = (P[side] - middle) * [item['grow'], 1, item['grow']] + middle
+    if 'tilt' in item:
+        middle, a = P.mean(0), np.radians(item['tilt'])
+        P = (P - middle) @ [[1, 0, 0], [0, np.cos(a), np.sin(a)], [0, -np.sin(a), np.cos(a)]] + middle
     if 'snug' in item:
         q, t, _, _ = f.skin.query(P, k=16)
         pull = f.skin.N[t] * np.clip(((P - q) * f.skin.N[t]).sum(1) - .01, 0, .1)[:, None] * item['snug']
         near, w = neighbours(P, .05)
         P = P - (pull[near] * w).sum(1) * np.isin(zone, (TORSO, LEG, LEG + RIGHT))[:, None]
+    if kind not in ('hat', 'shoe'):  # lids of sleeves and trouser legs would drag the hems along
+        keep = ~((zone[F] % RIGHT != TORSO).all(1) & buried(f.dressed, P, F))
+        F, uv, label, island, sheet = F[keep], uv[keep], label[keep], island[keep], sheet[keep]
     firm = f.body[:, 1] > (.09 if 'shoes' in label else -1)  # soles stay on the floor
     lifted = f.lift(P, F, [(part, skin & firm) for part, skin in zones(zone, kind)], item.get('gap', GAP[item['layer']]))
     if closed:
@@ -640,6 +673,10 @@ def build(item):
         links = swing(P, links, hanging(P, F, kind))
         if 'cape' in item:
             links = as_made(links, made[of], cape[of])
+    if kind != 'hat' and (kind != 'shoe' or tall_boot):
+        # a narrow toe cap runs through the foot, but is no lining
+        keep = ~buried(h, P, F) | (zone[F] % RIGHT == FOOT).all(1)
+        F, cloth_of = F[keep], cloth_of[keep]
 
     opaque = look_up(alpha, np.einsum('sk,tkc->tsc', SAMPLES, uv[F])) > .5
     solid_cloth = F[opaque.mean(1) > .5]
@@ -677,6 +714,7 @@ def catalogue():
         if path.exists():
             out.append({k: i[k] for k in ('id', 'name', 'slot', 'layer', 'keywords')} | {
                 'gender': i.get('gender', 'any'), 'regions': read_pak(path)[0]['regions'], 'style': i['style'],
+                **({'hood': True} if i.get('hair') == 'hide' else {}),
                 'source': 'Microsoft Rocketbox', 'author': 'Microsoft', 'license': 'MIT',
                 'url': 'https://github.com/microsoft/Microsoft-Rocketbox'})
     dump_json(OUT / 'wear' / '_rocketbox.json', out)

@@ -7,7 +7,7 @@ from embreex.mesh_construction import TriangleMesh
 from embreex.rtcore_scene import EmbreeScene
 from meshoptimizer import simplify_with_attributes
 from PIL import Image, ImageDraw, ImageFilter
-from scipy.ndimage import distance_transform_edt
+from scipy import ndimage as ndi
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
@@ -192,6 +192,23 @@ def clear_body(host, P, F, gap, zones=None, deep=.035, above=.05, fade=(.02, .1)
     return P
 
 
+def buried(host, P, F, deep=.06):
+    """Triangles that run through the skin without being cloth over it: the lids of sleeves, folded-in hems, linings.
+    The app would push them off the skin, and the cloth around them with them."""
+    spots = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3, 1 / 3, 1 / 3]])
+    at = np.einsum('sk,tkc->tsc', spots, P[F])
+    Q, f, b, _ = Surface(host.gnm.V, host.F).query(at.reshape(-1, 3), k=16)
+    N = np.einsum('ij,ijk->ik', b, host.N[host.F[f]])
+    N /= np.linalg.norm(N, axis=1, keepdims=True)
+    h = ((at.reshape(-1, 3) - Q) * N).sum(1).reshape(len(F), -1)
+    dips = ((h < -.004) & (h > -deep)).any(1)
+    n, away = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), N.reshape(len(F), -1, 3)[:, :3].mean(1)
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+    away /= np.linalg.norm(away, axis=1, keepdims=True) + 1e-12
+    over = first_hit(at[:, -1] + away * .001, away, np.full(len(F), .08), P, F)[1] >= 0
+    return dips & (over | (np.abs((n * away).sum(1)) < .6))
+
+
 def carry(P, start, end, spacing=.02, k=60, near=.02, zones=None):
     """Moves points that lie around `start` (n x 3) to the matching place around `end`:
     a smooth blend of local turns, shifts and scales. Anchors closer than `near` count about
@@ -315,18 +332,23 @@ def paint_parts(uv, F, label, size):
     for f in F:
         d.polygon([tuple(xy[k]) for k in f], fill=int(label[f[0]]) + 1)
     a = np.asarray(im)
-    near = distance_transform_edt(a == 0, return_distances=False, return_indices=True)
+    near = ndi.distance_transform_edt(a == 0, return_distances=False, return_indices=True)
     return a[tuple(near)] - 1, a > 0
 
 
 def flood(rgb, used):
     """Extends the colours of the uv islands outwards, so mipmaps never pick up the backdrop."""
-    near = distance_transform_edt(~used, return_distances=False, return_indices=True)
+    near = ndi.distance_transform_edt(~used, return_distances=False, return_indices=True)
     return rgb[tuple(near)]
 
 
 def soften(mask, radius=.8):
     return np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(radius)))
+
+
+def shrink(image, size):
+    k = min(1, size / max(image.size))
+    return image.resize((max(4, round(image.width * k)), max(4, round(image.height * k))), Image.LANCZOS)
 
 
 def webp(image, quality=82, lossless=False):
@@ -375,3 +397,26 @@ def hidden_skin(host, P, F, reach=.05, rim=.025, slack=1.0, inside=.02, also=Non
     L = coo_matrix((np.linalg.norm(V[A.row] - V[A.col], axis=1), (A.row, A.col)), host.adj.shape).tocsr()
     d = dijkstra(L, indices=np.where(host.ext & ~c)[0], min_only=True, limit=.3)
     return c & host.ext & (d > rim + slack * np.minimum(gap, .15))
+
+
+def dyed(rgb, cloth, mask, regions, dyes):
+    """Gives regions new colours, {name: '#hex'}, and keeps the weave. Regions that get the same colour become one."""
+    grey, out, kept, new = rgb @ np.float32([.21, .72, .07]), rgb.copy(), [], np.zeros_like(mask)
+    most = mask.argmax(-1)
+    for k, r in enumerate(regions):
+        colour, m = dyes.get(r['name']), mask[..., k]
+        same = next((i for i, o in enumerate(kept) if colour and o['color'] == colour), len(kept))
+        if same == len(kept):
+            kept.append({**r, 'color': colour or r['color']})
+        new[..., same] += m
+        if not colour:
+            continue
+        whole = cloth & (most == k) & (m > .5)
+        light = ndi.gaussian_filter(np.where(whole, grey, 0), 24) / (ndi.gaussian_filter(np.float32(whole), 24) + 1e-3)
+        light = .5 * light + .5 * np.median(grey[whole])
+        sure = ndi.gaussian_filter(np.float32(ndi.binary_erosion(whole, iterations=3)), 1.5)
+        weave = 1 + (np.clip(grey / np.maximum(light, .02), .6, 1.35) - 1) * sure
+        target = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)]) / 255
+        edge = np.clip(m * 1.0, 0, 1)[..., None]
+        out = out * (1 - edge) + np.clip(weave[..., None] * target, 0, 1) * edge
+    return out.astype(np.float32), new, kept

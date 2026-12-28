@@ -20,72 +20,90 @@ export class Viewer extends EventTarget {
     this.stage.scene.add(this.human.group);
     const eye = new THREE.Vector3(), other = new THREE.Vector3();
     this.stage.subject = {
-      height: 1.75,
-      head: () => {
+      ...this.stage.subject, height: 1.75, crown: () => this.human.crown(),
+      eyes: () => {
         const {byName} = this.human.rig;
         byName.get('left_eye').getWorldPosition(eye);
         byName.get('right_eye').getWorldPosition(other);
-        return eye.lerp(other, .5).setY(eye.y - .015);
+        return eye.lerp(other, .5);
       }
     };
     return this;
   }
 
-  /** Draws `spec`. Calls made while one is being built are answered by the newest spec. */
-  apply(spec) {
-    this.wanted = spec;
-    this.work ??= this.run().finally(() => { this.work = null; });
-    return this.work;
+  /**
+   * Draws `spec`. Calls made while one is being built are answered by the newest spec.
+   * quick: a slider is on its way, so a rough shape will do until the next call.
+   */
+  apply(spec, {quick = false} = {}) {
+    this.wanted = {spec, quick};
+    return this.work ??= this.run();
   }
 
   async run() {
     let slow = setTimeout(() => this.tell('busy', true), 300);
     try {
       while (this.wanted) {
-        const spec = this.wanted;
+        const {spec, quick} = this.wanted;
         this.wanted = null;
-        await this.show(spec);
+        try {
+          await this.show(spec, quick);
+        } catch (error) {
+          this.shown = null;
+          if (!this.wanted) throw error; // else somebody newer is asked for already
+        }
         // Lets a frame through, so the picture keeps up with a slider that is being dragged.
         await new Promise(next => { requestAnimationFrame(next); setTimeout(next, 100); });
       }
-    } catch (error) {
-      this.wanted = null;
-      this.shown = null;
-      throw error;
     } finally {
+      this.work = null; // in one go with the last look at `wanted`, so that no call falls in between
       clearTimeout(slow);
       this.tell('busy', false);
     }
   }
 
-  async show(spec) {
-    const look = JSON.stringify({...spec, animation: null});
+  async show(spec, quick) {
+    const look = JSON.stringify({...spec, animation: null}), {human, stage} = this;
+    const clip = spec.animation && this.library.clip(spec.animation);
+    clip?.catch(() => {}); // play() tells
     if (look !== this.shown) {
-      if (!await this.human.build(spec)) return;
-      this.shown = look;
-      const {vertices: V} = this.human;
+      if (!await human.build(spec, {quick})) return;
+      this.shown = human.rough ? null : look;
+      const {vertices: V} = human;
       let top = 0;
       for (let i = 1; i < V.length; i += 3) if (V[i] > top) top = V[i];
-      this.stage.subject.height = top;
+      stage.subject.height = top;
+      stage.stirred = true;
+      this.measured = null;
     }
     if (spec.animation && spec.animation !== this.clipId) await this.play(spec.animation);
+    this.reframe();
     if (!this.running) {
       this.running = true;
-      this.stage.frame('body', {seconds: 0, azimuth: .32});
-      this.last = performance.now();
-      this.stage.renderer.setAnimationLoop(now => this.tick(now));
+      stage.frame('body', {seconds: 0, azimuth: .32});
+      this.rest(false);
     }
     this.tell('shown');
   }
 
+  /** Keeps all of the person in view, whatever they are now doing. */
+  reframe() {
+    const clip = this.human.player.current?.clip;
+    if (this.measured === (clip ?? 'still')) return;
+    this.measured = clip ?? 'still';
+    this.stage.subject.points = this.human.reach(clip);
+    this.stage.refit(still.matches || !this.running ? 0 : .5);
+  }
+
   async play(id) {
-    const clip = await this.library.clip(id), first = !this.clipId;
+    const clip = await this.library.clip(id), first = !this.clipId, {player} = this.human;
     this.clipId = id;
-    this.human.player.play(clip, first ? 0 : .35);
+    player.play(clip, first ? 0 : undefined);
     if (!this.playing) { // show the new pose even while paused
-      this.human.player.tracks = [this.human.player.current];
-      this.human.player.current.weight = 1;
+      player.tracks = [player.current];
+      player.current.weight = 1;
       this.human.update(0);
+      this.stage.stirred = true;
     }
     this.tell('play');
   }
@@ -107,11 +125,10 @@ export class Viewer extends EventTarget {
     if (this.playing) {
       this.human.update(dt);
       const {clip, time} = player.current ?? {};
-      if (clip && !clip.meta.loop && time > clip.duration + HOLD) player.play(clip, .5);
+      if (clip && !clip.meta.loop && time > clip.duration + HOLD) player.play(clip);
     }
-    if (!this.work) this.stage.pace(dt);
     this.stage.update(dt);
-    this.stage.render();
+    this.stage.draw(this.playing, this.work ? 0 : dt);
   }
 
   tell(type, detail) { this.dispatchEvent(new CustomEvent(type, {detail})); }

@@ -94,7 +94,7 @@ export class Speller {
     if (word.length < 3 || word.length > 24) return null;
     for (const [end, start] of ENDINGS) {
       const stem = word.replace(end, start);
-      if (stem !== word && stem.length > 2 && this.knows(stem)) return {words: [stem]};
+      if (stem !== word && stem.length > 2 && this.knows(stem)) return {words: word.endsWith('est') ? ['most', stem] : [stem]};
     }
     // "blackhair": a describing word and a noun without the space.
     for (let i = 3; i <= typed.length - 3; i++) {

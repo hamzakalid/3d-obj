@@ -3,18 +3,47 @@ import {loadPak, packedImage} from '../lib/pak.js';
 import {BodyModel} from './body.js';
 import {Clip} from './motion.js';
 
+const PASSING = /^(wear|hair|anim|skin)\//; // what one person needs and the next may not
+
+/** Bytes that a loaded pack or an unpacked picture takes up. */
+function weigh(value) {
+  if (globalThis.ImageBitmap && value instanceof ImageBitmap) return value.width * value.height * 4;
+  const arrays = Object.values(value?.arrays ?? value ?? {}).filter(ArrayBuffer.isView);
+  return [...new Set(arrays.map(a => a.buffer))].reduce((sum, b) => sum + b.byteLength, 0);
+}
+
 export class Library {
-  constructor(base = `${import.meta.env?.BASE_URL ?? '/'}data/`) {
+  /** `room`: bytes of clothes, hair and movements to keep for the next time; the longest unused go first. */
+  constructor(base = `${import.meta.env?.BASE_URL ?? '/'}data/`, room = 128e6) {
     this.base = base;
-    this.cache = new Map();
+    this.room = room;
+    this.cache = new Map(); // key -> promise, the last used at the end
+    this.weights = new Map();
+    this.weight = 0;
   }
 
   once(key, make) {
-    if (!this.cache.has(key)) {
-      const job = make().catch(error => { this.cache.delete(key); throw error; });
-      this.cache.set(key, job);
+    let job = this.cache.get(key);
+    if (job) this.cache.delete(key);
+    else {
+      job = make().catch(error => { this.cache.delete(key); throw error; });
+      if (PASSING.test(key)) job.then(value => this.keep(key, job, weigh(value)), () => {});
     }
-    return this.cache.get(key);
+    this.cache.set(key, job);
+    return job;
+  }
+
+  keep(key, job, weight) {
+    if (this.cache.get(key) !== job) return;
+    this.weights.set(key, weight);
+    this.weight += weight;
+    for (const old of this.cache.keys()) {
+      if (this.weight <= this.room || old === key) break;
+      if (!this.weights.get(old)) continue;
+      this.weight -= this.weights.get(old);
+      this.weights.delete(old);
+      this.cache.delete(old);
+    }
   }
 
   json(path) {
@@ -47,7 +76,10 @@ export class Library {
 
   async clip(id) {
     const model = await this.body();
-    return this.once(`clip ${id}`, async () => new Clip(await this.pak(`anim/${id}.pak`), model));
+    return this.once(`clip ${id}`, async () => {
+      const [pak, index] = await Promise.all([this.pak(`anim/${id}.pak`), this.index('anim')]);
+      return new Clip(pak, model, index.find(item => item.id === id));
+    });
   }
 
   /** index('wear') | index('hair') | index('anim'): the catalogue of one folder. */

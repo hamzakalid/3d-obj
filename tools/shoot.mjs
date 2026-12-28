@@ -4,6 +4,7 @@
 // `views` takes several pictures of the same build. Prints page errors; exits 1 if there were any.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import {createServer} from 'vite';
 
 const {chromium} = createRequire(import.meta.url)('playwright');
@@ -14,7 +15,7 @@ const [width, height] = flag('size', '300x600').split('x').map(Number);
 const cols = Number(flag('cols', 6)), scale = Number(flag('scale', 1)), webgpu = args.includes('--webgpu');
 const jobs = JSON.parse(readFileSync(jobsPath, 'utf8'));
 
-const server = await createServer({root: new URL('..', import.meta.url).pathname, logLevel: 'silent', server: {port: 0}});
+const server = await createServer({root: fileURLToPath(new URL('..', import.meta.url)), logLevel: 'silent', server: {port: 0}});
 await server.listen();
 const {port} = server.httpServer.address();
 const browser = await chromium.launch({args: webgpu

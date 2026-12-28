@@ -1,8 +1,25 @@
 // The credits window: everyone whose work is in here, with licences.
 import {dialog} from './dialogs.js';
 import {h} from './dom.js';
+import {framed} from './share.js';
 
-const outside = (href, text) => h('a', {href, target: '_blank', rel: 'noopener'}, text);
+/** Inside another page a link may be blocked from opening a window, so the address can also be read and copied. */
+const outside = (href, text) => [h('a', {href, target: '_blank', rel: 'noopener'}, text), framed && h('small.address', ` ${href.replace(/^https?:\/\//, '')}`)];
+
+/** Puts the text of a licence under its name when that is opened. */
+async function read(details, url) {
+  if (!details.open || details.children.length > 1) return;
+  const box = h('pre.licence', {tabIndex: 0}, 'Loading…');
+  details.append(box);
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(response.status);
+    box.textContent = await response.text();
+  } catch {
+    box.remove();
+    details.open = false;
+  }
+}
 
 export function creditsWindow(library, catalogues) {
   const {body, open} = dialog('Credits and licences', 'credits');
@@ -13,7 +30,13 @@ export function creditsWindow(library, catalogues) {
     if (!response.ok) throw new Error(`Could not load the credits (${response.status})`);
     const {works, licences} = await response.json();
     const files = new Map(licences.map(l => [l.id, l]));
-    const licence = id => files.has(id) ? outside(base + files.get(id).file, files.get(id).name) : id;
+    const texts = licences.map(({id, name, file}) => h('details', {id: `licence-${id}`, ontoggle: e => read(e.target, base + file)}, h('summary', h('span', name))));
+    const licence = id => files.has(id) ? h('button.link.inline', {type: 'button', onclick: () => {
+      const text = texts[licences.indexOf(files.get(id))];
+      text.open = true;
+      text.scrollIntoView({block: 'start'});
+      text.firstChild.focus({preventScroll: true});
+    }}, files.get(id).name) : id;
     // One entry per source and licence, with the single items folded away.
     const groups = new Map();
     for (const [folder, list] of Object.entries(catalogues)) for (const item of list) {
@@ -32,8 +55,7 @@ export function creditsWindow(library, catalogues) {
           (one && url || alone && author) && h('p', 'All', alone && author && ` by ${author}`, one && url && [' from ', outside(url, url.replace(/^https?:\/\//, ''))]),
           h('ul', items.map(i => h('li', i.url && !one ? outside(i.url, i.name) : i.name, !alone && i.author && ` by ${i.author}`))));
       }),
-      h('h3', 'Licence texts'),
-      h('ul', licences.map(l => h('li', outside(base + l.file, l.name)))));
+      h('h3', 'Licence texts'), ...texts);
     filled = true;
   };
   return () => {

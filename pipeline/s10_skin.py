@@ -658,9 +658,46 @@ def save_eyes():
     save('sclera', np.asarray(Image.open(EYES / 'sclera_color.webp').convert('RGB'), np.float32) / 255, 80, 512)
 
 
+def blemish_sites(apart=.0055):
+    """Places on the face and neck for moles, spots and warts, in an order that any first few are
+    spread out: [u, v, image widths per metre, zone], zone 0 nose, 1 cheek, 2 forehead, 3 chin and jaw, 4 neck."""
+    rng = np.random.default_rng(4)
+    f, uv = F[skin_faces], UV[skin_faces]
+    area = np.linalg.norm(np.cross(V[f[:, 1]] - V[f[:, 0]], V[f[:, 2]] - V[f[:, 0]]), axis=1) / 2
+    a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+    scale = np.sqrt(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2 / np.maximum(area, 1e-12))
+    # how much longer one way than the other a round spot would come out
+    along, across = V[f[:, 1]] - V[f[:, 0]], V[f[:, 2]] - V[f[:, 0]]
+    length = np.linalg.norm(along, axis=1)
+    x2 = (along * across).sum(1) / np.maximum(length, 1e-9)
+    y2 = 2 * area / np.maximum(length, 1e-9)
+    M = np.stack([a / np.maximum(length, 1e-9)[:, None], (b - a * (x2 / np.maximum(length, 1e-9))[:, None]) / np.maximum(y2, 1e-9)[:, None]], 2)
+    sv = np.linalg.svd(M, compute_uv=False)
+    stretch = sv[:, 0] / np.maximum(sv[:, 1], 1e-9)
+    k = rng.choice(len(f), 60000, p=area / area.sum())
+    r1, r2 = rng.random((2, len(k)))
+    B = np.stack([1 - np.sqrt(r1), np.sqrt(r1) * (1 - r2), np.sqrt(r1) * r2], 1)
+    P, at, n = (V[f[k]] * B[..., None]).sum(1), (uv[k] * B[..., None]).sum(1), (VN[f[k]] * B[..., None]).sum(1)
+    x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
+    shy = np.zeros(len(V))
+    for g in ('eye_sockets', 'ears', 'upper_lip', 'lower_lip', 'left_eye', 'right_eye'):
+        shy[gnm.group(g)] = 1
+    d = cKDTree(V[shy > 0]).query(P)[0]
+    nose = (x < .018) & (y > 1.560) & (y < 1.602) & (z > .125)
+    ok = (n[:, 2] > -.1) & (d > .007) & (y > 1.44) & (y < 1.652) & (z > .02) & ~((np.abs(y - 1.624) < .011) & (x < .064))
+    ok &= stretch[k] < 1.7
+    ok &= ~((y < 1.500) & (n[:, 1] < -.75)) & ~((n[:, 1] < -.45) & (z > .125) & (y > 1.55))  # under the chin and the nose
+    zone = np.select([nose, y < 1.485, y > 1.632, (y < 1.535) & (x < .06)], [0, 4, 2, 3], 1)
+    kept = []
+    for i in np.where(ok)[0]:
+        if not kept or np.linalg.norm(P[kept] - P[i], axis=1).min() > apart:
+            kept.append(i)
+    return [[round(float(at[i, 0]), 5), round(float(at[i, 1]), 5), round(float(scale[k[i]]), 3), int(zone[i])] for i in kept]
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('parts', nargs='*', default=['details', 'regions', 'relief', 'mouth', 'eyes'])
+    parser.add_argument('parts', nargs='*', default=['details', 'regions', 'relief', 'mouth', 'eyes', 'sites'])
     parts = parser.parse_args().parts
     if {'details', 'regions', 'relief'} & set(parts):
         body = body_masks()
@@ -681,3 +718,6 @@ if __name__ == '__main__':
         save_mouth()
     if 'eyes' in parts:
         save_eyes()
+    if 'sites' in parts:
+        index = DEST / 'index.json'
+        dump_json(index, json.loads(index.read_text()) | {'sites': blemish_sites()})

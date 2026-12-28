@@ -63,7 +63,7 @@ export function controls(store) {
 
   /**
    * Pictures (or names, where there is no picture) to choose one of.
-   * items: [{id, name, thumb}]; get(spec) -> chosen id, null for none, undefined for something
+   * items: [{id, name, thumb: a style from thumbs.js}]; get(spec) -> chosen id, null for none, undefined for something
    * that is not in this list; choose(id or null).
    */
   function gallery({label, get, choose, none, wide = false}) {
@@ -71,7 +71,7 @@ export function controls(store) {
     let chosen = null;
     const tile = ({id, name: title, thumb, note}) => {
       const input = h('input', {type: 'radio', name, value: id ?? '', checked: chosen !== undefined && (id ?? '') === (chosen ?? ''), onchange: () => choose(id)});
-      const picture = thumb && h('img', {src: thumb, alt: '', loading: 'lazy', decoding: 'async', width: 160, height: 200});
+      const picture = thumb && h('span.picture', {style: thumb});
       return h(thumb ? 'label.tile' : 'label.tile.plain', {title}, input, picture, h('span.tile-name', title), note && h('small', note));
     };
     return {

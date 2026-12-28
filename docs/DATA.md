@@ -14,6 +14,15 @@ Built by `pipeline/s02_pack_body.py`, read by `src/engine/body.js`. Material gro
 0.5, 0.5), `mouth` (teeth and gums), `tongue`. 92 bones: 64 GNM joints whose rest
 rotation is identity, and 28 helpers that only carry twist (`rig.js` drives them).
 
+Face shapes in it, both made in `pipeline/looks.py` from GNM's own directions:
+- `meta.expressions` (`exprVerts`, `expr`): GNM's 20 movements, and ours: `gentle` (the calm, friendly face
+  everybody has unless told otherwise), `angry`, `sad`, `surprise`, `scared`, `tired` with brows that say so, `talk_*`,
+  and `blink`, which shuts the average eye at 1. `blinkFor` in `figure.js` gives the amount that shuts a particular one.
+- `meta.strong` (`strongVerts`, `strong`): strong features such as `nose_long`, `ears_out`, `chin_big`, `mouth_tilted`.
+  `strongFeatures` in `figure.js` picks a set of them from the seed; `seatMouth` keeps the teeth inside.
+- `meta.lids`: per eye the vertices along the edge of the `upper` and `lower` lid, inner to outer corner.
+- `meta.lips`: `[upper, lower]`, pairs of vertices where the lips touch; `closeLips` in `figure.js` brings them together again on every face.
+
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
 vertices; k is 8, more for loose cloth, so read it from the array's shape), `bindWeight` u16 n x k, `skinIndex` u8 n x 4 (the 92 bones), `skinWeight`
@@ -32,7 +41,7 @@ meta, wear only:
   rubber, plastic, metal, glass), `normal` (image index), `sides: 2`, `opacity`.
 - `hair`: `keep` (default), `cap` (hair is cut where the hat sits), `hide` (no hair, as under a hijab).
 - `mask`: index of an image whose R, G, B channels mark up to three recolourable regions,
-  named in order by `regions` (`[{name, color}]`, also in the catalogue).
+  named in order by `regions` (`[{name, color}]`, also in the catalogue). A group may have a `mask` of its own.
 - array `cover`: one bit per GNM vertex (little-endian bits), set where the garment fully
   hides the body. The engine drops skin there, and inner garments under outer ones.
 
@@ -44,7 +53,9 @@ meta, hair only:
   Bone positions are given on the average body, with `anchor` (GNM vertex) to follow the head shape.
   `beside` is the index of the chain next to it, which it stays close to.
 - `groups[].gloss` (0..1, default 1) is how shiny a part is; `groups[].soft: true` means it lies on the skin
-  and is only blended (brows, lashes, stubble).
+  and is only blended (brows, lashes, stubble, the short hairs along a hairline). `groups[].normal` is the
+  index of a normal map (braids, locs, twists, curls), as in clothes.
+- `scalp` (0..1, default .85): how much the skin under the hair is painted in its colour. Low where partings show.
 
 arrays, hair only: `tone` u8 V x 2 (how open to the light, root to tip), `blink` f32 V x 3 (lashes: extra
 movement when the eyes close). Pictures hold lightness and alpha; `src/engine/hair.js` dyes them.
@@ -58,13 +69,29 @@ style: ["casual"|"formal"|"sport"|"work"|"modest"|"traditional"|"fantasy"|"swim"
 - `slot`: `full` (whole outfit incl. shoes), `suit` (whole outfit, no shoes), `dress`, `top`, `bottom`, `outer`,
   `shoes`, `socks`, `under`, `head`, `scarf`, `face` (glasses, masks), `neck`, `hands`.
 - `keywords`: lower-case words and short phrases people would type, including other names for it.
+- `hood: true`: it covers the head although it is not a hat (a hood that is up, a headscarf). Only one such thing or hat
+  is worn at a time.
 - `regions[].color`: its colour as drawn. A character may override it: `colors: {shirt: "#b3202a"}`.
 
 hair entry: `{id, name, kind, length: "bald"|"buzz"|"short"|"medium"|"long", texture: "straight"|"wavy"|"curly"|"coily",
 style keywords[], gender, bangs, tied, source, author, license, url}`
 
 anim entry: `{id, name, category: "idle"|"walk"|"talk"|"gesture"|"sit"|"dance"|"sport"|"action"|"work"|"emotion",
-keywords[], loop, seconds, gender, ground: "stand"|"chair"|"floor"|"air", source, author, license, url}`
+keywords[], loop, seconds, gender, ground: "stand"|"chair"|"floor"|"air", props, source, author, license, url}`
+
+`talks: true` where the lips should move by themselves. `src/engine/life.js` also adds breath, blinks, glances
+and shifts of weight to every movement; `human.lively = false` leaves all of that out, for still pictures and files.
+
+`props`, where a movement needs things: `[{type, at: "hand_r"|"hand_l"|"both"|"floor", ...}]`. `type` is a
+shape in `src/engine/prop-shapes.js`; `src/engine/props.js` fits it to the person by looking through the
+movement once. The table is `PROPS` in `pipeline/s40_motion.py`; `python pipeline/s40_motion.py --props` and
+`s90_index.py` write it without converting any movement. More fields, times being shares of the clip:
+- `from`, `to`: when it is there, if not all the time. `fit: [from, to]`: the poses to fit it to.
+- `touch: "mouth"|"ear"`: the hand brings it there.
+- `turn: [x, y, z]`: a correction in its own frame, in degrees.
+- `flies: true`: let go at `to`, it flies on. `waits`: until when it stands on the floor.
+- `far: "hand_l"`: for a pole in both hands, the hand nearer its working end (right if left out).
+- `draw: [from, to]`: when a bow is drawn. `tip`: how far a watering can is tipped. `over: true`: a table above the knees.
 
 ## anim/<id>.pak
 meta `{id, fps, frames, loop, joints: [GNM joint names], travel: [x, z]}`; arrays `rot` i16
@@ -79,11 +106,16 @@ hand: it moves the hips so that the lowest point of this body and these shoes is
 pushes arms and hands out of a wider body and its clothes.
 
 ## skin/
-See `pipeline/s10_skin.py` and `src/engine/skin.js`.
+See `pipeline/s10_skin.py` and `src/engine/skin.js`. `sites` in its `index.json` are the places where moles and
+other blemishes may be: `[[u, v, image widths per metre, zone]]` (`src/engine/blemishes.js`).
 
 ## thumbs/
-`thumbs/<wear|hair|anim>/<id>.webp`, 160x200, and `thumbs/index.json` `{folder: [ids]}`, drawn by
-`node tools/thumbs.mjs`. It only redraws what changed; the app shows names where a picture is missing.
+The small pictures of clothes, hair and movements lie on sheets, `<wear|hair|anim>-<n>.webp`, 64 to each
+(8 x 8, 160 x 200 pixels every 208 rows; the numbers are in `src/app/thumbs.js`). `index.json` is
+`{folder: {id: [place, mark]}}`: place 70 is the 7th picture of sheet 1, and the mark is a hash of the pack the
+picture was made from. `node tools/thumbs.mjs [folder] [--only id,id]` draws what is new or changed and puts it on
+its sheet; several runs may work at the same time. The app shows names where a picture is missing.
+The grey mannequin wears plain grey underwear wherever the item leaves it bare.
 
 ## public/credits
 `credits.json` `{works: [{name, author, url, use, license}], licences: [{id, name, file}]}` is what
@@ -101,9 +133,12 @@ What the text parser produces, the panel edits and `Human.build` draws:
   weight: 0,                     // about -2.5 very thin .. 0 average .. 3 very heavy
   muscle: 0,                     // 0 .. 1.6
   ancestry: {asian: 1},          // weights: middle_eastern, asian, white, black
-  features: 1,                   // strength of the face's own features
-  uneven: 0.3,                   // left-right asymmetry, 0 .. 1
-  skin: {color: '#c68d6b', freckles: 0, blush: 0, wrinkles: null, lips: null, shadow: null},
+  features: 1,                   // 0 the average face .. 1 as sampled .. 2.2; from 1.1 up strong features are added,
+                                 // others for every seed: large or hooked nose, ears, chin, brow (ugly is 1.7);
+                                 // below .9 clearer bones, wider eyes and, on women, fuller lips (beautiful is .55)
+  uneven: 0.3,                   // left-right asymmetry, 0 .. 1; from .35 up nose, mouth and eyes go crooked
+  skin: {color: '#c68d6b', freckles: 0, blemishes: 0, blush: 0, wrinkles: null, lips: null, shadow: null},
+                                 // blemishes 0 .. 1: moles, spots, uneven colour, from .4 up also warts and broken veins;
                                  // and, if any, stubble: {amount: 0 .. 1, color} and
                                  // scalp: {amount, color}, by default shaded in the hair's colour
   eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint
@@ -112,9 +147,29 @@ What the text parser produces, the panel edits and `Human.build` draws:
                                  // hair mesh, styles in src/engine/strand-styles.js. `hair` is worn without WebGPU
   wear: [{id, colors: {region: '#hex'}}],
   expression: {happy: 0.6},      // names in body.pak meta.expressions
-  animation: 'idle'              // id in anim/index.json
+  animation: 'idle',             // id in anim/index.json
+  props: false                   // only to hide the things a movement needs (chair, phone, tool); shown otherwise
 }
 ```
+Specs also arrive in links from strangers. `checkSpec` (src/app/character.js) has one rule per field and
+drops everything else, so a new field needs a rule there.
+
+A link is the address of the page and `#p-<code>`; the same `p-<code>` alone can be copied and pasted where links do not
+work (inside another page), and lies in `localStorage` under `person` for the next visit. The code is
+`[version, text, seed, choices, spec]` as JSON, deflated, in base64 with `-0` for `+` and `-1` for `/`, so it holds nothing
+but letters, digits and hyphens.
+
+## How a person gets onto the stage
+`Human.build(spec)` in `src/engine/human.js`:
+1. loads the packs and has skin, eyes, cloth and hair painted by two workers (`painter.js`, `paint-worker.js`; what they
+   can paint is listed in `paint-jobs.js`). Paint that did not change is kept.
+2. fits the clothes while the workers still paint (`Build.cut` in `build.js`), then puts body, clothes and hair together
+   (`Build.dress`) where nobody sees them yet, and has the shaders compiled.
+3. swaps it for the person on the stage in one go, and frees that one after the next picture is drawn, so that shaders both use stay ready.
+
+New colours alone only change materials. `build(spec, {quick: true})` is for a slider on its way: the same clothes and hair
+take on the new shape within a frame or two, and a normal build follows when the slider is let go.
+The camera (`framing.js`) looks at points around the whole movement, including hats, shoes and things in the hand (`outline.js`).
 
 ## From words to a spec
 `src/parse/index.js` exports one function, with no DOM or three.js in it:
@@ -132,3 +187,7 @@ const {spec, chips, notes} = understand(text, {wear, hair, anim}, {seed, choices
 - `choices`: `{[chipId]: optionIndex | 'off'}`, the person's corrections. Chip ids depend only on
   the word and its position among equal words, so they survive edits elsewhere in the text.
 - `seed`: everything not mentioned is drawn from it; the same input always gives the same spec.
+
+The parser knows the catalogues by `name`, `keywords`, `slot`, `style`, `gender` and `regions`, never by id: a new
+garment, hairstyle or clip is used as soon as its keywords say what it is (`crown, king, royal`). Put the
+plainest word first. `test/fixtures/prompts.txt` lists what people type with the chips it must give.

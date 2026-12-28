@@ -6,20 +6,24 @@ import {Library} from '../engine/library.js';
 import {STRAND_STYLES} from '../engine/strand-styles.js';
 import {parsePak} from '../lib/pak.js';
 import {understand} from '../parse/index.js';
-import {carryOver, checkSpec, isAmendment, packLink, unpackLink} from './character.js';
+import {carryOver, checkSpec, findCode, isAmendment, packLink, unpackLink} from './character.js';
 import {creditsWindow} from './credits.js';
 import {messages} from './dialogs.js';
 import {h, icon, still} from './dom.js';
 import {editor} from './editor.js';
+import {FIRST} from './first.js';
 import {Paper, PAPERS} from './paper.js';
 import {saveWindow} from './save.js';
+import {codeWindow, copyText, framed, lastSeen, remember} from './share.js';
 import {Store} from './store.js';
 import {Viewer} from './viewer.js';
+import {thumbs} from './thumbs.js';
 import {dressed} from './wardrobe.js';
 import {wordsView} from './words.js';
 
 const root = document.documentElement, canvas = document.querySelector('#person');
 const paper = new Paper(), say = messages(), library = new Library(), store = new Store();
+const DAMAGED = 'That link is damaged or incomplete, so here is somebody else.';
 const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 /** The first load: the name of the app widens as the body model comes in. */
@@ -65,15 +69,20 @@ async function start() {
   }
   const progress = loader();
   try {
-    const body = library.once('body.pak', () => loadBody(progress));
-    const [wear, hair, anim, , thumbs] = await Promise.all([
-      library.index('wear'), library.index('hair'), library.index('anim'), body,
-      library.json('thumbs/index.json').catch(() => ({}))
-    ]);
-    progress.show(.93, 'Setting up the studio…');
-    const viewer = await new Viewer(canvas, library).init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'});
+    // Everything that does not need the body model happens while it is on its way.
+    const viewer = new Viewer(canvas, library), body = library.once('body.pak', () => loadBody(progress));
+    const studio = viewer.init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'});
+    const lists = Promise.all([library.index('wear'), library.index('hair'), library.index('anim')]).then(async ([wear, hair, anim]) => {
+      const reader = readerOf({wear, hair, anim}), first = await arrival(reader);
+      viewer.human.prepare(first.spec);
+      library.pak(`anim/${first.spec.animation}.pak`).catch(() => {});
+      return {reader, first};
+    });
+    const [{reader, first}, pictures] = await Promise.all([lists, thumbs(library), studio, body]);
+    progress.show(.95, 'Dressing the first person…');
     const model = await library.body();
-    await run({viewer, model, catalogues: {wear, hair, anim}, thumbs, progress});
+    reader.expressions = model.meta.expressions;
+    await run({viewer, reader, first, thumb: pictures, progress});
   } catch (error) {
     console.error(error);
     progress.done();
@@ -82,18 +91,46 @@ async function start() {
   }
 }
 
-async function run({viewer, model, catalogues, thumbs, progress}) {
-  const {wear, hair, anim} = catalogues, {stage} = viewer;
-  const check = raw => {
-    const spec = checkSpec(raw, {wear, hair, anim, expressions: model.meta.expressions, strandStyles: STRAND_STYLES});
-    spec.wear = dressed(spec.wear, wear, spec.gender);
-    return spec;
+/** Turns words into people that the catalogues can dress. */
+function readerOf(catalogues) {
+  const {wear, hair, anim} = catalogues;
+  return {
+    catalogues, expressions: [], // known once the body model is there
+    check(raw) {
+      const spec = checkSpec(raw, {wear, hair, anim, expressions: this.expressions, strandStyles: STRAND_STYLES});
+      spec.wear = dressed(spec.wear, wear, spec.gender);
+      return spec;
+    },
+    read(text, seed, choices) {
+      const result = understand(text, catalogues, {seed, choices});
+      return {...result, spec: this.check(result.spec)};
+    },
+    /** What the store holds, from the packed part of a link or code. */
+    async unpack(packed) {
+      const {text, seed, choices, spec} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices);
+      return {text, seed, choices, chips, notes, spec: this.check(spec)};
+    }
   };
-  const read = (text, seed, choices) => {
-    const result = understand(text, catalogues, {seed, choices});
-    return {...result, spec: check(result.spec)};
-  };
-  const thumb = (folder, id) => thumbs[folder]?.includes(id) ? `${library.base}thumbs/${folder}/${id}.webp` : null;
+}
+
+/** Whom to show first: the one in the link, the one from the last visit, or an example. */
+async function arrival(reader) {
+  const linked = findCode(location.hash), last = lastSeen();
+  for (const packed of [linked, last].filter(Boolean)) {
+    try {
+      return {...await reader.unpack(packed), packed};
+    } catch (error) {
+      console.warn(error);
+      if (packed === linked) say(DAMAGED, {bad: true});
+    }
+  }
+  const [text, seed] = FIRST[Math.floor(Math.random() * FIRST.length)];
+  return {text, seed, choices: {}, ...reader.read(text, seed, {}), example: true};
+}
+
+async function run({viewer, reader, first, thumb, progress}) {
+  const {catalogues} = reader, {hair, anim} = catalogues, {stage} = viewer;
+  const read = (...args) => reader.read(...args);
 
   function create(text) {
     text = text.trim();
@@ -120,23 +157,30 @@ async function run({viewer, model, catalogues, thumbs, progress}) {
   stage.renderer.onDeviceLost = () => blocked(h('h1', 'The 3D view has stopped'),
     h('p', 'The graphics card stopped answering. Loading again brings back the same person.'), reload());
 
-  const words = wordsView({create, vary, choose});
+  const bring = async packed => {
+    try {
+      store.set(await reader.unpack(packed));
+      return true;
+    } catch (error) {
+      console.warn(error);
+      return false;
+    }
+  };
+  const words = wordsView({create, vary, choose, bring: async packed => { if (!await bring(packed)) say('That character code is damaged or incomplete.', {bad: true}); }});
   const edit = editor({store, viewer, words, catalogues, thumb});
   viewer.look = view => stage.frame(view, {seconds: still.matches ? 0 : .7});
 
   // Header
   const tool = (label, shape, onclick, key) => h('button.icon-button', {type: 'button', title: key ? `${label} (${key})` : label, 'aria-label': label, onclick}, icon(shape));
   const undo = tool('Undo', 'undo', () => store.undo(), 'Ctrl+Z'), redo = tool('Redo', 'redo', () => store.redo(), 'Ctrl+Shift+Z');
-  const save = saveWindow({store, viewer, library, paper, anim, say});
-  const copy = tool('Copy link to this person', 'link', async () => {
-    await writeLink();
-    try {
-      await navigator.clipboard.writeText(location.href);
-      say('Link copied. It brings back exactly this person.');
-    } catch {
-      say('The browser did not allow copying. The link is in the address bar: copy it there.', {bad: true});
-    }
-  });
+  const save = saveWindow({store, viewer, library, paper, anim});
+  let code = ''; // of the person on the stage, kept ready because copying has to happen within the click
+  const copy = framed ? tool('Copy or paste a character code', 'link', codeWindow({code: () => code, bring}))
+    : tool('Copy link to this person', 'link', async () => {
+      const link = new URL(`#${code}`, location.href).href;
+      if (await copyText(link)) say('Link copied. It brings back exactly this person.');
+      else say('The browser did not allow copying. The link is in the address bar: copy it there.', {bad: true});
+    });
   const header = h('header', h('h1.wordmark', 'Anybody'), h('div.tools', undo, redo, copy,
     h('button.button', {type: 'button', onclick: () => save.open()}, icon('save'), 'Save')));
 
@@ -188,23 +232,25 @@ async function run({viewer, model, catalogues, thumbs, progress}) {
     // The canvas ends where the panel begins; the words lie on top of it.
     for (const [side, size] of Object.entries({left, right, bottom})) root.style.setProperty(`--${side}`, `${size}px`);
     root.style.setProperty('--middle', `${(innerWidth + left - right) / 2}px`);
+    // The view tools lie along the bottom, or down the side on a phone.
     const box = bench.getBoundingClientRect(), along = box.width > box.height;
-    stage.setInsets({top: header.getBoundingClientRect().bottom, left, right: 0, bottom: along ? box.height + 20 : 10});
+    stage.setInsets({top: header.getBoundingClientRect().bottom, left, right: along ? 0 : box.width + 10, bottom: along ? box.height + 18 : 0});
     stage.resize();
-    if (!stage.touched) stage.frame(stage.frameName, {seconds: 0});
+    stage.refit();
   };
   viewer.addEventListener('layout', layout);
   new ResizeObserver(layout).observe(edit.node);
   addEventListener('resize', layout);
 
   // Everything that follows a change of the character
-  let linkTimer = 0, ownHash = '';
-  const writeLink = async () => {
-    const {text, seed, choices, spec} = store.state;
-    ownHash = `#p=${await packLink({text, seed, choices, spec})}`;
-    history.replaceState(null, '', ownHash);
+  let packing = 0;
+  const writeLink = async state => {
+    const job = ++packing, {text, seed, choices, spec} = state, packed = await packLink({text, seed, choices, spec});
+    if (job !== packing) return;
+    code = `p-${packed}`;
+    remember(code);
   };
-  const draw = spec => viewer.apply(spec).then(() => { root.dataset.state = 'ready'; }).catch(error => {
+  const draw = (spec, quick) => viewer.apply(spec, {quick}).then(() => { root.dataset.state = 'ready'; }).catch(error => {
     console.error(error);
     root.dataset.state = 'failed';
     say('Part of this person could not be loaded, so the last one is still shown.', {bad: true, retry: () => draw(store.state.spec)});
@@ -220,37 +266,23 @@ async function run({viewer, model, catalogues, thumbs, progress}) {
     root.style.setProperty('--wdth', Math.round(100 + (spec.weight ?? 0) * (spec.weight > 0 ? 16 : 14)));
     root.style.setProperty('--wght', Math.round(520 + (spec.muscle ?? 0) * 210));
     canvas.setAttribute('aria-label', describe(spec, catalogues));
-    clearTimeout(linkTimer);
-    linkTimer = setTimeout(writeLink, 400);
-    draw(spec);
+    if (!live) writeLink(state).catch(console.error); // only the link is missing then
+    draw(spec, live);
   });
   viewer.addEventListener('busy', ({detail}) => { busy.hidden = !detail; });
 
-  async function fromLink() {
-    const packed = location.hash.match(/^#p=(.+)$/)?.[1];
-    if (!packed) return null;
-    try {
-      const {text, seed, choices, spec} = await unpackLink(packed), {chips, notes} = read(text, seed, choices);
-      return {text, seed, choices, chips, notes, spec: check(spec)};
-    } catch (error) {
-      console.warn(error);
-      say('That link is damaged or incomplete, so here is somebody new.', {bad: true});
-      return null;
-    }
-  }
   addEventListener('hashchange', async () => {
-    if (location.hash === ownHash) return;
-    const state = await fromLink();
-    if (state) store.set(state);
+    const packed = findCode(location.hash);
+    if (packed && `p-${packed}` !== code && !await bring(packed)) say(DAMAGED, {bad: true});
   });
 
-  const seed = newSeed();
-  const first = await fromLink() ?? {text: '', seed, choices: {}, ...read('', seed, {})};
-  progress.show(.97, 'Dressing the first person…');
-  await viewer.apply(first.spec);
-  store.state = first;
+  // Read again, now that every expression has a name.
+  const {packed, example, ...early} = first;
+  store.state = packed ? await reader.unpack(packed) : {...early, ...read(early.text, early.seed, early.choices)};
+  await viewer.apply(store.state.spec);
   edit.start();
   store.tell(false);
+  if (example) words.welcome();
   layout();
   stage.frame('body', {seconds: 0, azimuth: .32});
   progress.done();

@@ -60,6 +60,16 @@ test('the stand-in matches in words, texture and length', () => {
   assert.equal(nearestHair('locs', 'medium', []), null);
 });
 
+test('braids, locs, twists and cornrows have a mesh of every length to stand in for them', async () => {
+  const index = JSON.parse(await readFile(new URL('../../public/data/hair/index.json', import.meta.url)));
+  const near = (id, ...lengths) => lengths.map(l => nearestHair(id, l, index).id);
+  assert.deepEqual(near('braids', 'short', 'medium', 'long'), ['box-braids-bob', 'box-braids', 'box-braids-long']);
+  assert.deepEqual(near('locs', 'short', 'medium', 'long'), ['locs-short', 'locs', 'locs-long']);
+  assert.deepEqual(near('twists', 'short', 'medium', 'long'), ['twists-short', 'twists', 'twists-long']);
+  assert.deepEqual(near('cornrows', 'short', 'medium', 'long'), ['cornrows', 'cornrows', 'cornrows-long']);
+  assert.deepEqual(near('chunky', 'medium', 'long'), ['locs-thick', 'locs-thick']);
+});
+
 test('every style grows from the scalp and stays out of the body', () => {
   const near = surroundings();
   for (const {id, lengths} of STRAND_STYLES) for (const length of Object.values(lengths)) {
