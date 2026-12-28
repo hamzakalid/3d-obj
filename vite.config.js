@@ -4,7 +4,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig({
   base: './',
-  plugins: [{name: 'fewer-files', apply: 'build', writeBundle: ({dir}) => fewerFiles(join(dir, 'data'))}],
+  plugins: [{name: 'fewer-files', apply: 'build', writeBundle: ({dir}) => { rmSync(join(dir, 'city'), {recursive: true, force: true}); fewerFiles(join(dir, 'data')); }}], // city/ belongs to the game, see vite.city.config.js
   appType: 'mpa', // a missing data file is a 404, not the front page
   // One copy of three.js: its addons ask for 'three', everything else for 'three/webgpu'.
   resolve: {alias: [{find: /^three$/, replacement: 'three/webgpu'}]},

@@ -106,8 +106,11 @@ export function surfaceMaterial(maps, light, {fading = false} = {}) {
     rough.assign(max(bumps.z, .06));
     // Rain: everything level is darker and smoother, and the streets stand under water where they lie low and along the kerbs.
     If(light.wet.greaterThan(.001).and(N.y.greaterThan(.5)), () => {
-      const low = wide.g.mul(.75).add(wide.b.mul(.2)).add(smoothstep(.72, 1, kerb).mul(.35)).add(skin.a.mul(-.12));
-      pool.assign(max(pool, smoothstep(0, .09, low.sub(float(1).sub(light.wet.mul(.5)))).mul(light.wet).mul(holds)));
+      const low = wide.g.mul(.75).add(wide.b.mul(.2)).add(smoothstep(.72, 1, kerb).mul(.35)).add(skin.a.mul(-.12)).add(texture(maps.noise, place.mul(.37)).b.sub(.5).mul(.16));
+      pool.assign(max(pool, smoothstep(0, .13, low.sub(float(1).sub(light.wet.mul(.5)))).mul(light.wet).mul(holds)));
+      // Far off a puddle mirrors what stands around the street and not the bright sky above it.
+      const up = positionWorld.sub(cameraPosition).normalize().y.negate();
+      sky.mulAssign(mix(1, smoothstep(.02, .5, up).mul(.72).add(.28), pool.mul(light.wet)));
       color.mulAssign(mix(1, .6, light.wet)); rough.mulAssign(mix(1, .55, light.wet));
     });
     color.mulAssign(mix(1, .8, pool)); rough.assign(mix(rough, .05, pool)); relief.assign(normalize(mix(relief, N, pool)));
