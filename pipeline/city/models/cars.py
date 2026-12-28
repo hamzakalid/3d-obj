@@ -3,15 +3,16 @@ import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from lib import *; import lib; from carlib import *
 from mathutils.bvhtree import BVHTree
 from mathutils import Vector
-MORE=('sport','coupe','pickup','offroad','wagon','police','ambulance','garbage') # from the same two packs, in the second bundle
+SAME={'cabrio':'coupe'} # the same car, cut open
+MORE=('sport','coupe','pickup','offroad','wagon','police','ambulance','garbage','cabrio') # from the same two packs, in the second bundle
 for id in ('compact','hatchback','saloon','minivan','suv','van','bus')+MORE:
-    t=f'veh_{id}';slot(f'paint:{id}',.32,0,tex=t,paint=1);slot(f'trim:{id}',.35,0,tex=t);slot(f'plastic:{id}',.65,0,tex=t);slot(f'chrome:{id}',.18,1,tex=t);slot(f'metal:{id}',.4,.9,tex=t);slot(f'rubber:{id}',.9,0,tex=t)
+    t=f'veh_{SAME.get(id,id)}';slot(f'paint:{id}',.32,0,tex=t,paint=1);slot(f'trim:{id}',.35,0,tex=t);slot(f'plastic:{id}',.65,0,tex=t);slot(f'chrome:{id}',.18,1,tex=t);slot(f'metal:{id}',.4,.9,tex=t);slot(f'rubber:{id}',.9,0,tex=t)
 slot('rubber',.92,0,tex='veh_parts');slot('metal',.35,.9,tex='veh_parts')
 slot('light_front',.08,0,tex='veh_parts',emit=1);slot('light_back',.12,0,tex='veh_parts',emit=2);slot('light_turn',.12,0,tex='veh_parts',emit=3);slot('light_reverse',.12,0,tex='veh_parts',emit=4)
 slot('rim',.35,.9,tex='veh_rims');slot('rimrubber',.92,0,tex='veh_rims');slot('blue_a',.1,0,color=(.02,.09,.75),emit=6);slot('blue_b',.1,0,color=(.02,.09,.75),emit=7);slot('mark',.5,0,tex='signs2',blend=1);slot('dials',.3,0,tex='signs2',emit=5);slot('plate2',.5,0,tex='signs2')
 slot('under',.95,0,color=(.045,.045,.05));slot('lining',.9,0,color=(.30,.30,.31));slot('dash',.75,0,color=(.10,.10,.11));slot('carpet',1,0,color=(.09,.09,.10));slot('fabric',.95,0,color=(.23,.24,.27));slot('leather',.6,0,color=(.50,.40,.30));slot('gauge',.5,0,color=(.06,.06,.07));slot('screen',.15,0,color=(.10,.22,.28),emit=5)
 slot('plate',.5,0,tex='signs');slot('sign',.4,0,tex='signs',emit=5);slot('decal',.5,0,tex='signs',blend=1);slot('glass',.04,0,color=(.10,.13,.13),blend=2,opacity=.42)
-SEATC=dict(sport='leather',coupe='leather',pickup='fabric',offroad='fabric',wagon='fabric',police='fabric',ambulance='fabric',garbage='fabric',compact='fabric',hatchback='fabric',saloon='leather',minivan='fabric',suv='leather',van='fabric',bus='fabric')
+SEATC=dict(cabrio='leather',sport='leather',coupe='leather',pickup='fabric',offroad='fabric',wagon='fabric',police='fabric',ambulance='fabric',garbage='fabric',compact='fabric',hatchback='fabric',saloon='leather',minivan='fabric',suv='leather',van='fabric',bus='fabric')
 
 def cls(mr,uv,F,n=1024):
     """rough, metal of the middle of each face (median of seven points)"""
@@ -29,7 +30,7 @@ def rect(m,slot,p,right,up,w,h,uv,off=0):
     right=np.array(right,float);up=np.array(up,float);n=np.cross(right,up);p=np.array(p,float)+n*off;x0,y0,x1,y1=[v/1024 for v in uv]
     P=[p-right*w/2-up*h/2,p+right*w/2-up*h/2,p+right*w/2+up*h/2,p-right*w/2+up*h/2];m.add(P,[[0,1,2],[0,2,3]],slot,N=[n]*4,T=[[x0,y1],[x1,y1],[x1,y0],[x0,y0]])
 PLATES={'compact':(0,512),'hatchback':(256,512),'saloon':(512,512),'minivan':(768,512),'suv':(0,576),'van':(256,576),'bus':(512,576),'taxi':(768,576),
- 'sport':(0,512),'coupe':(256,512),'pickup':(512,512),'offroad':(768,512),'wagon':(0,576),'police':(256,576),'ambulance':(512,576),'garbage':(768,576)}
+ 'sport':(0,512),'coupe':(256,512),'pickup':(512,512),'offroad':(768,512),'wagon':(0,576),'police':(256,576),'ambulance':(512,576),'garbage':(768,576),'cabrio':(0,576)}
 
 def screen_uv(x0,y0,x1,y1): a,b,c,d=[(v+q)/1024 for v,q in((x0,2),(y0,2),(x1,-2),(y1,-2))];return [[a,d],[c,d],[c,b],[a,b]]
 def seat(m,x,y,z,w=.5,slot='fabric',lean=20,back=.62,head=True,depth=.48):
@@ -54,12 +55,25 @@ def wheelsteer(r=.185):
 CFG={ # scale, floor, hip height above the floor, z of the driver, rows behind [(z, width, seats)], half width of the cabin at the sill and floor
  'compact':(1.10,.27,.255,None,[(-.98,1.12,2)]),'hatchback':(1.07,.27,.26,None,[(-.93,1.30,3)]),'saloon':(1.07,.27,.26,None,[(-.87,1.36,3)]),
  'minivan':(1.04,.34,.40,None,[(-.62,1.36,3),(-1.52,1.30,3)]),'suv':(1.0,.40,.34,None,[(-.82,1.40,3)]),'van':(1.0,.55,.40,None,[]),
- 'sport':(1.06,.17,.17,None,[]),'coupe':(1.07,.22,.22,None,[(-.78,1.10,2)]),'pickup':(1.0,.44,.33,None,[]),'offroad':(1.02,.46,.33,None,[(-.72,1.10,2)]),'wagon':(1.07,.27,.26,None,[(-.87,1.36,3)]),
+ 'sport':(1.06,.17,.17,None,[]),'coupe':(1.07,.22,.22,None,[(-.78,1.10,2)]),'cabrio':(1.07,.22,.22,None,[(-.78,1.10,2)]),'pickup':(1.0,.44,.33,None,[]),'offroad':(1.02,.46,.33,None,[(-.72,1.10,2)]),'wagon':(1.07,.27,.26,None,[(-.87,1.36,3)]),
  'police':(1.04,.27,.27,None,[(-.87,1.36,3)]),'ambulance':(1.0,.66,.42,None,[]),'garbage':(1.0,.80,.45,None,[]),'bus':(1.06,.80,.52,None,[])}
+def cut(d,planes,spare):
+    """Takes away what lies beyond all of the planes (normal, distance), and cuts the triangles that cross their edges. spare: which triangles stay whatever happens."""
+    V=np.c_[d['P'],d['N'],d['T'],d['C'],d['W']][d['F']];G=d['G'];k=spare(V[...,:3]);keep=[V[k]];kept=[G[k]];V=V[~k];G=G[~k]
+    for n,far in planes:
+        s=V[...,:3]@np.array(n,float)-far;up=s>0;c=up.sum(1);k=c==0;keep.append(V[k]);kept.append(G[k]);inn=[V[c==3]];gi=[G[c==3]]
+        for one in(1,2): # corners beyond
+            m=c==one;T=V[m];S=s[m];g=G[m];i=(up[m] if one==1 else ~up[m]).argmax(1);ix=np.arange(len(T))[:,None],(i[:,None]+[0,1,2])%3;T=T[ix];S=S[ix]
+            a=T[:,0]+(T[:,1]-T[:,0])*(S[:,0]/(S[:,0]-S[:,1]))[:,None];b=T[:,0]+(T[:,2]-T[:,0])*(S[:,0]/(S[:,0]-S[:,2]))[:,None]
+            tip=np.stack([T[:,0],a,b],1);rest=np.concatenate([np.stack([a,T[:,1],T[:,2]],1),np.stack([a,T[:,2],b],1)]);gg=np.concatenate([g,g])
+            if one==1: inn.append(tip);gi.append(g);keep.append(rest);kept.append(gg)
+            else: inn.append(rest);gi.append(gg);keep.append(tip);kept.append(g)
+        V=np.concatenate(inn);G=np.concatenate(gi)
+    V=np.concatenate(keep);G=np.concatenate(kept);Q=V.reshape(-1,V.shape[-1]);return dict(P=Q[:,:3],N=Q[:,3:6],T=Q[:,6:8],C=Q[:,8:11],W=Q[:,11],F=np.arange(len(Q)).reshape(-1,3),G=G)
 def build(id,taxi=False):
     global FLOOR
-    s,FLOOR,hy,_,rows=CFG[id];p,n=dict(compact=('p1','Compact Body'),hatchback=('p1','Hatchback Body'),saloon=('p1','Sedan Body'),minivan=('p1','minivan body'),suv=('p1','SUV Body'),van=('p2','postvan'),bus=('p2','citybus'),sport=('p1','Sport body'),coupe=('p1','Coupe Body'),pickup=('p1','Pickup Body'),offroad=('p1','Offroad Body'),wagon=('p1','Wagon Body'),police=('p2','police_sedan'),ambulance=('p2','ambulance'),garbage=('p2','garbage_truck'))[id]
-    g,A=car(p,n,s);mr=np.load(B+f'work/{id}_mr.npy');col=np.load(B+f'work/{id}_col.npy');lamp=np.load(B+f'work/lamps{1 if p=="p1" else 2}.npy');near=Mesh();wheels=[];wm=Mesh();wm2=Mesh();steer=None
+    s,FLOOR,hy,_,rows=CFG[id];p,n=dict(compact=('p1','Compact Body'),hatchback=('p1','Hatchback Body'),saloon=('p1','Sedan Body'),minivan=('p1','minivan body'),suv=('p1','SUV Body'),van=('p2','postvan'),bus=('p2','citybus'),sport=('p1','Sport body'),coupe=('p1','Coupe Body'),cabrio=('p1','Coupe Body'),pickup=('p1','Pickup Body'),offroad=('p1','Offroad Body'),wagon=('p1','Wagon Body'),police=('p2','police_sedan'),ambulance=('p2','ambulance'),garbage=('p2','garbage_truck'))[id]
+    g,A=car(p,n,s);mr=np.load(B+f'work/{SAME.get(id,id)}_mr.npy');col=np.load(B+f'work/{SAME.get(id,id)}_col.npy');lamp=np.load(B+f'work/lamps{1 if p=="p1" else 2}.npy');near=Mesh();wheels=[];wm=Mesh();wm2=Mesh();steer=None
     body=[q for q in A if not q['wheel']][0];cab=None
     for q in A:
         name=q['path'][-1];P,F=q['P'],q['F']
@@ -105,14 +119,17 @@ def build(id,taxi=False):
             axles=[(pos[0],fr,'wheel')]+[(np.array([pos[1][0],pos[1][1],((w[1]+w[2])/2)[2]]),bk,'wheel2') for w in wheels if (w[1]+w[2])[0]>0 and w[0].sum()>400 and (w[1]+w[2])[2]<0]
             wheels=[dict(at=[float(sd*x[0]),float(x[1]),float(x[2])],radius=float((W0[2]-W0[1])[1]/2),side=sd,mesh=mn,steer=bool(x[2]>0)) for (x,W0,mn) in (axles if id in MORE else ((pos[0],fr,'wheel'),(pos[1],bk,'wheel2'))) for sd in(1,-1)]
     if not wheels:
-        nm={'compact':2,'hatchback':3,'saloon':4,'minivan':5,'suv':6,'pickup':6,'wagon':4,'coupe':0,'offroad':1,'sport':2}[id];new=id in('coupe','offroad','sport');wmr=np.load(B+f"work/wheel_{dict(pickup='suv',wagon='saloon').get(id,id)}_mr.npy");W=[q for q in A if q['wheel']]
+        nm={'compact':2,'hatchback':3,'saloon':4,'minivan':5,'suv':6,'pickup':6,'wagon':4,'coupe':0,'cabrio':2,'offroad':1,'sport':2}[id];new=id in('coupe','cabrio','offroad','sport');wmr=np.load(B+f"work/wheel_{dict(pickup='suv',wagon='saloon',cabrio='sport').get(id,id)}_mr.npy");W=[q for q in A if q['wheel']]
         for q in W:
             if q['path'][-1].endswith('Body_0'): continue
             a,b=q['P'].min(0),q['P'].max(0);x=(a+b)/2;wheels.append(dict(at=[float(v) for v in x],radius=float((b-a)[1]/2),side=1 if x[0]>0 else -1,mesh='wheel',steer=bool(x[2]>0)))
-        q=[q for q in W if q['P'][:,0].mean()>0 and q['P'][:,2].mean()>0 and not q['path'][-1].endswith('Body_0')][0];x=(q['P'].min(0)+q['P'].max(0))/2;r=cls(wmr,q['T'],q['F']);Q=dict(q,P=q['P']-x);T=(quarter if new else cell)(np.clip(q['T'],0,1),nm);met=r[:,2]>.45;rc=np.linalg.norm(Q['P'][Q['F']].mean(1)[:,1:],axis=1);rm=np.linalg.norm(Q['P'][np.unique(Q['F'][met])][:,1:],axis=1).max();put(wm,Q,met,'rim' if new else 'metal',T);put(wm,Q,~met&(rc<rm*.97),'rimrubber' if new else 'rubber',T)
+        q=[q for q in W if q['P'][:,0].mean()>0 and q['P'][:,2].mean()>0 and not q['path'][-1].endswith('Body_0')][0]
+        if id=='cabrio': big=(q['P'].max(0)-q['P'].min(0))[1];g2,A2=car('p1','Sport body',s);q=[o for o in A2 if o['wheel'] and o['P'][:,0].mean()>0 and o['P'][:,2].mean()>0 and not o['path'][-1].endswith('Body_0')][0];q=dict(q,P=q['P']*big/(q['P'].max(0)-q['P'].min(0))[1])
+        x=(q['P'].min(0)+q['P'].max(0))/2;r=cls(wmr,q['T'],q['F']);Q=dict(q,P=q['P']-x);T=(quarter if new else cell)(np.clip(q['T'],0,1),nm);met=r[:,2]>.45;rc=np.linalg.norm(Q['P'][Q['F']].mean(1)[:,1:],axis=1);rm=np.linalg.norm(Q['P'][np.unique(Q['F'][met])][:,1:],axis=1).max();put(wm,Q,met,'rim' if new else 'metal',T);put(wm,Q,~met&(rc<rm*.97),'rimrubber' if new else 'rubber',T)
         rr=wheels[0]['radius'];x0,x1=Q['P'][:,0].min(),Q['P'][:,0].max();xm=Q['P'][np.unique(Q['F'][met])][:,0].max();w=x1-x0;ri=rm*.985
         pf=[(ri,x1-w*.10),(ri+(rr-ri)*.18,x1-w*.015),(ri+(rr-ri)*.55,x1),(rr-.022,x1-w*.05),(rr-.004,x1-w*.14),(rr,x1-w*.28),(rr,x0+w*.28),(rr-.012,x0+w*.10),(ri,x0+w*.04)]
         lathe(wm,'tyre',[(a,-b) for a,b in pf][::-1],28,M=rot('z',90),smooth=50)
+    if id=='cabrio': d=cut(near.get(),[((0,1,0),.878),((0,-1.1,-1),-.56-.88*1.1),((0,0,1),-1.70)],lambda P:(np.abs(P[...,0])<.16).all(1)&(P[...,1]>1.05).all(1)&(P[...,2]>0).all(1)|(np.abs(P[...,0])>.795).all(1)&(P[...,2]>.12).all(1)&(P[...,1]<1.06).all(1));near=Mesh();near.join(d)
     # the cabin
     a,b=cab;sill=trayy;zf,zb=trayz[1][2],trayz[0][2];hw=min(-a[0],b[0])-.01
     sc,sa,sb=steer;cx=sc[0];top=np.array([cx,sb[1],sb[2]]);tilt=math.degrees(math.atan2(sb[2]-sa[2],sb[1]-sa[1])) if id!='bus' else 60
@@ -160,10 +177,18 @@ def build(id,taxi=False):
             for i in range(k): seats.append(dict(at=[round((i-(k-1)/2)*min(wd,2*hw)/k*.96,3),round(float(hip[1])+.02,3),round(z,3)],role='passenger'))
             last=z
         if rows: grid(m,'lining',lambda u,v:(lambda z:(lambda x:(x,sill-.015,end(x,sill-.03,z,-1)))(wall(sill-.03,z)*(1-2*u)))(back+(last-.34-back)*v),6,6,C=(.6,.6,.62)) # the shelf behind the last row
+    if id=='cabrio': # along the cut a dark rim, behind the seats a lid in the colour of the car and the folded roof
+        def skin(y,z): h=bt.ray_cast(Vector((3,y,z)),Vector((-1,0,0)));return abs(h[0].x) if h[0] is not None else hw
+        zs=np.linspace(-1.70,.55,24);xs2=[skin(.862,z) for z in zs]
+        for sd in(1,-1): grid(m,'dash',lambda u,v:(lambda i:(sd*(xs2[i]-.004-.075*(v if sd>0 else 1-v)),.884-.004*abs(2*v-1),zs[i]))(int(round((1-u)*23))),23,2,C=(.5,.5,.5))
+        grid(m,'paint:cabrio',lambda u,v:(lambda z,i:((xs2[i]-.05)*(1-2*u),.886+.035*(1-(2*u-1)**2)+.02*max(0,(-1.45-z)/.27),z))(zs[0]-.03+(zs[6]-zs[0])*v,int(round(v*6))),10,6,uv=(0,0));lid=m.T[-1];lid[:]=[.12,.52]
+        up=[(y,.60-(y-.88)*1.1+.035) for y in np.linspace(.89,1.30,6)];frame=[(skin(y,z)-.028,y,z) for y,z in up] # the frame of the windscreen from behind
+        tube(m,'dash',frame+[(frame[-1][0]-.07,1.325,.115)]+[(-(frame[-1][0]-.07),1.325,.115)]+[(-x,y,z) for x,y,z in frame[::-1]],.021,6,C=(.6,.6,.6));tube(m,'dash',[(0,1.32,.12),(0,1.25,.13)],.008,5)
+        box(m,'roofcloth',(1.24,.15,.30),(0,.935,-1.21),.07);box(m,'roofcloth',(1.16,.06,.2),(0,1.0,-1.22),.03)
     # number plates and lettering, laid on the body by a ray
     d=near.get();sel=np.array([not g.startswith('glass') for g in d['G']]);t=BVHTree.FromPolygons(d['P'].tolist(),d['F'][sel].tolist());zmin,zmax=d['P'][:,2].min(),d['P'][:,2].max();u,v=PLATES[id if not taxi else 'taxi'];uv=(u+1,v+1,u+255,v+63)
     def ray(o,di): h=t.ray_cast(Vector(o),Vector(di));return None if h[0] is None else (np.array(h[0]),np.array(h[1]))
-    PY=dict(compact=(.42,.50),hatchback=(.40,.545),saloon=(.42,.60),minivan=(.47,.80),suv=(.55,.74),sport=(.30,.42),coupe=(.42,.60),pickup=(.55,.62),offroad=(.60,.70),wagon=(.42,.60),police=(.42,.62),ambulance=(.62,.62),garbage=(.70,.75),van=(.60,.62),bus=(.62,.72))[id]
+    PY=dict(compact=(.42,.50),hatchback=(.40,.545),saloon=(.42,.60),minivan=(.47,.80),suv=(.55,.74),sport=(.30,.42),coupe=(.42,.60),cabrio=(.42,.60),pickup=(.55,.62),offroad=(.60,.70),wagon=(.42,.60),police=(.42,.62),ambulance=(.62,.62),garbage=(.70,.75),van=(.60,.62),bus=(.62,.72))[id]
     for z,di,y in((zmax+1,(0,0,-1),PY[0]*s),(zmin-1,(0,0,1),PY[1]*s)):
         hs=[ray((x,y+dy,z),di) for x in(-.2,0,.2) for dy in(-.04,.04)];hs=[h for h in hs if h is not None]
         if hs:
@@ -206,7 +231,7 @@ def build(id,taxi=False):
     meta=dict(wheels=[dict(w,at=[round(x,4) for x in w['at']],radius=round(w['radius'],4)) for w in wheels],steering=sm,seats=seats,floor=round(FLOOR,3),paint=[.93,.62,.07] if taxi else None,source='Objaverse 1.0 (allenai/objaverse on huggingface.co), from Sketchfab',author='Comrade1280; cabin, plates, lettering and levels made here',licence='CC-BY-4.0',address='https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5' if p=='p1' else 'https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465')
     save('morecars' if id in MORE else 'vehicles','taxi' if taxi else id,lv,**meta)
     print('   hip',hip.round(2),'sill %.2f floor %.2f roof %.2f'%(sill,FLOOR,b[1]),'steer',sw.round(2),round(tilt),'cabin z',round(zb,2),round(zf,2),'hw',round(hw,2))
-slot('plastic2',.6,0,color=(.06,.06,.065));slot('signbox',.4,0,color=(1,.96,.86),emit=5);slot('glass_far',.06,0,color=(.035,.045,.05));slot('tyre',.92,0,color=(.045,.045,.047));slot('grab',.5,0,color=(.85,.62,.10))
+slot('roofcloth',.95,0,color=(.05,.05,.055));slot('plastic2',.6,0,color=(.06,.06,.065));slot('signbox',.4,0,color=(1,.96,.86),emit=5);slot('glass_far',.06,0,color=(.035,.045,.05));slot('tyre',.92,0,color=(.045,.045,.047));slot('grab',.5,0,color=(.85,.62,.10))
 if __name__=='__main__':
     want=sys.argv[1:] or [i for i in CFG if i not in MORE]+['taxi']
     for id in want: build('saloon' if id=='taxi' else id,id=='taxi')

@@ -1,5 +1,5 @@
 // What cars are made of, as far as the eye goes: paint under clear lacquer, glass, chrome, rubber, and the street that is mirrored in all of it.
-// Every material reads the same corners (tone, stuff: see models.js) and, for each car, `dress` (paint, how much of it is there), `lamps` and `more` (kind of paint, dirt, dents, blue lights).
+// Every material reads the same corners (tone, stuff: see models.js) and, for each car, `dress` (paint, how much of it is there), `lamps` and `more` (kind of paint, dirt, nothing yet, blue lights).
 import * as THREE from 'three/webgpu';
 import {abs, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cross, dFdx, dFdy, dot, exp2, faceDirection, float, floor, fract, fwidth, int, interleavedGradientNoise, length, log2, max, min, mix, normalGeometry, normalView, normalWorld, normalize, output, pmremTexture, positionGeometry, positionView, positionWorld, pow, screenCoordinate, select, sign, sin, smoothstep, step, texture, uv, varying, vec2, vec3, vec4} from 'three/tsl';
 import {PLAIN} from './models.js';
@@ -48,8 +48,8 @@ export class Coat {
   /** Everything solid of a car. close: with lacquer that mirrors apart from the colour, flakes and grooves. */
   body(close) {
     const lacquer = close && this.rich, m = lacquer ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial(), {rgb, skin, plain, stuff, shade} = this.surface(), {wet} = this;
-    const dress = varying(attribute('dress', 'vec4')), lamps = varying(attribute('lamps', 'vec4')), more = varying(attribute('more', 'vec4')), group = stuff.w.mul(255), on = k => step(abs(group.sub(k)), .5), side = varying(step(0, positionGeometry.x));
-    const p = varying(positionGeometry), far = positionWorld.distance(cameraPosition), facing = clamp(dot(normalWorld, normalize(cameraPosition.sub(positionWorld))), 0, 1);
+    const dress = varying(attribute('dress', 'vec4')), lamps = varying(attribute('lamps', 'vec4')), more = varying(attribute('more', 'vec4')), group = stuff.w.mul(255), on = k => step(abs(group.sub(k)), .5);
+    const p = varying(positionGeometry), side = step(0, p.x), far = positionWorld.distance(cameraPosition), facing = clamp(dot(normalWorld, normalize(cameraPosition.sub(positionWorld))), 0, 1);
     const painted = stuff.z, kind = more.x, metallic = smoothstep(.4, .6, kind).mul(smoothstep(2.6, 2.4, kind)), pearl = smoothstep(1.4, 1.6, kind).mul(smoothstep(2.6, 2.4, kind)), matt = step(2.5, kind);
     const gap = mix(1, smoothstep(.12, .55, skin.r), painted), shiny = painted.mul(matt.oneMinus());
     // Flakes shimmer close by, and what lies in the paint is dark where one looks along it.

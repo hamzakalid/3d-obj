@@ -157,11 +157,11 @@ export class Fleet {
   dispose() { this.group.removeFromParent(); this.group.traverse(o => { if (o.isInstancedMesh) { o.geometry.dispose(); o.material.dispose(); o.dispose(); } }); this.looks.dispose(); }
 }
 
-/** What is told about each car: its paint and how much of it is there; its lamps {front, back (brake lights: 1, more for brighter), turn, reverse}; kind of paint, dirt, dents, blue lights (0 off, 1 and 2 one after the other). */
-function dress({dress: {data: {array: a}}}, i, {paint, here = 1, coat = PLAINLY, dents = 0, flash = 0, driver, lamps: {front, back, turn, reverse}}) {
+/** What is told about each car: its paint and how much of it is there (0..1; above it the number of what has happened to it, `harm`); its lamps {front, back (brake lights: 1, more for brighter), turn, reverse}; kind of paint, dirt, nothing yet, blue lights (0 off, 1 and 2 one after the other). */
+function dress({dress: {data: {array: a}}}, i, {paint, here = 1, coat = PLAINLY, flash = 0, driver, lamps: {front, back, turn, reverse}}, harm = 0) {
   const o = i * ABOUT;
-  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here; a[o + 4] = front; a[o + 5] = back; a[o + 6] = turn; a[o + 7] = reverse;
-  a[o + 8] = coat.kind; a[o + 9] = coat.dirt; a[o + 10] = dents; a[o + 11] = driver ? flash : 0;
+  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here < 1 ? here : 1 + harm; a[o + 4] = front; a[o + 5] = back; a[o + 6] = turn; a[o + 7] = reverse;
+  a[o + 8] = coat.kind; a[o + 9] = coat.dirt; a[o + 10] = 0; a[o + 11] = driver ? flash : 0;
 }
 const PLAINLY = {kind: 0, dirt: .2};
 function fill(mesh, count) {

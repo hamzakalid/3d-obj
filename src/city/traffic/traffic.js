@@ -21,7 +21,7 @@ const DRIVE = {en: 'Drive', ar: 'قيادة'}, RIDE = {en: 'Ride along', ar: 'ا
 export const NAMES = {
   compact: {en: 'Small car', ar: 'سيارة صغيرة'}, hatchback: {en: 'Hatchback', ar: 'سيارة هاتشباك'}, saloon: {en: 'Saloon car', ar: 'سيارة صالون'}, minivan: {en: 'Family van', ar: 'سيارة عائلية'}, suv: {en: 'Off-roader', ar: 'سيارة دفع رباعي'},
   van: {en: 'Delivery van', ar: 'سيارة توصيل'}, taxi: {en: 'Taxi', ar: 'سيارة أجرة'}, bus: {en: 'Bus', ar: 'حافلة'},
-  sport: {en: 'Sports car', ar: 'سيارة رياضية'}, coupe: {en: 'Coupé', ar: 'سيارة كوبيه'}, pickup: {en: 'Pickup', ar: 'شاحنة بيك أب'}, offroad: {en: 'Open-country car', ar: 'سيارة جبلية'}, wagon: {en: 'Estate car', ar: 'سيارة ستيشن'},
+  sport: {en: 'Sports car', ar: 'سيارة رياضية'}, coupe: {en: 'Coupé', ar: 'سيارة كوبيه'}, cabrio: {en: 'Convertible', ar: 'سيارة مكشوفة'}, pickup: {en: 'Pickup', ar: 'شاحنة بيك أب'}, offroad: {en: 'Open-country car', ar: 'سيارة جبلية'}, wagon: {en: 'Estate car', ar: 'سيارة ستيشن'},
   police: {en: 'Police car', ar: 'سيارة شرطة'}, ambulance: {en: 'Ambulance', ar: 'سيارة إسعاف'}, garbage: {en: 'Refuse lorry', ar: 'شاحنة نظافة'}
 };
 

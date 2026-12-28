@@ -2,7 +2,7 @@
 import sys,json,struct
 from PIL import Image
 W,O=sys.argv[1]+'/',sys.argv[2]+'/'
-IDS=['sport','coupe','pickup','offroad','wagon','police','ambulance','garbage'];LAYERS=[f'veh_{i}' for i in IDS]+['veh_rims','signs2']
+IDS=['sport','coupe','pickup','offroad','wagon','police','ambulance','garbage','cabrio'];LAYERS=[f'veh_{i}' for i in IDS if i!='cabrio']+['veh_rims','signs2']
 strip=Image.new('RGBA',(1024,1024*len(LAYERS)))
 for i,n in enumerate(LAYERS): strip.paste(Image.open(W+('work/marks.png' if n=='signs2' else f'out/tex/{n}.webp')).convert('RGBA').resize((1024,1024)),(0,1024*i))
 strip.save(O+'morelooks.webp',quality=86,method=6)
