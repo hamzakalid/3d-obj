@@ -47,7 +47,7 @@ export class LampLight extends THREE.Light {
       this.heads.forEach(({at, color}, i) => { const h = list[i]; if (h) { at.value.set(h.x, h.y, h.z, h.reach); color.value.setRGB(...h.color); } else color.value.setRGB(0, 0, 0); });
     }
     let n = 0;
-    for (const car of cars) { if (n === this.beams.length) break; if (car.far > 45 || !(car.lamps?.front > .1)) continue; const {at, ahead} = this.beams[n++], e = car.matrix.elements; ahead.value.set(e[8], e[9] - .04, e[10]).normalize(); at.value.set(e[12], e[13] + .7, e[14], 5 * Math.min(1, car.lamps.front)).add(AHEAD.set(ahead.value.x, ahead.value.y, ahead.value.z, 0).multiplyScalar(car.long / 2 - .1)); }
+    for (const car of cars) { if (n === this.beams.length) break; if (car.far > 45 || !(car.lamps?.front > .1)) continue; const {at, ahead} = this.beams[n++], e = car.matrix.elements; ahead.value.set(e[8], e[9] - .04, e[10]).normalize(); at.value.set(e[12], e[13] + .7, e[14], 1.5 * Math.min(1, car.lamps.front)).add(AHEAD.set(ahead.value.x, ahead.value.y, ahead.value.z, 0).multiplyScalar(car.long / 2 - .1)); }
     for (; n < this.beams.length; n++) this.beams[n].at.value.w = 0;
   }
 

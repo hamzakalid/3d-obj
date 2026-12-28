@@ -215,7 +215,7 @@ export function cutMaterial(maps) {
     }).ElseIf(layer.lessThan(2.5), () => { alpha.assign(max(bar(uv.y, float(.13), float(.022), px.y), bar(uv.x, float(1.3), float(.05), px.x))); }).ElseIf(layer.lessThan(3.5), () => {
       alpha.assign(mix(.3, .9, bar(uv.x, float(1.45), float(.03), px.x))); rough.assign(.08);
     }).ElseIf(layer.lessThan(4.5), () => { alpha.assign(smoothstep(.2, .42, wear.add(fine.mul(.25))).mul(.88)); rough.assign(.75); })
-      .ElseIf(layer.lessThan(5.5), () => { alpha.assign(pow(uv.y, 2).mul(.42)); rough.assign(1); })
+      .ElseIf(layer.lessThan(5.5), () => { alpha.assign(uv.y.mul(uv.y).mul(uv.y.mul(.36).add(.24))); rough.assign(1); })
       .Else(() => { color.assign(thing.rgb); alpha.assign(thing.a.mul(tint.a)); rough.assign(.7); });
     return vec4(color, alpha);
   })();

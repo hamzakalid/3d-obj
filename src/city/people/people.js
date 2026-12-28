@@ -37,7 +37,7 @@ export class People {
     const {city, repertoire} = this, {level, scene, files, plan, solids, seats} = city, {page} = level;
     const [{figures, meta}] = await Promise.all([fetch(new URL('people/cast.pak', files)).then(r => r.arrayBuffer()).then(b => readPack(b, page)), repertoire.all(LEARN)]), more = level.others;
     this.credits = meta.credits;
-    this.crowd = new Crowd({most: 150 + MOST + 10, page, pages: figures.length + more, room: roomFor(figures, more), shadows: level.id === 'low' ? 1 : 2, renderer: city.renderer});
+    this.crowd = new Crowd({most: 150 + MOST + 10, page, pages: figures.length + more, room: roomFor(figures, more), shadows: 2, renderer: city.renderer});
     figures.forEach(f => this.crowd.add(f, {fixed: true})); // they stay for good and take only the room they need
     this.figures = figures.map(f => ({...f, pixels: null, levels: null})); // the crowd has them now
     this.phones = new Phones(this.crowd);

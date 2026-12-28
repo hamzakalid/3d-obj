@@ -185,7 +185,7 @@ export class World {
     const {city, sky, eye} = this, {camera: {position: p}} = city;
     if ((eye.wait -= dt) <= 0) { eye.wait = .3; eye.shade = sky.elevation > 3 && city.solids.ray(p, V.copy(sky.toSun.value).multiplyScalar(70).add(p), .05) < 1 ? 1 : 0; }
     eye.now += (eye.shade - eye.now) * (dt > .5 ? 1 : Math.min(1, dt / 1.4));
-    city.renderer.toneMappingExposure = sky.exposure * (1 + .22 * eye.now * Math.min(1, Math.max(0, (sky.elevation - 3) / 10)));
+    city.renderer.toneMappingExposure = sky.exposure * (1 + .22 * eye.now * Math.min(1, Math.max(0, (sky.elevation - 3) / 5)));
   }
 
   draw() { if (this.ready) this.picture.render(); }
