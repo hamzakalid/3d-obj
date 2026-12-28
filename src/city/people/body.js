@@ -13,6 +13,7 @@ import {Mover} from './mover.js';
 
 const SIDE = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), Q = new THREE.Quaternion(), HEAD = new THREE.Quaternion(), dot4 = (a, b, i) => a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
 const EDGE = .2, SLIM = .86, PRESS = .012; // metres from the middle of a seat to its front edge; how thick a thigh is there, compared with above the seat; how far the edge presses in
+const SPINE = [['spine_1', .26], ['spine_2', .28], ['spine_3', .24], ['neck', .12], ['head', .1]]; // how back and neck share a turn of the hips
 const FURNITURE = new Set(['chair', 'table', 'wheel', 'stool', 'door', 'button']); // the city has its own
 
 /** Plays the tracks of a Mover on the engine's 64 joints. Everything after the pose (breath, contact with the ground, twist) is the engine's own. */
@@ -62,6 +63,7 @@ export class Strider extends Player {
       const {look = 0, tilt = 0} = body, neck = rig.byName.get('neck').quaternion, head = rig.byName.get('head').quaternion;
       neck.premultiply(Q.setFromAxisAngle(SIDE.set(0, 1, 0), look * .4)); head.premultiply(HEAD.setFromAxisAngle(SIDE, look * .6)); head.multiply(Q.setFromAxisAngle(SIDE.set(1, 0, 0), tilt));
     }
+    if (body.mover?.twist) this.turnHips(body.mover.twist);
     rig.root.position.set(rig.restHips.x + root[0] * h, rig.restHips.y + root[1] * h, rig.restHips.z + root[2] * h + shift / total);
     if (aside) rig.root.position.add(aside);
     rig.updateTwist();
@@ -69,6 +71,12 @@ export class Strider extends Player {
     this.contact?.fit(pose.low / total, feet.map(v => v / total), hands.map(v => v / total), dt, pose.seat / total);
     if (body.bench && body.mover.state !== 'move' && this.contact) this.settle(body.bench, tracks);
     if (this.contact && !this.trying) { this.rest(tracks, dt); this.plant(dt); }
+  }
+
+  /** The legs go another way than the chest looks. */
+  turnHips(by) {
+    const {rig: {byName, bones}} = this; bones[0].quaternion.premultiply(Q.setFromAxisAngle(SIDE.set(0, 1, 0), by));
+    for (const [name, share] of SPINE) byName.get(name)?.quaternion.premultiply(Q.setFromAxisAngle(SIDE, -by * share));
   }
 
   /** Movements that know how high the hips are (gaits.js) instead of the feet: what that leaves between the soles and the ground. */
@@ -196,7 +204,7 @@ export class Body {
   }
 
   /** Movements are fetched before they are wanted: call this once somebody can walk. */
-  learn(ids = ['jog', 'run', 'sprint', 'walk-backwards', 'jump', ...['sit-down', 'sit', 'stand-up', 'wave', 'talk', 'phone-call'].map(i => `${i}-${this.mover.sex}`), 'drive', 'dance', 'clap', 'cheer-fist', 'point']) {
+  learn(ids = ['jog', 'run', 'sprint', 'walk-backwards', 'jump', 'crouch', 'crouch-walk', ...['sit-down', 'sit', 'stand-up', 'wave', 'talk', 'phone-call'].map(i => `${i}-${this.mover.sex}`), 'drive', 'dance', 'clap', 'cheer-fist', 'point']) {
     return Promise.all([this.repertoire.all(ids), ...ids.map(id => this.clip(id))]);
   }
 
@@ -218,7 +226,7 @@ export class Body {
     if (!human.figure) return;
     strider.tracks = mover.update(dt).filter(t => full.has(t.id)).map(t => Object.assign(t, {clip: full.get(t.id)}));
     // Cloth and hair swing in a frame where the floor is at 0 and the person stays near the middle; the air moves past instead.
-    M.makeRotationY(this.heading).multiply(T.makeRotationZ(-mover.lean));
+    M.makeRotationY(this.heading).multiply(T.makeRotationZ(-mover.lean)); if (mover.pitch) M.multiply(T.makeRotationX(mover.pitch));
     holder.matrixWorld.copy(M);
     if (this.bench) strider.sizeUp();
     human.update(dt);
