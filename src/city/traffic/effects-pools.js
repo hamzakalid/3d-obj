@@ -1,6 +1,6 @@
 // The pools that effects.js fills: soft puffs, splinters and sparks, marks on the road, glowing lamps and wheels that turn too fast to be seen. Each is one draw, and none while there is nothing in it.
 import * as THREE from 'three/webgpu';
-import {attribute, cameraPosition, cameraViewMatrix, cameraWorldMatrix, cos, cross, float, max, mix, normalize, positionGeometry, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4} from 'three/tsl';
+import {attribute, cameraPosition, cameraViewMatrix, cameraWorldMatrix, cos, cross, float, max, mix, normalize, positionGeometry, positionWorld, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4} from 'three/tsl';
 
 const flat = new THREE.PlaneGeometry(1, 1);
 /** One square for each entry of `data`, which has two groups of four numbers for it: `spot` and `look`, and with three groups `way`. */
@@ -32,10 +32,10 @@ function cloud(side = 96) {
 /** Smoke, dust, spray and steam. spot: place and size; look: colour and how dense. */
 export class Puffs extends Squares {
   constructor(most) {
-    const m = new THREE.MeshLambertNodeMaterial({transparent: true, depthWrite: false, name: 'puffs of cars'}), spot = attribute('spot', 'vec4'), look = varying(attribute('look', 'vec4')), turn = varying(attribute('way', 'vec4').x), map = cloud();
+    const m = new THREE.MeshLambertNodeMaterial({transparent: true, depthWrite: false, name: 'puffs of cars'}), spot = attribute('spot', 'vec4'), look = varying(attribute('look', 'vec4')), turn = varying(attribute('way', 'vec4').x), ground = varying(attribute('way', 'vec4').y), map = cloud();
     m.positionNode = spot.xyz.add(facing(positionGeometry.x, positionGeometry.y).mul(spot.w)); m.normalNode = normalize(cameraViewMatrix.mul(vec4(0, 1, 0, 0)).xyz);
     const p = uv().sub(.5), c = cos(turn), s = sin(turn), rag = texture(map, vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c))).add(.5));
-    m.colorNode = vec4(look.rgb.mul(mix(.75, 1.1, rag.r)).mul(mix(.82, 1.08, uv().y)), rag.a.mul(look.a));
+    m.colorNode = vec4(look.rgb.mul(mix(.75, 1.1, rag.r)).mul(mix(.82, 1.08, uv().y)), rag.a.mul(look.a).mul(smoothstep(0, .38, positionWorld.y.sub(ground)))); // no hard line where it meets the road
     super('puffs of cars', most, 3, m); this.map = map; this.list = [];
   }
   /** One more: v: metres a second, grows: metres a second, rises: metres a second, a second. */
@@ -46,7 +46,7 @@ export class Puffs extends Squares {
       if ((p.age += dt) >= p.life) continue;
       const k = Math.exp(-(p.slows ?? 1.8) * dt); p.vx = p.vx * k + wind[0] * (1 - k); p.vz = p.vz * k + wind[1] * (1 - k); p.vy = p.vy * k + (p.rises ?? 0) * dt;
       p.x += p.vx * dt; p.y = Math.max(p.y + p.vy * dt, (p.floor ?? -99) + p.size * .2); p.z += p.vz * dt; p.size += p.grows * dt; p.grows *= Math.exp(-.7 * dt); p.turn += p.roll * dt;
-      const t = p.age / p.life, o = n++ * 12; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = p.size; data[o + 4] = p.color[0]; data[o + 5] = p.color[1]; data[o + 6] = p.color[2]; data[o + 7] = p.dense * Math.min(1, p.age * 14) * (1 - t) ** 1.4; data[o + 8] = p.turn;
+      const t = p.age / p.life, o = n++ * 12; data[o] = p.x; data[o + 1] = p.y; data[o + 2] = p.z; data[o + 3] = p.size; data[o + 4] = p.color[0]; data[o + 5] = p.color[1]; data[o + 6] = p.color[2]; data[o + 7] = p.dense * Math.min(1, p.age * 14) * (1 - t) ** 1.4; data[o + 8] = p.turn; data[o + 9] = p.floor ?? -99;
       list[keep++] = p;
     }
     list.length = keep; this.done(n);

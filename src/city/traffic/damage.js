@@ -81,7 +81,11 @@ export class Crashes {
     if (car.fresh) { car.astray = null; car.halted = 0; if (this.loose.has(car)) this.loose.delete(car); return; }
     const h = this.loose.get(car); if (h) { Object.assign(car, {x: h.x, z: h.z, heading: h.heading, speed: 0, turn: 0}); return; }
     const o = car.astray; if (!o) return;
-    if (o.from === undefined) Object.assign(o, {from: true, x: o.x - car.x, z: o.z - car.z, a: wrap(o.a - car.heading)});
+    if (o.from === undefined) {
+      Object.assign(o, {from: true, x: o.x - car.x, z: o.z - car.z, a: wrap(o.a - car.heading)});
+      const {dx, dz} = car.lane.path.at(car.s, {}), on = o.x * dx + o.z * dz; // what it was pushed along its lane it has driven
+      if (on > 0 && car.s + on < car.lane.length - 1) { car.s += on; o.x -= dx * on; o.z -= dz * on; car.x += dx * on; car.z += dz * on; car.rx += dx * on; car.rz += dz * on; }
+    }
     if (!(car.halted > 0)) { const k = Math.exp(-car.speed * dt / 4.5); o.x *= k; o.z *= k; o.a *= k; }
     car.x += o.x; car.z += o.z; car.heading += o.a;
     if (Math.hypot(o.x, o.z) < .02 && Math.abs(o.a) < .01) car.astray = null;

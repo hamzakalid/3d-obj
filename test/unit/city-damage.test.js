@@ -5,6 +5,7 @@ import {crash, glass, gravel} from '../../src/city/sound/made.js';
 import {Crashes, dent, DENTS} from '../../src/city/traffic/damage.js';
 import {Handling} from '../../src/city/traffic/handling.js';
 import {Springs} from '../../src/city/traffic/springs.js';
+import {Victims} from '../../src/city/traffic/victims.js';
 
 const SALOON = {long: 4.66, wide: 1.86, high: 1.44, front: 1.38, base: 2.7};
 /** Cars on a flat place, as traffic.js keeps them. */
@@ -41,4 +42,16 @@ test('the body dives under the brakes, squats under gas, leans out of bends and 
 
 test('made sounds are loud enough, never too loud, and die away', () => {
   for (const make of [crash, glass, gravel]) for (const rate of [24000, 32000]) { const data = make(rate, 2), most = data.reduce((a, v) => Math.max(a, Math.abs(v)), 0); assert.ok(data.every(Number.isFinite) && most > .4 && most <= .91); if (make !== gravel) assert.ok(Math.abs(data.at(-1)) < .02); }
+});
+
+test('fast cars hit whoever does not jump aside, slow ones stop, and nobody is hit beside the mosque', () => {
+  const run = (speed, at, mosque = [900, 900]) => {
+    const p = {id: 3, x: at[0], z: at[1], hp: 3, dx: 0, dz: 0, speed: 0}, told = [], passers = {people: [p], open: q => q.doing !== 'down' && q.hp > 0, strike(q, from, much) { q.hp -= much; q.doing = 'hurt'; return {dead: q.hp <= 0}; }, scare() { this.scared = true; return false; }};
+    const handling = new Handling(new Solids(() => 0), SALOON).put(0, 0, 0, 0); handling.speed = speed;
+    const victims = new Victims({handling, vehicle: SALOON, eye: {hit() {}}, play: {city: {plan: {places: [{id: 'mosque', at: mosque}]}, people: {passers}, tell: (...a) => told.push(a[0])}}});
+    for (let t = 0; t < 3; t += 1 / 30) handling.update(1 / 30, {gas: speed > 8 ? 1 : .4}, {top: speed, people: victims.meet(passers.people, 1 / 30)});
+    return {p, told, scared: passers.scared, v: handling.speed};
+  };
+  const fast = run(15, [0, 14]); assert.equal(fast.p.doing, 'hurt'); assert.ok(fast.scared, 'was warned'); assert.ok(fast.told.includes('struck')); assert.ok(fast.v > 8, 'the car goes on');
+  assert.equal(run(5, [0, 14]).p.doing, undefined, 'stops when slow'); assert.equal(run(15, [0, 22], [0, 30]).p.doing, undefined, 'stops beside the mosque');
 });

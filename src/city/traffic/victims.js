@@ -25,7 +25,8 @@ export class Victims {
         h.speed *= .9; this.drive.eye.hit(v * .25); city.tell('sound', {id: 'bump', at: [p.x, h.y + .8, p.z], volume: Math.min(1, v / 14)}); city.tell('struck', {person: p, by: 'car', speed: v});
         return false;
       }
-      if (ahead > 0 && ahead < v * 1.15 + car.long / 2 && Math.abs(aside) < car.wide / 2 + 1.1) passers.scare(p, {x: h.x - (px - ahead * dx * way) * 2, z: h.z - (pz - ahead * dz * way) * 2}, 3); // off to the side they are on
+      const awake = .4 + (p.id ?? 0) * 7 % 10 * .08; // seconds before: some look up later than others
+      if (ahead > 0 && ahead < v * awake + car.long / 2 && Math.abs(aside) < car.wide / 2 + 1.1) passers.scare(p, {x: h.x - (px - ahead * dx * way) * 2, z: h.z - (pz - ahead * dz * way) * 2}, 3); // off to the side they are on
       return false;
     });
   }
