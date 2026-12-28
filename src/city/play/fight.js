@@ -5,10 +5,10 @@
  * push: metres a second that it throws somebody back; shake: how much the picture feels it; i: its name in gestures.js, for other players.
  */
 export const MOVES = {
-  jab: {i: 'punch', clip: 'punch', from: .1, hit: .4, to: .7, rate: 1.4, far: 1.02, much: .8, push: 1.5, shake: .5}, cross: {i: 'punch', clip: 'punch', from: .8, hit: 1.03, to: 1.42, rate: 1.4, far: 1.12, much: 1, push: 2, shake: .7},
-  hook: {i: 'cross', clip: 'punch-cross', from: 1.02, hit: 1.22, to: 1.72, rate: 1.2, far: 1.02, much: 1.1, push: 2.3, shake: .8}, front: {i: 'kick', clip: 'kick-front', from: .1, hit: .39, to: .84, rate: 1.15, far: 1.1, much: 1.2, push: 2.9, shake: .9},
-  side: {i: 'side', clip: 'kick-side', from: .1, hit: .4, to: .84, rate: 1.15, far: 1.12, much: 1.2, push: 3, shake: .9}, round: {i: 'round', clip: 'kick-roundhouse', from: .1, hit: .41, to: .88, rate: 1.12, far: 1.2, much: 1.4, push: 3.2, shake: 1},
-  spin: {i: 'spin', clip: 'kick-spin', from: .06, hit: .53, to: 1.16, rate: 1.25, far: 1.18, much: 1.8, push: 3.9, shake: 1.3}
+  jab: {i: 'punch', clip: 'punch', from: .1, hit: .4, to: .7, rate: 1.4, far: .84, much: .8, push: 1.5, shake: .5}, cross: {i: 'punch', clip: 'punch', from: .8, hit: 1.03, to: 1.42, rate: 1.4, far: .84, much: 1, push: 2, shake: .7},
+  hook: {i: 'cross', clip: 'punch-cross', from: 1.02, hit: 1.22, to: 1.72, rate: 1.2, far: .8, much: 1.1, push: 2.3, shake: .8}, front: {i: 'kick', clip: 'kick-front', from: .1, hit: .39, to: .84, rate: 1.15, far: .92, much: 1.2, push: 2.9, shake: .9},
+  side: {i: 'side', clip: 'kick-side', from: .1, hit: .4, to: .84, rate: 1.15, far: .95, much: 1.2, push: 3, shake: .9}, round: {i: 'round', clip: 'kick-roundhouse', from: .1, hit: .41, to: .88, rate: 1.12, far: .98, much: 1.4, push: 3.2, shake: 1},
+  spin: {i: 'spin', clip: 'kick-spin', from: .06, hit: .53, to: 1.16, rate: 1.25, far: .98, much: 1.8, push: 3.9, shake: 1.3}
 };
 /** What comes after what, for whoever goes on pressing. */
 export const COMBOS = {hit: ['jab', 'cross', 'hook', 'round'], kick: ['front', 'side', 'round', 'spin']};

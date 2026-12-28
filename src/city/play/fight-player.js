@@ -3,7 +3,7 @@
 import {noise} from '../agent/noises.js';
 import {ID as BOSS, WIFE} from '../agent/who.js';
 import {keepBetween} from './gestures.js';
-import {Bout, Health, meets, meetsLine, MOVES, pick, Pistol} from './fight.js';
+import {Bout, Health, meets, meetsLine, pick, Pistol} from './fight.js';
 import {brave, Brawl} from './fight-crowd.js';
 import {FightHud} from './fight-hud.js';
 import {Rag} from './fight-rag.js';
@@ -11,7 +11,7 @@ import {InHand, Show} from './fight-show.js';
 
 const HOLY = 34; // metres around the mosque where nobody strikes anybody
 const CLIPS = ['fight-stance', 'punch', 'punch-cross', 'kick-front', 'kick-side', 'kick-roundhouse', 'kick-spin', 'hurt', 'roll', 'shield', 'point', 'sleep', 'burpees'];
-const FRAME = {far: 3.5, high: 1.5, side: .34, fov: 55, swing: 0}, AIM = {far: 1.55, high: 1.6, side: .52, fov: 45, swing: 0}, LOW = {far: 3.6, high: .9, side: 0, fov: 52, swing: 0};
+const FRAME = {far: 3.5, high: 1.5, side: .34, fov: 55, swing: 0}, AIM = {far: 1.7, high: 1.58, side: 0, fov: 46, swing: 0}, LEFT = .64, LOW = {far: 3.6, high: .9, side: 0, fov: 52, swing: 0};
 const ROLL = {from: .12, to: 1.4, rate: 1.4, fast: 4.3}, ARM = [1, 1.15], TENSE = 4, LIES = 3.1, GUARD = .18; // seconds that the fists stay up afterwards, that one lies there; share of a blow that gets through
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), far = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -76,13 +76,14 @@ export class Fight {
   }
 
   /** On the spot or a step to somewhere, turned to `face`, with walls, people and the ground as always. vx, vz: metres a second. */
-  stand(dt, {face = null, vx = 0, vz = 0, soft = 13, frame = FRAME, legs = 0} = {}) {
+  stand(dt, {face = null, vx = 0, vz = 0, soft = 13, frame = FRAME, legs = 0, aside = 0} = {}) {
     const {play} = this, {walker, body, view} = play, {at} = walker; walker.among = play.around; walker.update(dt, null, 0);
     let by = 0; if (face !== null) { const off = wrap(face - walker.heading); by = clamp(off * (1 - Math.exp(-soft * dt)), -14 * dt, 14 * dt); walker.heading = wrap(walker.heading + by); }
     const s = this.shove; if (s) { vx += s.x; vz += s.z; const k = Math.exp(-5 * dt); s.x *= k; s.z *= k; if (Math.hypot(s.x, s.z) < .1) this.shove = null; }
     if (vx || vz) walker.solids.move(at, vx * dt, vz * dt, walker.shape);
     play.mode.rest = 0; body.mover.go(legs, legs && dt ? by / dt : 0); body.place(at.x, at.y, at.z, walker.heading); play.gazeTo(dt, walker.heading, false);
-    view.follow(at, walker.heading, {...(frame ?? FRAME), eyes: play.eyes}, dt); return true;
+    if (aside) { const c = Math.cos(view.around), s = -Math.sin(view.around), y = at.y + 1.4, free = this.city.solids.ray({...at, y}, {x: at.x + c * (aside + .3), y, z: at.z + s * (aside + .3)}), by = Math.max(0, free * (aside + .3) - .3); view.follow({x: at.x + c * by, y: at.y, z: at.z + s * by}, walker.heading, {...frame, eyes: play.eyes}, dt); } // over the left shoulder: the pistol is in that hand
+    else view.follow(at, walker.heading, {...(frame ?? FRAME), eyes: play.eyes}, dt); return true;
   }
 
   /** A movement of the whole body, from one second of it on; it goes over into the next one without a stop in between. */
@@ -115,7 +116,7 @@ export class Fight {
   hit() {
     const {bout: {move}, target, play: {walker: {at, heading}}} = this; if (target) this.follow(target);
     const met = target && meets(move, target, at, heading) ? target : pick(this.others(2).filter(o => meets(move, o, at, heading)), at, heading, 2);
-    if (met) this.lands(met, move.much, move.push, move.shake, move.clip.startsWith('kick') ? 1.15 : 1.4);
+    if (met) this.lands(met, move.much, move.push, move.shake, move.clip.startsWith('kick') ? 1.12 : 1.32);
   }
   end() { if (this.light) { this.light.goal = 0; this.light.fade = .25; this.light = null; return; } if (!this.bout.wish) this.stance(); this.layer = null; }
 
@@ -132,9 +133,8 @@ export class Fight {
   }
   /** Those who see it run; a few come and hit back. */
   stir(victim, r) {
-    const {city: {people: {passers}, solids, clock}, play: {walker: {at}}} = this, eye = {x: at.x, y: at.y + 1.5, z: at.z};
+    const {city: {people: {passers}, solids}, play: {walker: {at}}} = this, eye = {x: at.x, y: at.y + 1.5, z: at.z};
     for (const p of [...passers.people]) { const d = far(p, at); if (p === victim || d > r || p.doing === 'brawl' || p.brawl || d > 6 && solids.ray(eye, {x: p.x, y: p.y + 1.4, z: p.z}) < .97) continue; if (r < 20 && d < 9 && p.doing !== 'flee' && brave(p) && this.angers(p)) continue; passers.scare(p, at, 7 + p.id % 6); }
-    void clock;
   }
   angers(p) {
     const {people: {passers}} = this.city; this.brawl ??= new Brawl(passers, {at: this.play.walker.at, open: () => this.on && !this.out && !this.holy(this.play.at), struck: (from, blow) => this.struck(blow.much, from)});
@@ -151,7 +151,7 @@ export class Fight {
     const over = this.health.hurt(much * (held ? GUARD : 1)); this.hud?.hurt(held);
     if (over) { this.fall({x: way.x * 2.4, z: way.z * 2.4}); return true; }
     if (!held && body?.mover && !this.bout.now) { const {mover} = body; body.tilt = -.55; if (mover.clip('hurt')) { this.put('hurt', 0, 1, .07); this.reels = .38; } }
-    void play; return true;
+    return true;
   }
   /** It was too much: down, the picture grey, and up again somewhere quiet. */
   fall(blow) {
@@ -178,7 +178,7 @@ export class Fight {
     this.stand(dt, {face, soft: 9, vx: way === null ? 0 : Math.sin(way) * fast, vz: way === null ? 0 : Math.cos(way) * fast, legs: way === null ? 0 : fast * (Math.cos(way - face) < -.2 ? -1 : 1)}); return true;
   }
   startRoll() {
-    const {play: {walker, view, keys}} = this; this.bout.stop(); this.light = null; const way = keys && Math.hypot(keys.x, keys.y) > .2 ? view.around + Math.atan2(-keys.x, keys.y) : walker.heading; this.roll = {time: ROLL.from, way}; this.layer = this.put('roll', ROLL.from, ROLL.rate, .09); this.noise('swing', walker.at); this.tense = Math.max(this.tense, 1.5);
+    const {play: {walker, view, keys}} = this; this.bout.stop(); this.light = null; const way = keys && Math.hypot(keys.x, keys.y) > .2 ? view.around + Math.atan2(-keys.x, keys.y) : /* past whoever stands in the way */ walker.heading + (pick(this.others(3), walker.at, walker.heading, 2.6, 1.2) ? 1.6 : 0); this.roll = {time: ROLL.from, way}; this.layer = this.put('roll', ROLL.from, ROLL.rate, .09); this.noise('swing', walker.at); this.tense = Math.max(this.tense, 1.5);
   }
   rolls(dt) {
     const r = this.roll; r.time += dt * ROLL.rate; const v = r.time < 1.12 ? ROLL.fast : ROLL.fast * Math.max(0, 1 - (r.time - 1.12) / .2) * .5; this.layer.time = r.time; this.layer.rate = 0;
@@ -190,13 +190,17 @@ export class Fight {
   aim(dt, keys) {
     const {play, play: {body, body: {mover}, walker, view, paces}, pistol} = this, way = Math.hypot(keys.x, keys.y) > .05 ? view.around + Math.atan2(-keys.x, keys.y) : null, fast = way === null ? 0 : paces.walk * .85; this.bout.stop(); this.light = null; this.tense = Math.max(this.tense, .5);
     if (mover.state === 'act') mover.stop();
+    if (!this.arm) { this.eyes(); view.passing = true; }
     if (!this.arm || !mover.over.includes(this.arm)) { if (!mover.clip('point')) { body.learn(['point']); return false; } mover.quiet(); mover.over.push(this.arm = {id: 'point', mask: 'left', time: .5, weight: 0, goal: 1, fade: .14}); this.tells('aim', 1e9); }
+    const {turns} = this; if (turns && (turns.left -= dt) > 0) { const k = 1 - Math.exp(-14 * dt); view.up += (turns.up - view.up) * k; if (turns.to !== null) view.around += wrap(turns.to - view.around) * k; }
     this.sway += dt; keepBetween(this.arm, ARM, this.sway * 1.6 - Math.PI / 2);
-    this.stand(dt, {face: view.around, soft: 16, frame: AIM, vx: way === null ? 0 : Math.sin(way) * fast, vz: way === null ? 0 : Math.cos(way) * fast, legs: way === null ? 0 : fast * (Math.cos(way - view.around) < -.2 ? -1 : 1)});
+    this.stand(dt, {face: view.around, soft: 16, frame: AIM, aside: LEFT, vx: way === null ? 0 : Math.sin(way) * fast, vz: way === null ? 0 : Math.cos(way) * fast, legs: way === null ? 0 : fast * (Math.cos(way - view.around) < -.2 ? -1 : 1)});
     this.sight = this.sights();
     if (this.fires > 0) { this.fires -= dt; if (this.arm.weight > .8 && Math.abs(wrap(view.around - walker.heading)) < .25) { if (this.holy(walker.at)) this.fires = 0; else if (pistol.shoot()) { this.fires = 0; this.shot(); } else if (!pistol.loaded && pistol.busy <= 0) { this.fires = 0; if (!pistol.reload()) this.noise('click', walker.at); else this.noise('load', walker.at); } } }
-    void play; return true;
+    return true;
   }
+  /** On taking aim one looks straight ahead, and at somebody who is nearly in the middle anyway. */
+  eyes() { const {play: {view, walker: {at}}} = this, foe = pick(this.others(30), at, view.around, 30, .5), d = foe ? far(foe, at) : 0; this.turns = foe ? {left: .3, to: Math.atan2(foe.x - at.x, foe.z - at.z) + Math.atan2(LEFT, d + 1.7) * -1, up: Math.atan2(at.y + 1.58 - foe.y - 1.15, d + 1.7)} : {left: .3, to: null, up: .02}; }
   /** What the cross in the middle of the picture is on: {x, y, z, one: somebody or null, wall: which way it looks, or null}. */
   sights() {
     const {city: {camera, solids, plan}, play: {walker: {at}}} = this, a = camera.position, e = camera.matrixWorld.elements, d = {x: -e[8], y: -e[9], z: -e[10]}, skip = Math.max(0, (at.x - a.x) * d.x + (at.y + 1.3 - a.y) * d.y + (at.z - a.z) * d.z + .3), LONG = 90, start = {x: a.x + d.x * skip, y: a.y + d.y * skip, z: a.z + d.z * skip};
@@ -214,7 +218,7 @@ export class Fight {
     if (clear) { show.shot(from, to, sight.wall); if (sight.one) { this.lands(sight.one, sight.y - sight.one.y > 1.45 ? 3 : 2, 2.6, .3, sight.y - sight.one.y, 'gun'); this.hud?.met(); } } else show.shot(from, to, null);
     this.stir(sight.one?.p ?? null, 34);
   }
-  lower() { if (this.arm) { this.arm.goal = 0; this.arm.fade = .25; this.arm = null; this.sight = null; if (this.play.doing?.i === 'aim') this.play.doing = null; } }
+  lower() { if (this.arm) { this.arm.goal = 0; this.arm.fade = .25; this.arm = null; this.play.view.passing = true; this.sight = null; if (this.play.doing?.i === 'aim') this.play.doing = null; } }
 
   // ---- once a frame, whatever the player does
 
@@ -239,4 +243,3 @@ export class Fight {
   }
   dispose() { this.away.abort(); this.hud?.dispose(); this.show.dispose(); this.gun.dispose(); }
 }
-export {MOVES};

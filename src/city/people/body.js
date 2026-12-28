@@ -14,7 +14,7 @@ import {Mover} from './mover.js';
 
 const SIDE = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), Q = new THREE.Quaternion(), HEAD = new THREE.Quaternion(), dot4 = (a, b, i) => a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3];
 const EDGE = .2, SLIM = .86, PRESS = .012; // metres from the middle of a seat to its front edge; how thick a thigh is there, compared with above the seat; how far the edge presses in
-const FURNITURE = new Set(['chair', 'table', 'wheel', 'stool', 'door', 'button']); // the city has its own
+const FURNITURE = new Set(['chair', 'table', 'wheel', 'stool', 'door', 'button', 'shield', 'sword']); // the city has its own; and nobody blocks a blow with more than their arms
 
 /** Plays the tracks of a Mover on the engine's 64 joints. Everything after the pose (breath, contact with the ground, twist) is the engine's own. */
 export class Strider extends Player {

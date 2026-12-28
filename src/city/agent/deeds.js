@@ -140,7 +140,7 @@ export class Deeds {
   *lies() {
     const {body, boss} = this; body.words.length = 0; body.play('lies'); yield* body.wait(.55); boss.noise('fall', body.at); yield* body.wait(7.5);
     const own = boss.rag, lies = own?.rag.lies; if (lies) { body.walker.put(lies.x, lies.z, lies.heading, body.at.y + .3); }
-    body.play('rises'); yield* body.wait(.3); own?.rag.rise(); yield* body.wait(.75); if (own && own.person.rag === own.rag) own.person.rag = null; boss.rag = null; body.play(null); boss.fallen = false; boss.hp = 6;
+    body.play('rises'); yield* body.wait(.3); own?.rag.rise(); yield* body.wait(.52); if (own && own.person.rag === own.rag) own.person.rag = null; boss.rag = null; body.play(null); boss.fallen = false; boss.hp = 6;
     yield* body.turn(() => boss.city.play?.at); body.say(boss.line('scare')); yield* body.act('threat', 1.2, () => boss.city.play?.at);
     if (boss.random() < .6) boss.plan.unshift({do: 'punch', who: 'player'});
     return yes('Got up again', 'نهضت من جديد');

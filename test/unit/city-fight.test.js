@@ -14,7 +14,7 @@ test('a blow lands at its moment and not when the key is pressed', () => {
   const bout = new Bout(); bout.press('hit'); const seen = run(bout, 1.2), at = name => seen.find(([e]) => e === name)?.[1], {jab} = MOVES;
   assert.deepEqual(seen.map(([e]) => e), ['start', 'hit', 'end']);
   assert.ok(Math.abs(at('hit') - (jab.hit - jab.from) / jab.rate) < .04 && at('hit') > .15, `${at('hit')}`);
-  for (const m of Object.values(MOVES)) assert.ok(m.from < m.hit && m.hit < m.to && (m.hit - m.from) / m.rate < .45 && m.far > .9, m.clip);
+  for (const m of Object.values(MOVES)) assert.ok(m.from < m.hit && m.hit < m.to && (m.hit - m.from) / m.rate < .45 && m.far > .7 && m.far < 1.1, m.clip);
 });
 
 test('whoever goes on pressing gets a combination, and it begins anew after a pause', () => {

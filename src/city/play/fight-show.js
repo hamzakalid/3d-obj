@@ -18,7 +18,7 @@ export class Show {
     const c = uv().sub(.5).mul(2), q = c.add(vec2(sin(c.y.mul(3.1).add(puff.y.mul(9))), sin(c.x.mul(2.7).add(puff.y.mul(17)))).mul(.24)), soft = q.dot(q).oneMinus().clamp(0, 1).pow(1.5), star = float(.09).div(c.x.abs().add(.05).mul(c.y.abs().add(.05)).mul(14).add(.09)).mul(c.dot(c).oneMinus().clamp(0, 1)); // dust, or a flash with four rays
     m.colorNode = vec4(mix(vec3(.66, .61, .53), vec3(1, .95, .8), puff.z), mix(soft, star.add(soft.pow(6).mul(.5)), puff.z).mul(puff.x)); m.emissiveNode = vec3(1, .86, .55).mul(puff.z).mul(1.6);
     this.mesh = Object.assign(new THREE.Mesh(g, m), {name: 'fight', frustumCulled: false, visible: false, renderOrder: 4});
-    this.tracer = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(.012, .012, 1), new THREE.MeshBasicMaterial({color: 0xffe3ad, transparent: true, opacity: .75, depthWrite: false})), {visible: false, frustumCulled: false});
+    this.tracer = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(.007, .007, 1), new THREE.MeshBasicMaterial({color: 0xffe3ad, transparent: true, opacity: .55, depthWrite: false, blending: THREE.AdditiveBlending})), {visible: false, frustumCulled: false});
     const chip = new THREE.CircleGeometry(.05, 9), at = chip.attributes.position, colors = new Float32Array(at.count * 3); for (let i = 0; i < at.count; i++) { const r = Math.hypot(at.getX(i), at.getY(i)); if (r > .01) at.setXY(i, at.getX(i) * (.7 + .4 * Math.sin(i * 7.3) ** 2), at.getY(i) * (.7 + .4 * Math.sin(i * 7.3) ** 2)); colors.fill(r > .01 ? .4 : .03, i * 3, i * 3 + 3); }
     chip.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     this.marks = Object.assign(new THREE.InstancedMesh(chip, new THREE.MeshLambertMaterial({vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, side: THREE.DoubleSide}), MARKS), {count: 0, visible: false, frustumCulled: false});
@@ -37,7 +37,7 @@ export class Show {
   /** A shot from a to b; mark: which way the wall there looks, or null. */
   shot(a, b, mark) {
     this.make(); const {tracer, marks} = this; A.set(a.x, a.y, a.z); B.set(b.x, b.y, b.z); const l = A.distanceTo(B); tracer.position.lerpVectors(A, B, .5); tracer.scale.z = Math.max(.1, l); tracer.lookAt(B); tracer.visible = true; this.line = LINE;
-    this.puff(a, {n: 2, size: .16, fast: .3, life: .45, up: .5}); if (!mark) return;
+    this.puff(a, {n: 1, size: .42, fast: 0, life: .07, light: 1, up: 0}); this.puff(a, {n: 2, size: .12, fast: .3, life: .45, up: .5}); if (!mark) return;
     C.set(mark.x, mark.y, mark.z).normalize(); Q.setFromUnitVectors(A.set(0, 0, 1), C); R.setFromAxisAngle(A, Math.random() * 6.28); Q.multiply(R); marks.setMatrixAt(this.marked % MARKS, M.compose(B.addScaledVector(C, .012), Q, ONE.setScalar(.7 + Math.random() * .5))); this.marked++; marks.count = Math.min(MARKS, this.marked); marks.instanceMatrix.needsUpdate = true; marks.visible = true;
     this.puff(b, {n: 5, way: {x: mark.x * 1.2, z: mark.z * 1.2}, size: .2, fast: .5, life: .6, up: .4});
   }
@@ -58,16 +58,16 @@ export class Show {
 
 /** The pistol in the hand of the player's own person: it hangs on the bone of the hand, and while they aim it looks where they look. */
 export class InHand {
-  constructor() { Object.assign(this, {...pistolMesh(), turn: null, left: 0}); }
-  fire() { this.left = .06; }
+  constructor() { Object.assign(this, {...pistolMesh(), turn: null, kick: 0}); this.flash.visible = false; } // its flash is a puff of light, see shot()
+  fire() { this.kick = 1; }
   /** body: people/body.js; out: whether it is in the hand; to: the point they aim at, or null. */
   update(dt, body, out, to) {
-    const {group, flash} = this, {rig} = body?.human ?? {}, hand = rig?.byName.get('left_hand'), elbow = rig?.byName.get('left_elbow'); group.visible = Boolean(out && hand); this.left -= dt; flash.visible = this.left > 0; if (!group.visible) return;
+    const {group} = this, {rig} = body?.human ?? {}, hand = rig?.byName.get('left_hand'), elbow = rig?.byName.get('left_elbow'); group.visible = Boolean(out && hand); this.kick *= Math.exp(-16 * dt); if (!group.visible) return;
     if (group.parent !== hand) { hand.add(group); this.turn = null; }
     A.setFromMatrixPosition(hand.matrixWorld); B.setFromMatrixPosition(elbow.matrixWorld); C.subVectors(A, B).normalize(); Q.setFromRotationMatrix(hand.matrixWorld).invert();
     if (to || !this.turn) { const way = to ? B.set(to.x - A.x, to.y - A.y, to.z - A.z).normalize().lerp(C, .15) : C; M.lookAt(way, ONE.set(0, 0, 0), UP); (this.turn ??= new THREE.Quaternion()).setFromRotationMatrix(M).premultiply(Q); ONE.set(1, 1, 1); }
     group.quaternion.copy(this.turn); group.position.copy(C).multiplyScalar(.085).applyQuaternion(Q);
-    if (flash.visible) flash.rotation.set(Math.random() * 6, Math.random() * 6, 0);
+    if (this.kick > .02) group.rotateX(-.5 * this.kick);
   }
   /** Where a shot leaves it, in the world. */
   mouth(out = {}) { this.group.updateWorldMatrix(true, false); A.set(0, .035, .22).applyMatrix4(this.group.matrixWorld); return Object.assign(out, {x: A.x, y: A.y, z: A.z}); }
