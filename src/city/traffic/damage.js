@@ -2,7 +2,7 @@
 import {Handling} from './handling.js';
 
 export const DENTS = 5; // of one car
-const LEAST = 1.7, DEEP = .36, NEAR = .55; // metres a second from which a bump leaves something; metres of the deepest dent, and between two that count as one
+const LEAST = 1.7, DEEP = .3, NEAR = .55; // metres a second from which a bump leaves something; metres of the deepest dent, and between two that count as one
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /**

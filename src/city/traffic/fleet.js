@@ -130,20 +130,20 @@ export class Fleet {
       const set = sets.get(car.model), full = near < this.close && car.far < NEAR * (car.near ? SLACK : 1) && (car.seen || car.far < 14) && !(car.here < 1);
       car.near = full;
       if (full) {
-        if (wide) { car.matrix.toArray(wide.instanceMatrix.array, near * 16); wide.geometry.attributes.row.array[near] = set.model.row; }
+        if (wide) { car.matrix.toArray(wide.instanceMatrix.array, near * 16); this.harm.slim(car, wide.instanceMatrix.array, near * 16); wide.geometry.attributes.row.array[near] = set.model.row; }
         treads = this.whole(set, car, set.nears++, near++, treads);
       }
       else {
-        if (car.far < this.shade && shadows < shadowAt.count) { car.matrix.toArray(shadowAt.array, shadows * 16); row.array[shadows++] = set.model.row; }
+        if (car.far < this.shade && shadows < shadowAt.count) { car.matrix.toArray(shadowAt.array, shadows * 16); this.harm.slim(car, shadowAt.array, shadows * 16); row.array[shadows++] = set.model.row; }
         if (car.seen && set.fars < this.most) { const i = set.fars++; car.matrix.toArray(set.far.instanceMatrix.array, i * 16); dress(set.far.geometry.attributes, i, car, this.harm.row(car)); }
       }
       if (!car.seen) continue;
       if (dark < ground.instanceMatrix.count && !set.model.slim) { T.makeScale(set.model.size[0] + .5, 1, set.model.size[2] + .35).setPosition(0, .012, 0); M.multiplyMatrices(car.matrix, T).toArray(ground.instanceMatrix.array, dark++ * 16); }
       if (car.lamps.front > .1 && night > .25 && car.far < 110) for (const front of [true, false]) if (beams < light.instanceMatrix.count) {
-        const {size: [wide, , long]} = set.model, deep = front ? 15 : 4;
+        const {size: [wide, , long]} = set.model, deep = front ? car === first ? 21 : 15 : 4, own = car === first && front ? 2.1 : 1; // the player drives by them
         T.makeScale(wide * (front ? 3.1 : 1.7), 1, front ? deep : -deep).setPosition(0, .03, (front ? 1 : -1) * (long / 2 + deep / 2 - .1));
         M.multiplyMatrices(car.matrix, T).toArray(light.instanceMatrix.array, beams * 16);
-        light.geometry.attributes.glow.array.set(front ? [.17 * night, .155 * night, .12 * night, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
+        light.geometry.attributes.glow.array.set(front ? [.17 * night * own, .155 * night * own, .12 * night * own, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
       }
     }
     for (const s of sets.values()) { fill(s.far, s.fars); fill(s.solid, s.nears); fill(s.clear, s.nears); for (const w of s.wheels) fill(w.mesh, s.nears * w.of.length); }

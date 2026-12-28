@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {Solids} from '../../src/city/core/solids.js';
+import {crash, glass, gravel} from '../../src/city/sound/made.js';
+import {Crashes, dent, DENTS} from '../../src/city/traffic/damage.js';
+import {Handling} from '../../src/city/traffic/handling.js';
+import {Springs} from '../../src/city/traffic/springs.js';
+
+const SALOON = {long: 4.66, wide: 1.86, high: 1.44, front: 1.38, base: 2.7};
+/** Cars on a flat place, as traffic.js keeps them. */
+function place() {
+  const solids = new Solids(() => 0), traffic = {city: {solids}, cars: new Map(), dry: () => true, onFootBy: () => [], rock() {}, level(car) { car.dx = Math.sin(car.heading); car.dz = Math.cos(car.heading); }};
+  const crashes = traffic.crashes = new Crashes(traffic);
+  traffic.solid = (car, on) => { if (car.solid) { solids.remove(car.solid); car.solid = null; } if (on) { const {x, z, dx, dz, long, wide} = car; car.solid = solids.add({outline: [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([f, a]) => [x + dx * f * long / 2 + dz * a * wide / 2, z + dz * f * long / 2 - dx * a * wide / 2]), from: -1, to: 1.4}); crashes.arm(car); } };
+  const park = (id, x, z, heading) => { const car = {...SALOON, id, x, y: 0, z, heading, speed: 0, driver: null, lamps: {}, sway: {}}; traffic.level(car); traffic.cars.set(id, car); traffic.solid(car, true); return car; };
+  return {solids, traffic, crashes, park};
+}
+
+test('a parked car that is hit is pushed on, dented where it was hit, and stands still again', () => {
+  const {solids, traffic, crashes, park} = place(), other = park('a', 0, 14, 0), h = new Handling(solids, SALOON).put(0, 0, 0, 0), mine = {...SALOON, id: 'me', driver: 'me'}; traffic.cars.set('me', mine); h.speed = 15; let most = 0;
+  for (let t = 0; t < 6; t += 1 / 30) { h.update(1 / 30, {brake: h.hit ? 1 : 0}); most = Math.max(most, crashes.own(mine, h)); crashes.update(1 / 30); }
+  assert.ok(other.z > 15 && other.z < 30, `pushed to ${other.z}`); assert.equal(crashes.loose.size, 0); assert.ok(other.solid); assert.ok(most > 3);
+  assert.ok(other.harm.dents[0].z < -2 && other.harm.dents[0].dz > .8, 'its tail is pushed in'); assert.ok(mine.harm.dents[0].z > 2 && mine.harm.dents[0].dz < -.8, 'our nose too');
+  crashes.mend(other); assert.equal(other.harm, null);
+});
+
+test('dents stay few, on the car and not too deep', () => {
+  const car = {...SALOON}; let seed = 1; const rng = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  assert.equal(dent(car, {ahead: 2, aside: 0, nx: 0, nz: -1, force: 1}), null);
+  for (let i = 0; i < 200; i++) { const a = rng() * 6.3; dent(car, {ahead: rng() * 4 - 2, aside: rng() * 1.6 - .8, nx: Math.sin(a), nz: Math.cos(a), force: rng() * 25}); }
+  assert.equal(car.harm.dents.length, DENTS); assert.ok(car.harm.all <= 1);
+  for (const d of car.harm.dents) { assert.ok(Math.abs(d.x) <= .931 && Math.abs(d.z) <= 2.331 && d.deep <= .31, JSON.stringify(d)); assert.ok(Math.abs(d.x) > .92 || Math.abs(d.z) > 2.32, 'on its skin'); }
+});
+
+test('the body dives under the brakes, squats under gas, leans out of bends and comes to rest', () => {
+  const lean = (pull, push, feet = [0, 0, 0, 0]) => { const s = new Springs(SALOON), sway = {}; for (let i = 0; i < 120; i++) s.step(1 / 30, feet, pull, push, {y: 0, slope: 0, tilt: 0}, sway); return sway; };
+  const deg = 180 / Math.PI, dive = lean(-9.4, 0).pitch * deg, squat = lean(5, 0).pitch * deg, out = lean(0, 7).roll * deg;
+  assert.ok(dive > 1.2 && dive < 4, `${dive}`); assert.ok(squat < -.6 && squat > -3, `${squat}`); assert.ok(out > 1.5 && out < 5.5, `${out}`); // left up in a bend to the left
+  const s = new Springs(SALOON), sway = {}; let most = 0; for (let i = 0; i < 150; i++) { const up = i > 5 ? .14 : 0; s.step(1 / 30, [up, up, up, up], 0, 0, {y: up, slope: 0, tilt: 0}, sway); most = Math.max(most, Math.abs(sway.up)); } assert.ok(most > .02, `a kerb is felt: ${most}`); assert.ok(Math.abs(sway.up) < .002, 'and dies away');
+});
+
+test('made sounds are loud enough, never too loud, and die away', () => {
+  for (const make of [crash, glass, gravel]) for (const rate of [24000, 32000]) { const data = make(rate, 2), most = data.reduce((a, v) => Math.max(a, Math.abs(v)), 0); assert.ok(data.every(Number.isFinite) && most > .4 && most <= .91); if (make !== gravel) assert.ok(Math.abs(data.at(-1)) < .02); }
+});

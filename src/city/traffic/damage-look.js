@@ -1,7 +1,7 @@
 // Shows dents, hanging bumpers, cracked glass and dead lamps on the cars that fleet.js draws. What each hurt car has is one row of a small picture that the shaders read;
 // cars without harm have no row and cost nothing but one question a corner.
 import * as THREE from 'three/webgpu';
-import {abs, atan, attribute, cross, float, floor, Fn, fract, If, int, ivec2, length, Loop, max, min, mix, normalFlat, normalView, positionGeometry, positionLocal, sin, smoothstep, step, textureLoad, varyingProperty, vec2, vec3} from 'three/tsl';
+import {abs, atan, attribute, cameraPosition, cross, float, floor, Fn, fract, fwidth, If, int, ivec2, length, Loop, max, min, mix, normalFlat, normalize, normalView, positionGeometry, positionLocal, positionWorld, sin, smoothstep, step, textureLoad, varyingProperty, vec2, vec3} from 'three/tsl';
 import {DENTS} from './damage.js';
 
 const ROWS = 24, WIDE = DENTS * 2 + 3; // row 0 stays empty. Two dots for each dent (where, how wide | which way, how deep), then the car's own x and z in the world, then glass and bumpers
@@ -22,6 +22,8 @@ export class DamageLook {
     this.map.needsUpdate = true;
     return n;
   }
+  /** The plain shape that throws the shadow of a dented car is smaller, or it would lie before the dents. */
+  slim(car, array, at) { if (car.harm) for (const k of [0, 1, 2, 8, 9, 10]) array[at + k] *= .84; }
   forget(car) { const n = this.rows.indexOf(car); if (n > 0) this.rows[n] = null; }
 
   /** Puts the harm on a material of fleet.js. glass: it is the one for panes. */
@@ -52,6 +54,7 @@ export class DamageLook {
       const torn = smoothstep(.3, .8, hurt.add(sin(positionGeometry.x.mul(61).add(positionGeometry.y.mul(83))).mul(sin(positionGeometry.z.mul(71))).mul(.16))).mul(step(.02, hurt)), tone = m.colorNode;
       m.normalNode = mix(m.normalNode ?? normalView, normalFlat, smoothstep(.08, .4, hurt).mul(.85)).normalize(); // folded metal has edges
       m.colorNode = mix(tone, tone.mul(.35).add(vec3(.05, .052, .055)), torn.mul(.75)); m.roughnessNode = mix(m.roughnessNode, float(.62), torn);
+      m.receivedShadowPositionNode = (m.receivedShadowPositionNode ?? positionWorld).add(normalize(cameraPosition.sub(positionWorld)).add(vec3(0, .6, 0)).mul(smoothstep(.02, .3, hurt)).mul(.11)); // folds do not throw stripes on themselves
       if (m.emissiveNode) m.emissiveNode = m.emissiveNode.mul(step(hurt, .42)); // the lamp behind it is dead
     }
     return m;
@@ -61,7 +64,8 @@ export class DamageLook {
 
 /** Lines that run out from where a pane was hit, and rings between them: 0..1 */
 function cracked(at, amount) {
-  const p = vec2(at.x.sub(at.x.sign().mul(.28)), at.y.sub(1.08).add(at.z.mul(.12))), r = length(p).add(1e-3), a = atan(p.y, p.x).div(6.2832).add(.5), lot = 11, kink = sin(r.mul(23)).mul(.05).add(sin(r.mul(61)).mul(.025));
-  const ray = abs(fract(a.mul(lot).add(kink.mul(3))).sub(.5)).mul(r).mul(6.2832 / lot), line = smoothstep(.0055, .0015, ray), cell = floor(a.mul(lot).add(kink.mul(3)).add(.5)), ring = abs(fract(r.mul(7).add(fract(cell.mul(.37)).mul(.6))).sub(.5)).div(7), rings = smoothstep(.0045, .001, ring).mul(step(r, .42)), heart = smoothstep(.1, .02, r).mul(.7);
-  return min(max(max(line, rings), heart), 1).mul(smoothstep(amount.mul(1.5), amount.mul(1.2), r)).mul(step(.05, amount));
+  const p = vec2(at.x.add(.22), at.y.sub(1.08).add(at.z.mul(.12))), r = length(p).add(1e-3), a = atan(p.y, p.x).div(6.2832).add(.5), lot = 13, kink = sin(r.mul(17)).mul(.09).add(sin(r.mul(47)).mul(.05)), thin = max(fwidth(at.y).add(fwidth(at.x)).mul(.6), .0016), wide = min(float(.0032).div(thin), 1);
+  const turn = a.mul(lot).add(kink), cell = floor(turn.add(.5)), luck = fract(sin(cell.mul(12.99)).mul(437.5)), ray = abs(fract(turn).sub(.5)).mul(r).mul(6.2832 / lot), line = smoothstep(thin.mul(1.4), thin.mul(.3), ray).mul(wide).mul(step(r, luck.mul(.8).add(.35)));
+  const ring = abs(fract(r.mul(5.5).add(luck.mul(.7))).sub(.5)).div(5.5), rings = smoothstep(thin.mul(1.3), thin.mul(.3), ring).mul(wide).mul(step(r, .5)).mul(step(.45, luck)), heart = smoothstep(.05, .01, r).mul(.5);
+  return min(max(max(line, rings), heart), 1).mul(.85).mul(smoothstep(amount.mul(1.6), amount.mul(1.2), r)).mul(step(.05, amount));
 }

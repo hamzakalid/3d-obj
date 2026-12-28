@@ -10,7 +10,7 @@ const any = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min
 export class Effects {
   constructor(city, traffic) {
     const most = MOST[city.level.id] ?? MOST.middle;
-    Object.assign(this, {city, traffic, most, puffs: new Puffs(most.puffs), bits: new Bits(most.bits), marks: new Marks(most.marks, STAYS), glows: new Glows(most.glows), whirls: new Whirls(most.whirls), lamps: new Map(), wind: [.5, .35]});
+    Object.assign(this, {city, traffic, most, puffs: new Puffs(most.puffs), bits: new Bits(most.bits), marks: new Marks(most.marks, STAYS), glows: new Glows(most.glows), whirls: new Whirls(most.whirls), lamps: new Map(), wind: [.5, .35], time: 0}); // time: of its own, for that of the players together is too large a number for a shader
     for (const p of this.pools) city.scene.add(p.mesh);
     for (const [id, m] of traffic.loaded.models) this.lamps.set(id, places(m.levels.far));
   }
@@ -18,11 +18,11 @@ export class Effects {
 
   update(dt) {
     const {city, traffic, most, marks, puffs, bits, glows, whirls} = this, {camera: {position: eye}, clock, world} = city, wet = world?.light?.wet?.value ?? 0, rain = Number(world?.weather?.rain) || 0, night = traffic.night;
-    const cold = clock.hour > 4.5 && clock.hour < 9.5 || clock.hour > 21, on = {wet: Math.max(wet, rain), cold, night, time: clock.time, eye};
+    const cold = clock.hour > 4.5 && clock.hour < 9.5 || clock.hour > 21, on = {wet: Math.max(wet, rain), cold, night, time: this.time += dt, eye};
     for (const car of traffic.moving) { const far = Math.hypot(car.x - eye.x, car.z - eye.z); if (far < most.reach) this.follow(car, dt, on, far); else car.trail = null; if (far < most.reach * 1.6 && !(car.here < .9)) this.shine(car, on, far); }
     for (const car of traffic.crashes.loose.keys()) if (!car.driver) this.follow(car, dt, on, 10);
     for (const car of traffic.crashes.hurt) if (car.harm?.all > .5 && Math.hypot(car.x - eye.x, car.z - eye.z) < most.reach) this.fume(car, dt);
-    puffs.update(dt, this.wind); bits.update(dt); marks.update(clock.time); glows.flush(); whirls.flush();
+    puffs.update(dt, this.wind); bits.update(dt); marks.update(this.time); glows.flush(); whirls.flush();
   }
 
   /** The wheels of one car. */
@@ -46,14 +46,14 @@ export class Effects {
       const puff = (rate, make) => { if (Math.random() < rate * much * dt) this.puffs.add({x: x + any(-.12, .12), y: y + .12, z: z + any(-.12, .12), floor: y, ...make}); };
       if (!soft && slip > .3 && wet < .6) puff(slip * (slips.spin ? 30 : 20), {vx: vx * .28 + any(-.7, .7), vy: any(.3, .9), vz: vz * .28 + any(-.7, .7), size: any(.35, .6), grows: any(1.5, 2.6), life: any(1, 2.1), dense: .34 + slip * .34, rises: .35, color: SMOKE});
       if (soft && fast > 2.5) puff(clamp(fast * .9, 0, 13) * (1 + slip), {vx: vx * .3 + any(-.6, .6), vy: any(.5, 1.3), vz: vz * .3 + any(-.6, .6), size: any(.3, .5), grows: any(1.2, 2.3), life: any(.9, 1.9), dense: t.ground === 'sand' ? .42 : .24, rises: -.2, color: t.ground === 'sand' ? SAND : EARTH});
-      if (!soft && wet > .25 && fast > 4) puff(clamp(fast * 1.1, 0, 20) * wet, {vx: vx * .45 + any(-.6, .6), vy: any(.8, 1.9) * Math.min(1.3, fast / 11), vz: vz * .45 + any(-.6, .6), size: any(.25, .4), grows: any(1.6, 2.6), life: any(.35, .8), dense: .26, rises: -3, color: SPRAY});
+      if (!soft && wet > .25 && fast > 4) puff(clamp(fast * 1.7, 0, 30) * wet, {vx: vx * .45 + any(-.6, .6), vy: any(.8, 1.9) * Math.min(1.3, fast / 11), vz: vz * .45 + any(-.6, .6), size: any(.16, .34), grows: any(1.9, 3.2), life: any(.25, .6), dense: .13, rises: -3, color: SPRAY});
       // Spokes run into each other.
       const turns = fast / (radius || .3); if (car.near && turns > 14 && far < 26 && !(f < 0 && car.slips?.rear > .8)) this.whirls.add([x + m[0] * out * .125, y + radius, z + m[2] * out * .125], radius, [m[0] * out, m[1] * out, m[2] * out], .3, clamp((turns - 14) / 26, 0, .82));
     });
     // Steam from the pipe: in the cold, and for a moment after the engine has started.
     if (!car.lane && time - t.since < 3 || cold && Math.abs(car.speed) < 9) { const a = -car.wide * .3, f = -car.long / 2 - .05; if (Math.random() < (time - t.since < 1 ? 14 : 5) * much * dt) this.puffs.add({x: m[0] * a + m[8] * f + m[12], y: m[13] + .32, z: m[2] * a + m[10] * f + m[14], vx: vx * .5 - car.dx * 1.1, vy: .1, vz: vz * .5 - car.dz * 1.1, size: .14, grows: .55, life: any(.8, 1.5), dense: .2, rises: .35, color: STEAM}); }
   }
-  edge(x, y, z, vx, vz, much, radius) { const l = Math.hypot(vx, vz) || 1, w = .075 + radius * .1; return {x, y: y + .028, z, sx: vz / l * w, sz: -vx / l * w, much}; }
+  edge(x, y, z, vx, vz, much, radius) { const l = Math.hypot(vx, vz) || 1, w = .075 + radius * .1; return {x, y: y + .05, z, sx: vz / l * w, sz: -vx / l * w, much}; }
 
   /** Smoke out of a bonnet that has had too much. */
   fume(car, dt) {
@@ -63,7 +63,7 @@ export class Effects {
 
   /** Brake lights, indicators, lamps for reversing and head lights, as they shine into the eye. */
   shine(car, {night, eye}, far) {
-    const lamps = this.lamps.get(car.model), {front, back, turn, reverse} = car.lamps, m = car.matrix.elements, ex = eye.x - car.x, ez = eye.z - car.z, l = Math.hypot(ex, ez) || 1, facing = (ex * car.dx + ez * car.dz) / l, dim = 1.15 - .15 * night;
+    const lamps = this.lamps.get(car.model), {front, back, turn, reverse} = car.lamps, m = car.matrix.elements, ex = eye.x - car.x, ez = eye.z - car.z, l = Math.hypot(ex, ez) || 1, facing = (ex * car.dx + ez * car.dz) / l, dim = 1.2 - .72 * night;
     const put = (list, look, color, size, bright) => { if (look <= .05 || !list) return; for (const [x, y, z] of list) { if (car.harm?.dents.some(d => d.deep > .1 && Math.hypot(d.x - x, d.z - z) < d.r * .75)) continue; this.glows.add(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14], size * (1 + far * .012), color, bright * Math.min(1, look * 2)); } };
     if (facing < 0) { if (car.brake) put(lamps.back, 1, RED, .95, dim * 1.5); else if (night > .3) put(lamps.back, back, RED, .3, .35); put(lamps.reverse, reverse, WHITE, .4, dim * .7); }
     else if (night > .25) put(lamps.front, front, WHITE, .75 + facing * .5, night * (.35 + .65 * facing));

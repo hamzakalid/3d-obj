@@ -148,19 +148,20 @@ export class Handling {
     let clear = false;
     for (let again = 0; again < 10 && !clear; again++) {
       clear = true;
-      const dx = Math.sin(this.heading), dz = Math.cos(this.heading); let deepest = 1e-4, nx = 0, nz = 0, lx = 0, lz = 0;
+      const dx = Math.sin(this.heading), dz = Math.cos(this.heading); let deepest = 1e-4, nx = 0, nz = 0, lx = 0, lz = 0, round = 0;
       for (const [aside, ahead, r] of pieces) {
         const ox = dx * ahead + dz * aside, oz = dz * ahead - dx * aside; P.x = this.x + ox; P.z = this.z + oz; P.y = this.y;
         solids.move(P, 0, 0, {r, tall: high, step: STEP});
         let px = P.x - this.x - ox, pz = P.z - this.z - oz, deep = Math.hypot(px, pz);
         if (deep <= 1e-4 && r === ROOM && !this.dry(this.x + ox, this.z + oz)) { const way = this.ashore(this.x + ox, this.z + oz); px = way[0] * .12; pz = way[1] * .12; deep = Math.hypot(px, pz); }
-        if (deep > deepest) { deepest = deep; nx = px / deep; nz = pz / deep; lx = ox; lz = oz; }
+        if (deep > deepest) { deepest = deep; nx = px / deep; nz = pz / deep; lx = ox; lz = oz; round = r; }
       }
-      const post = this.pierced(dx, dz); if (post && post.deep > deepest) { ({nx, nz, lx, lz} = post); deepest = post.deep; }
+      const post = this.pierced(dx, dz); if (post && post.deep > deepest) { ({nx, nz, lx, lz} = post); deepest = post.deep; round = 0; }
       if (!nx && !nz) break;
       clear = false;
       const arm = lz * nx - lx * nz, share = 1 / (1 + arm * arm / heavy); // part of the push turns the car, the rest moves it
       this.x += nx * deepest * share; this.z += nz * deepest * share; this.heading += clamp(deepest * share * arm / heavy, -.05, .05);
+      lx -= nx * round; lz -= nz * round; // where they touch
       const other = this.meets(this.x + lx, this.z + lz), theirs = other?.speeds?.() ?? STILL, ratio = other ? this.mass / other.mass : 0;
       const vx = dx * this.speed + dz * this.side, vz = dz * this.speed - dx * this.side, into = -((vx - theirs.x) * nx + (vz - theirs.z) * nz);
       if (into > 0) {
@@ -175,7 +176,7 @@ export class Handling {
     if (!clear && this.inside()) { const {good} = this; Object.assign(this, good); this.speed *= -.2; this.side = this.spin = 0; } else this.good = {x: this.x, z: this.z, heading: this.heading};
   }
   /** What can be moved at a place that was touched. */
-  meets(x, z) { let one = null; this.solids.near(x - .75, z - .75, x + .75, z + .75, s => { if (!s.strike) return false; one = s; return true; }); return one; }
+  meets(x, z) { let one = null; this.solids.near(x - .3, z - .3, x + .3, z + .3, s => { if (!s.strike) return false; one = s; return true; }); return one; }
   /** The deepest thing between the round pieces: posts, trunks and the corners of walls. */
   pierced(dx, dz) {
     const {solids, size: {long, wide, high}, y} = this, reach = Math.hypot(long, wide) / 2; let best = null;

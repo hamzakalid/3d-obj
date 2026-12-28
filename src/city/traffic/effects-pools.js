@@ -110,7 +110,7 @@ export class Marks {
     const g = new THREE.BufferGeometry(), index = [], at = this.at = new THREE.BufferAttribute(new Float32Array(most * 12), 3).setUsage(THREE.DynamicDrawUsage), ink = this.ink = new THREE.BufferAttribute(new Float32Array(most * 16), 4).setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < most; i++) { const o = i * 4; index.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
     g.setAttribute('position', at); g.setAttribute('ink', ink); g.setIndex(index); g.setDrawRange(0, 0);
-    const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -90, name: 'marks of tyres'}), k = varying(attribute('ink', 'vec4')), across = k.x.abs(); this.now = uniform(0);
+    const m = new THREE.MeshBasicNodeMaterial({transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -250, name: 'marks of tyres'}), k = varying(attribute('ink', 'vec4')), across = k.x.abs(); this.now = uniform(0);
     m.colorNode = vec3(.012, .011, .012); m.opacityNode = k.y.mul(smoothstep(1, .72, across)).mul(sin(k.x.mul(13)).mul(.16).add(.84)).mul(smoothstep(stays, stays * .35, this.now.sub(k.z)));
     Object.assign(this, {most, stays, n: 0, total: 0, last: -1e9, dirty: [], mesh: Object.assign(new THREE.Mesh(g, m), {name: 'marks of tyres', frustumCulled: false, visible: false, renderOrder: 1})});
   }
