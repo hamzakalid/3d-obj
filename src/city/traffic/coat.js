@@ -18,8 +18,8 @@ class Street extends THREE.Node {
     const flat = max(length(d.xz), .05), at = positionWorld.xz.add(d.xz.div(flat).mul(AWAY)), high = positionWorld.y.add(d.y.div(flat).mul(AWAY)), along = at.x.mul(.83).sub(at.y.mul(.71)), house = floor(along.div(7.5)), own = hash(vec2(house, 3.7));
     const up = d.y.div(flat).mul(AWAY), soft = blur.mul(13).add(.22), roof = own.x.mul(6.5).add(3.6), below = smoothstep(roof.add(soft), roof.sub(soft), up).mul(smoothstep(1.5, .7, d.y.abs().add(blur.mul(.3)))).toVar();
     const sharp = smoothstep(.34, .06, blur), window = smoothstep(.3, .36, abs(fract(along.div(2.5)).sub(.5))).oneMinus().mul(smoothstep(.28, .33, abs(fract(high.div(3.1)).sub(.5))).oneMinus());
-    const wall = light.street.mul(mix(vec3(.62, .56, .5), vec3(1.3, 1.22, 1.08), own.y)).mul(float(1).sub(window.mul(sharp).mul(.55))).add(vec3(1, .72, .4).mul(window.mul(sharp)).mul(step(.62, hash(vec2(floor(along.div(2.5)), floor(high.div(3.1)))).x)).mul(light.night).mul(.16));
-    const road = light.street.mul(.42).mul(mix(1, .75, smoothstep(0, -.6, d.y)));
+    const clear = sharp.mul(1.1).add(1), wall = light.street.mul(clear).mul(mix(vec3(.62, .56, .5), vec3(1.3, 1.22, 1.08), own.y)).mul(float(1).sub(window.mul(sharp).mul(.55))).add(vec3(1, .72, .4).mul(window.mul(sharp)).mul(step(.62, hash(vec2(floor(along.div(2.5)), floor(high.div(3.1)))).x)).mul(light.night).mul(.16));
+    const road = light.street.mul(clear).mul(.5).mul(mix(1, .75, smoothstep(0, -.6, d.y)));
     const lamps = smoothstep(.05, .012, abs(fract(along.div(11)).sub(.5)).mul(.9)).mul(smoothstep(.09, .03, abs(up.div(AWAY).sub(.42)))).mul(sharp).mul(light.night).mul(2.2);
     const sea = mix(vec3(lum(around)), around, mix(.36, .85, sharp)).mul(fill).mul(mix(skylight, 1.5, sharp)); // a mirror shows the sky as bright as the eye sees it
     return mix(mix(sea, wall, below), road, smoothstep(blur.mul(.35).add(.015), blur.mul(-.35).sub(.015), d.y)).add(vec3(1, .78, .5).mul(lamps));
@@ -53,8 +53,8 @@ export class Coat {
     const painted = stuff.z, kind = more.x, metallic = smoothstep(.4, .6, kind).mul(smoothstep(2.6, 2.4, kind)), pearl = smoothstep(1.4, 1.6, kind).mul(smoothstep(2.6, 2.4, kind)), matt = step(2.5, kind);
     const gap = mix(1, smoothstep(.12, .55, skin.r), painted), shiny = painted.mul(matt.oneMinus());
     // Flakes shimmer close by, and what lies in the paint is dark where one looks along it.
-    const fine = exp2(floor(log2(max(length(fwidth(p)), .0004).reciprocal()))), flake = close ? grain(floor(p.mul(fine).add(.5))).x.sub(.5).mul(mix(.2, .8, smoothstep(6, 1.2, far))).mul(metallic) : float(0), deep = mix(float(1), mix(.62, 1.12, facing), metallic);
-    const pale = mix(dress.rgb, mix(vec3(.62, .7, .95), vec3(1, .9, .82), facing), pearl.mul(mix(.42, .1, facing))), coat = pale.mul(deep).mul(flake.mul(.7).add(1));
+    const fine = exp2(floor(log2(max(length(fwidth(p)), .0004).reciprocal()))), flake = close ? grain(floor(p.mul(fine).add(.5))).x.sub(.5).mul(mix(.05, .7, smoothstep(3.5, .8, far))).mul(metallic) : float(0), deep = mix(float(1), mix(.62, 1.12, facing), metallic);
+    const pale = mix(dress.rgb, mix(vec3(.62, .7, .95), vec3(1, .9, .82), facing), pearl.mul(mix(.3, .06, facing))), coat = pale.mul(deep).mul(flake.mul(.7).add(1));
     // Dust and splashes: low down, behind the wheels, less where rain washes.
     const spots = this.patches(p, dress.r.add(dress.g.mul(3)).add(more.y)), outside = step(stuff.x, .74), low = smoothstep(.95, .12, p.y.add(spots.sub(.5).mul(.7))), dirt = low.mul(more.y).mul(outside).mul(mix(1, .5, wet)).mul(.62).add(more.y.mul(.05).mul(spots).mul(outside)).toVar();
     const color = mix(rgb, rgb.mul(coat), painted), dry = mix(color, vec3(.21, .17, .125).mul(mix(.75, 1.15, spots)), dirt);
@@ -63,7 +63,9 @@ export class Coat {
     m.roughnessNode = mix(mix(rough, .85, dirt), .16, wet.mul(outside).mul(.6));
     m.metalnessNode = mix(stuff.y, metallic.mul(lacquer ? .55 : .3), painted).mul(dirt.oneMinus());
     const lens = on(1).add(on(2)).add(on(3)).add(on(4)).add(on(6)).add(on(7));
-    if (lacquer) { m.clearcoatNode = max(shiny.mul(gap), lens).mul(dirt.mul(.9).oneMinus()); m.clearcoatRoughnessNode = mix(.035, .3, dirt); m.clearcoatNormalNode = normalView; }
+    if (lacquer) { // mirrors more than it does in nature where one looks straight at it, because the sky of a picture is never as bright as the real one
+      m.clearcoatNode = max(shiny.mul(gap), lens).mul(dirt.mul(.9).oneMinus()).mul(mix(1, 2.6, smoothstep(.12, .5, facing))); m.clearcoatRoughnessNode = mix(.035, .3, dirt); m.clearcoatNormalNode = normalView;
+    }
     if (lacquer) m.specularIntensityNode = mix(1, metallic.mul(.6).add(.2), shiny); // below lacquer the colour itself hardly shines
     if (close) m.normalNode = raised(gap.mul(painted).mul(.004), normalView);
     m.aoNode = mix(1, clamp(shade.g.mul(1.15), 0, 1).mul(mix(.35, 1, gap)), painted);
