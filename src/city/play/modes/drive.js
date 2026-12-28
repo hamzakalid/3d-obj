@@ -1,7 +1,10 @@
 // Behind the wheel: to the door, in, driving, and out again where there is room.
 import {Handling} from '../../traffic/handling.js';
+import {Springs} from '../../traffic/springs.js';
+import {Eye} from '../../traffic/eye.js';
+import {Victims} from '../../traffic/victims.js';
 
-const OUT = {en: 'Get out', ar: 'انزل'}, FRAME = {far: 6, high: 1.7, side: 0, fov: 58, swing: 2.6}, BEHIND = {far: 3.4, high: 1}, soft = (k, dt) => 1 - Math.exp(-k * dt), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const OUT = {en: 'Get out', ar: 'انزل'}, soft = (k, dt) => 1 - Math.exp(-k * dt);
 
 export const SMALL = {bend: .1, least: .84};
 /** Puts the player's person on a seat of a car; they are not to be seen before the movement for it is there. */
@@ -52,6 +55,8 @@ export class Drive {
     traffic.shared.take(car.id, this.since, city.party?.me ?? play.name);
     if (play.left?.i === car.id) play.left = null;
     this.handling = new Handling(city.solids, car, traffic.dry).put(car.x, car.y, car.z, car.heading);
+    this.handling.weak = car.harm?.all ?? 0; car.springs = new Springs(car); car.trail = null; this.eye = new Eye(traffic); this.victims = new Victims(this);
+    this.keyed = e => { if (e.code === 'KeyR' && !e.repeat && play.input.active && !e.target.closest?.('input, textarea')) this.wanted = true; }; globalThis.addEventListener?.('keydown', this.keyed);
     this.place(0); this.came = {...play.walker.at}; this.rode = 0;
     if (body?.mover) { body.mover.quiet(); body.mover.stop(); body.look = 0; }
     view.idle = 2; // the camera comes round behind the car at once
@@ -60,23 +65,48 @@ export class Drive {
 
   drive(dt, keys) {
     const {play, vehicle: car, traffic, handling: h} = this, {city, view} = play;
-    if ((this.quiet -= dt) <= 0) { this.quiet = .25; this.top = traffic.top(car.x, car.z); }
-    const leaving = this.asked > 0, hands = {gas: leaving ? 0 : keys.gas, brake: leaving ? 0 : keys.brake, x: keys.x, hand: leaving || keys.hand};
+    if ((this.quiet -= dt) <= 0) { this.quiet = .2; this.top = traffic.top(car.x, car.z); this.road = traffic.road(car); }
+    const leaving = this.asked > 0, hands = {gas: leaving ? 0 : keys.gas, brake: leaving ? 0 : keys.brake, x: this.eye.turned ? -keys.x : keys.x, hand: leaving || keys.hand};
     if (car.solid) traffic.solid(car, false); // it was one for people on foot
-    h.update(dt, hands, {top: this.top * (car.way.top ?? 1), people: this.about(traffic.walkers ?? [])});
-    Object.assign(car, {x: h.x, z: h.z, heading: h.heading, speed: h.speed, steer: h.steer, brake: hands.brake > .05 && h.speed > .3 || hands.hand || h.held ? 1 : 0, turn: 0});
+    const near = this.about(traffic.walkers ?? []), others = this.victims.meet(near, dt);
+    h.update(dt, hands, {top: this.top * (car.way.top ?? 1), people: others, road: this.road});
+    Object.assign(car, {x: h.x, z: h.z, heading: h.heading, speed: h.speed, steer: h.steer, brake: hands.brake > .05 && h.speed > .3 || hands.hand || h.held ? 1 : 0, turn: 0, slips: h.slips});
+    this.crash(traffic.crashes.own(car, h));
     this.place(dt);
-    traffic.rock(car, dt, h.pull, h.turning * h.speed);
-    traffic.lamps(car, traffic.night);
-    Object.assign(this.car, {speed: h.speed, gas: hands.gas, brake: car.brake, slip: Math.min(1, Math.abs(h.side) / 6)});
-    this.noises(keys, h, dt);
-    // The camera comes round behind the car by itself and sees more ahead the faster it goes.
-    const fast = Math.min(1, Math.abs(h.speed) / 25), k = Math.max(0, car.high - 1.45), back = h.speed < -.6; this.back = (this.back ?? 0) + (back - (this.back ?? 0)) * soft(back ? 1.8 : 1.1, dt); // backwards from farther off and higher, for there one has to see what is behind the car
-    if (view.kind === 'eyes') view.around += wrap(h.heading - (this.way ?? h.heading)); // one's own eyes turn with the car
-    this.way = h.heading;
-    const {came, spot} = this, near = (this.rode += dt) < .7 ? 1 - (this.rode / .7) ** 2 * (3 - 2 * this.rode / .7) : 0, at = near ? {x: spot.x + (came.x - spot.x) * near, y: spot.y, z: spot.z + (came.z - spot.z) * near} : spot; // from the door to the seat without a jump
-    view.follow(at, h.heading, {...FRAME, eyes: this.windscreen(), far: FRAME.far + (car.long - 4.4) * .9 + fast * 1.6 + k + this.back * BEHIND.far, high: FRAME.high + k * .9 + this.back * BEHIND.high, fov: FRAME.fov + fast * 9, swing: back ? .15 : (FRAME.swing + fast * 2.4) * Math.min(1, .3 + this.rode * .4)}, dt);
+    const wheels = car.spin; traffic.rock(car, dt, h.pull, h.push); car.springs.step(dt, car.feet, h.pull, h.push, car, car.sway);
+    if (h.locked) car.spin = wheels; else if (h.slips.spin > .3) car.spin += 9 * dt;
+    traffic.lamps(car, traffic.night); this.blink(dt, keys, h);
+    Object.assign(this.car, {speed: h.speed, gas: hands.gas, brake: car.brake, slip: Math.min(1, Math.max(h.slips.front * .9, h.slips.rear, h.slips.spin)), turns: h.turns, soft: this.road?.soft ? Math.min(1, Math.abs(h.speed) / 9) : 0, hurt: car.harm?.all ?? 0});
+    this.noises(keys, h, dt); this.garage(dt, h);
+    const {came, spot} = this, from = (this.rode += dt) < .7 ? 1 - (this.rode / .7) ** 2 * (3 - 2 * this.rode / .7) : 0, at = from ? {x: spot.x + (came.x - spot.x) * from, y: spot.y, z: spot.z + (came.z - spot.z) * from} : spot; // from the door to the seat without a jump
+    this.eye.follow(view, at, car, h, keys, this.rode, dt);
     if (leaving) { this.asked += dt; if (Math.abs(h.speed) < .35 || this.asked > 4) { this.asked = 0; this.exit = traffic.beside(car); if (this.exit) play.go('walk'); } }
+  }
+
+  /** It banged: heard, seen and felt by how hard. */
+  crash(force) {
+    if (!(force > 1.2)) return;
+    const {play: {city}, traffic, vehicle: car, handling: {blow}} = this;
+    if (this.bumped > 0 && force < this.loudest * 1.3) return;
+    this.bumped = .3; this.loudest = force; this.eye.hit(force);
+    city.tell('sound', force > 3.2 ? {id: 'crash', at: car.at, volume: Math.min(1.3, .25 + force / 11), rate: 1.12 - Math.min(.3, force * .02)} : {id: 'bump', at: car.at, volume: Math.min(1, force / 8)});
+    if (force > 5.5) city.tell('sound', {id: 'glass', at: car.at, volume: Math.min(1, force / 13)});
+    if (force > 2.2) traffic.effects.crash(car, blow);
+  }
+
+  /** Whoever steers far to one side while hardly moving wants to turn off. */
+  blink(dt, keys, h) {
+    const {vehicle: car, play: {city: {clock}}} = this, slow = Math.abs(h.speed) < 9 && Math.abs(keys.x) > .6; this.aside = slow ? (this.aside ?? 0) + dt : 0;
+    if (this.aside > .35) this.signs = {way: -Math.sign(keys.x), left: 1}; else if (this.signs) { this.signs.left -= dt; if (this.signs.left < 0) this.signs = null; }
+    car.lamps.turn = this.signs && clock.time % .8 < .42 ? this.signs.way : 0;
+  }
+
+  /** Repaired with R while it stands, by itself when it has stood for a while, and in the end also on the way. */
+  garage(dt, h) {
+    const {vehicle: car, traffic, play: {city}} = this; if (!car.harm) { this.wanted = false; this.stood = 0; return; }
+    this.stood = Math.abs(h.speed) < .4 ? (this.stood ?? 0) + dt : 0; car.harm.felt = h.hit > 1.5 ? 0 : (car.harm.felt ?? 0) + dt;
+    if (this.wanted && this.stood > .3 || this.stood > 12 || car.harm.felt > 150) { traffic.crashes.mend(car); h.weak = h.bias = 0; city.tell('sound', {id: 'car_door_close', at: car.at, volume: .6}); city.tell('sound', {id: 'chime_found', at: car.at, volume: .7}); }
+    this.wanted = false;
   }
 
   /** The car and whoever sits in it, where the wheels have come to. */
@@ -89,9 +119,6 @@ export class Drive {
     body.look += (Math.max(-.5, Math.min(.5, car.steer * 1.1)) - body.look) * soft(4, dt || 1);
   }
 
-  /** For whoever wants to see the road with their own eyes: from over the bonnet, where nothing of the car is in the way. */
-  windscreen() { const {vehicle: car, traffic} = this, [, y, z] = traffic.loaded.models.get(car.model).steering.at; return {x: car.x + car.dx * (z + .6), y: car.y + y + .3 + car.slope * z, z: car.z + car.dz * (z + .6)}; }
-
   about(people) { const {x, z, speed, long} = this.vehicle, r = long + 6 + speed * speed / 16; return people.filter(p => !p.me && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r); }
 
   noises(keys, h, dt) {
@@ -99,12 +126,12 @@ export class Drive {
     if (keys.horn && !this.horn) tell('horn', 1);
     this.horn = keys.horn;
     this.bumped = (this.bumped ?? 0) - dt;
-    if (h.hit > 1.2 && this.bumped <= 0) { this.bumped = .35; tell('bump', Math.min(1, h.hit / 9)); }
   }
 
   press(name) {
     if (name === 'act' && this.step === 'walk') { this.play.go('walk'); return true; }
     if (name === 'act') { this.asked = this.asked || 1e-3; return true; }
+    if (name === 'view' && this.eye) return this.eye.next(this.play.view);
     return name === 'jump' || name === 'horn';
   }
   /** Somebody else took the same car a moment earlier. */
@@ -113,6 +140,7 @@ export class Drive {
   leave() {
     const {play, vehicle: car, traffic, beaten} = this, {body, walker, view, city} = play;
     if (this.step === 'walk') return;
+    globalThis.removeEventListener?.('keydown', this.keyed); car.slips = null; car.springs = null; this.eye.leave(view);
     const spot = this.exit ?? traffic.beside(car) ?? car;
     if (beaten) { traffic.shared.mine = null; car.driver = null; }
     else {

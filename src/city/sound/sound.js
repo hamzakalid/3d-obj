@@ -3,13 +3,14 @@
 import {Cars} from './cars.js';
 import {Desk, heard, openSounds} from './desk.js';
 import {Feet} from './feet.js';
+import {addMade} from './made.js';
 import {Places, wind} from './places.js';
 
 /** Loudness of each bed at its fullest; all loops in the file are equally loud. */
 const BEDS = {city_day: .38, city_night: .36, crickets: .09, sea: .56, wind_leaves: .34, market_murmur: .4, fountain: .7, rain: .7};
 const STEPS = {stone: ['step_stone', 5, .4], grass: ['step_grass', 3, .3], sand: ['step_sand', 5, .3], wood: ['step_wood', 5, .5], water: ['step_water', 4, .5]};
 /** Single sounds that anybody can ask for with city.tell('sound', {id, at, volume}): loudness, metres at full strength, metres to where it ends. */
-const SINGLE = {horn: [.75, 5, 140], car_door_open: [.5, 2, 30], car_door_close: [.6, 2, 40], bus_door_air: [.45, 3, 40], door: [.5, 2, 30], bicycle_bell: [.35, 3, 50], bump: [.8, 3, 60], skid: [.4, 4, 90], ship_horn: [.5, 260, 1600], chime_found: [.4, 3, 40], wings: [.5, 2.5, 35], gull: [.45, 9, 170], bird: [.32, 7, 60], ball: [.3, 3, 45]};
+const SINGLE = {horn: [.75, 5, 140], car_door_open: [.5, 2, 30], car_door_close: [.6, 2, 40], bus_door_air: [.45, 3, 40], door: [.5, 2, 30], bicycle_bell: [.35, 3, 50], bump: [.8, 3, 60], crash: [.95, 6, 170], glass: [.5, 4, 70], skid: [.4, 4, 90], ship_horn: [.5, 260, 1600], chime_found: [.4, 3, 40], wings: [.5, 2.5, 35], gull: [.45, 9, 170], bird: [.32, 7, 60], ball: [.3, 3, 45]};
 const MOST_BEDS = 5, KEY = 'anytown.sound', any = n => Math.floor(Math.random() * n), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export class Sound {
@@ -50,7 +51,7 @@ export class Sound {
       if (!bytes) return;
       // Kept at 32000 (phones 24000) values a second: enough for these recordings, and a third less memory.
       let reader; try { reader = new OfflineAudioContext(1, 1, this.city.level?.id === 'low' ? 24000 : 32000); } catch { reader = this.desk.context; }
-      this.sounds = await openSounds(bytes, reader); this.file = null;
+      this.sounds = addMade(await openSounds(bytes, reader), reader); this.file = null;
     }).catch(error => console.warn('city: sounds', error.message));
   }
 
@@ -151,7 +152,7 @@ export class Sound {
     this.walks(); this.doors();
     if ((this.slow -= dt) <= 0) { this.around(.25 - this.slow); this.slow = .25; }
     if ((this.wait += dt) < .045) return;
-    const {mode} = play ?? {}, own = this.riding ? {speed: mode.car?.speed ?? this.pace(play.at, this.wait), gas: mode.car?.gas, slip: mode.car?.slip, kind: mode.car?.kind, at: play.at} : null;
+    const {mode} = play ?? {}, own = this.riding ? {speed: mode.car?.speed ?? this.pace(play.at, this.wait), gas: mode.car?.gas, slip: mode.car?.slip, turns: mode.car?.turns, soft: mode.car?.soft, hurt: mode.car?.hurt, kind: mode.car?.kind, at: play.at} : null;
     this.cars.update(this.wait, traffic?.moving ?? [], ear, own);
     this.wait = 0;
   }

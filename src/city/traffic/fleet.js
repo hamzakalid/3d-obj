@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import {abs, attribute, cameraPosition, float, int, ivec2, max, mix, positionGeometry, positionWorld, pow, smoothstep, textureLoad, uniform, uv, varying, vec3, vertexIndex} from 'three/tsl';
 import {FULL, SIMPLE} from '../world/town.js';
 import {Coat} from './coat.js';
+import {DamageLook} from './damage-look.js';
 
 const ABOUT = 12; // numbers for each car: see dress()
 const NEAR = 25, SLACK = 1.1, EDGE = 22; // metres; the slack keeps a car on the border from flickering; EDGE: over how many it appears at the end of sight
@@ -15,7 +16,7 @@ export class Fleet {
   constructor({models, looks, layers}, {most = 128, close = 6, shade = 55, reach = 190, rings = false, world = null, rich = true} = {}) {
     Object.assign(this, {models, looks, most, close, shade, reach, group: new THREE.Group(), power: uniform(6), edge: uniform(reach), stats: {near: 0, far: 0}, fresh: 4});
     this.group.name = 'cars';
-    const coat = this.coat = new Coat({looks, layers, power: this.power, edge: this.edge, world, rich}), distant = coat.body(false), body = coat.body(true), bare = coat.parts(), clear = coat.glass(), instanced = (geometry, material, count, shadow, extra) => {
+    const harm = this.harm = new DamageLook(), coat = this.coat = new Coat({looks, layers, power: this.power, edge: this.edge, world, rich}), distant = harm.wear(coat.body(false)), body = harm.wear(coat.body(true)), bare = coat.parts(), clear = harm.wear(coat.glass(), true), instanced = (geometry, material, count, shadow, extra) => {
       const g = new THREE.BufferGeometry(); g.setIndex(geometry.index); for (const [k, a] of Object.entries({...geometry.attributes, ...extra})) g.setAttribute(k, a);
       const mesh = new THREE.InstancedMesh(g, material, count);
       Object.assign(mesh, {frustumCulled: false, castShadow: Boolean(shadow), receiveShadow: true, count: 0, visible: false, matrixAutoUpdate: false}); mesh.instanceMatrix.setUsage(THREE.StreamDrawUsage); mesh.instanceMatrix.array.fill(0);
@@ -102,20 +103,20 @@ export class Fleet {
       const set = sets.get(car.model), full = near < this.close && car.far < NEAR * (car.near ? SLACK : 1) && (car.seen || car.far < 14) && !(car.here < 1);
       car.near = full;
       if (full) {
-        if (wide) { car.matrix.toArray(wide.instanceMatrix.array, near * 16); wide.geometry.attributes.row.array[near] = set.model.row; }
+        if (wide) { car.matrix.toArray(wide.instanceMatrix.array, near * 16); this.harm.slim(car, wide.instanceMatrix.array, near * 16); wide.geometry.attributes.row.array[near] = set.model.row; }
         treads = this.whole(set, car, set.nears++, near++, treads);
       }
       else {
-        if (car.far < this.shade && shadows < shadowAt.count) { car.matrix.toArray(shadowAt.array, shadows * 16); row.array[shadows++] = set.model.row; }
-        if (car.seen && set.fars < this.most) { const i = set.fars++; car.matrix.toArray(set.far.instanceMatrix.array, i * 16); dress(set.far.geometry.attributes, i, car); }
+        if (car.far < this.shade && shadows < shadowAt.count) { car.matrix.toArray(shadowAt.array, shadows * 16); this.harm.slim(car, shadowAt.array, shadows * 16); row.array[shadows++] = set.model.row; }
+        if (car.seen && set.fars < this.most) { const i = set.fars++; car.matrix.toArray(set.far.instanceMatrix.array, i * 16); dress(set.far.geometry.attributes, i, car, this.harm.row(car)); }
       }
       if (!car.seen) continue;
       if (dark < ground.instanceMatrix.count && !set.model.slim) { T.makeScale(set.model.size[0] + .5, 1, set.model.size[2] + .35).setPosition(0, .012, 0); M.multiplyMatrices(car.matrix, T).toArray(ground.instanceMatrix.array, dark++ * 16); }
       if (car.lamps.front > .1 && night > .25 && car.far < 110) for (const front of [true, false]) if (beams < light.instanceMatrix.count) {
-        const {size: [wide, , long]} = set.model, deep = front ? 15 : 4;
+        const {size: [wide, , long]} = set.model, deep = front ? car === first ? 21 : 15 : 4, own = car === first && front ? 2.1 : 1; // the player drives by them
         T.makeScale(wide * (front ? 3.1 : 1.7), 1, front ? deep : -deep).setPosition(0, .03, (front ? 1 : -1) * (long / 2 + deep / 2 - .1));
         M.multiplyMatrices(car.matrix, T).toArray(light.instanceMatrix.array, beams * 16);
-        light.geometry.attributes.glow.array.set(front ? [.17 * night, .155 * night, .12 * night, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
+        light.geometry.attributes.glow.array.set(front ? [.17 * night * own, .155 * night * own, .12 * night * own, 0] : [(.05 + .1 * Math.min(1, car.lamps.back - .3)) * night, .004 * night, .003 * night, 0], beams++ * 4);
       }
     }
     beams = this.blue(list, night, beams);
@@ -140,7 +141,7 @@ export class Fleet {
     const {model, solid, wheels} = set, {sway} = car;
     M.copy(car.matrix);
     if (sway) M.multiply(T.makeRotationX(sway.pitch)).multiply(T.makeRotationZ(sway.roll)).multiply(T.makeTranslation(0, sway.up, 0));
-    M.toArray(solid.instanceMatrix.array, i * 16); dress(solid.geometry.attributes, i, car);
+    M.toArray(solid.instanceMatrix.array, i * 16); dress(solid.geometry.attributes, i, car, this.harm.row(car));
     if (model.steering) {
       const {at: [x, y, z], tilt} = model.steering, k = model.id === 'bus' ? 1.3 : 1;
       W.copy(M).multiply(T.makeTranslation(x, y, z)).multiply(T.makeRotationX(tilt * Math.PI / 180)).multiply(T.makeRotationZ(-(car.steer ?? 0) * 9)).multiply(T.makeScale(k, k, k)).toArray(this.steer.instanceMatrix.array, all * 16);

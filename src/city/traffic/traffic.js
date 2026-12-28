@@ -3,11 +3,14 @@ import * as THREE from 'three/webgpu';
 import {Grid, box, inside, onLine} from '../plan/flat.js';
 import {Drive} from '../play/modes/drive.js';
 import {Ride} from '../play/modes/ride.js';
+import {Crashes} from './damage.js';
 import {Drivers} from './drivers.js';
+import {Effects} from './effects.js';
 import {Fleet} from './fleet.js';
 import {Flow} from './flow.js';
 import {dryLand} from './handling.js';
 import {makeOf, paintOf, parkedCars, sizesOf} from './kinds.js';
+import {Knocks} from './knock.js';
 import {loadModels} from './models.js';
 import {Shared} from './shared.js';
 
@@ -26,7 +29,7 @@ export const NAMES = {
 };
 
 export class Traffic {
-  constructor(city) { Object.assign(this, {city, cars: new Map(), moving: [], ready: false}); }
+  constructor(city) { Object.assign(this, {city, cars: new Map(), moving: [], ready: false, crashes: new Crashes(this), knocks: new Knocks(this)}); }
 
   async init() {
     const {city} = this, {plan, level, play, scene, files} = city;
@@ -44,6 +47,8 @@ export class Traffic {
     this.make = makeOf(loaded.models);
     this.drivers = new Drivers(city);
     this.near = []; // those that are solid for now
+    this.crashes.look = this.fleet.harm;
+    this.effects = new Effects(city, this);
     this.off = [city.on('arrived', at => this.flow.arrive(at))];
     this.ready = true;
     city.world?.shadows?.touch(); // see `fresh` in fleet.js
@@ -71,6 +76,7 @@ export class Traffic {
     const {solids} = this.city;
     if (car.solid) { solids.remove(car.solid); car.solid = null; }
     if (on) car.solid = solids.add({outline: outline(car), from: car.y - .3, to: car.y + car.high * .97, tag: 'car'});
+    if (on) this.crashes.arm(car);
   }
 
   /** Height, slope and matrix of a car from the ground under its wheels. dt: 0 for at once. */
@@ -79,7 +85,7 @@ export class Traffic {
     for (const [a, f] of [[track, front], [-track, front], [track, rear], [-track, rear]]) h.push(height(car.x + sin * f + cos * a, car.z + cos * f - sin * a));
     const ahead = (h[0] + h[1]) / 2, back = (h[2] + h[3]) / 2, slope = (ahead - back) / base, tilt = (h[0] + h[2] - h[1] - h[3]) / (4 * track), y = back + slope * -rear;
     if (!dt || !car.settled) { car.y = y; car.slope = slope; car.tilt = tilt; car.settled = true; } else { car.y = damp(car.y, y, 16, dt); car.slope = damp(car.slope, slope, 14, dt); car.tilt = damp(car.tilt, tilt, 14, dt); }
-    car.dx = sin; car.dz = cos; car.at[0] = car.x; car.at[1] = car.y; car.at[2] = car.z;
+    if (ground) car.feet = h; car.dx = sin; car.dz = cos; car.at[0] = car.x; car.at[1] = car.y; car.at[2] = car.z;
     Z.set(sin, car.slope, cos).normalize(); X.set(cos, car.tilt, -sin).normalize(); Y.crossVectors(Z, X).normalize(); X.crossVectors(Y, Z);
     car.matrix.makeBasis(X, Y, Z).setPosition(car.x, car.y, car.z);
     // Each wheel goes up or down to the ground that is really there.
@@ -89,7 +95,7 @@ export class Traffic {
   rock(car, dt, pull, push) {
     car.spin += car.speed * dt; car.v = car.speed;
     const {sway} = car, k = 60, d = 9; car.rate ??= {pitch: 0, roll: 0};
-    for (const [name, goal] of [['pitch', Math.max(-.03, Math.min(.03, -pull * .0032))], ['roll', Math.max(-.035, Math.min(.035, push * .0042))]]) for (let left = Math.min(dt, .1); left > 0; left -= .02) { const s = Math.min(left, .02); car.rate[name] += ((goal - sway[name]) * k - car.rate[name] * d) * s; sway[name] += car.rate[name] * s; }
+    for (const [name, goal] of [['pitch', Math.max(-.045, Math.min(.045, -pull * .0042))], ['roll', Math.max(-.055, Math.min(.055, push * .0068))]]) for (let left = Math.min(dt, .1); left > 0; left -= .02) { const s = Math.min(left, .02); car.rate[name] += ((goal - sway[name]) * k - car.rate[name] * d) * s; sway[name] += car.rate[name] * s; }
   }
 
   /** How fast one can drive at a place. */
@@ -98,6 +104,11 @@ export class Traffic {
     if (this.city.plan.onRoad(x, z)) for (const s of this.streets.at(x, z)) { const d = onLine([x, z], s.line).far / s.half; if (d < far) { far = d; best = s; } }
     return best ? TOP[best.kind] : OPEN;
   }
+
+  /** What a car stands on: stone, grass, sand ... */
+  under({x, y, z}) { return this.city.sound?.places?.under(x, y, z) ?? (this.city.plan.onRoad(x, z) ? 'stone' : 'grass'); }
+  /** How tyres hold there, for handling.js. */
+  road(car) { const kind = this.under(car), {light, weather} = this.city.world ?? {}, wet = Math.max(light?.wet?.value ?? 0, Number(weather?.rain) || 0); return kind === 'sand' ? SAND : kind === 'grass' ? wet > .3 ? MUD : GRASS : wet > .05 ? {grip: 1 - .3 * wet, drag: 0} : ROAD; }
 
   get night() { return this.city.world?.light?.night?.value ?? 0; }
   /** Whether somebody would see something of a car's size appear or vanish there. */
@@ -129,11 +140,15 @@ export class Traffic {
     this.patience = (this.patience ?? 0) - dt;
     for (const car of flow.cars) {
       if (car.held?.me && car.wait > 5 && this.patience < 0) { this.patience = 15; city.tell('sound', {id: 'horn', at: car.at, volume: .45}); } // once, and not again for a while
-      const before = car.shown ?? car.heading; car.shown = car.heading;
-      this.level(car, car.fresh ? 0 : dt); car.fresh = false;
+      this.crashes.place(car, dt); const before = car.shown ?? car.heading; car.shown = car.heading;
+      if (car.angry > 0 && (car.angry -= dt) <= 0) city.tell('sound', {id: 'horn', at: car.at, volume: .7});
+      if (!this.crashes.loose.has(car)) this.level(car, car.fresh ? 0 : dt); car.fresh = false;
       this.rock(car, dt, car.pull ?? 0, dt ? Math.atan2(Math.sin(car.heading - before), Math.cos(car.heading - before)) / dt * car.speed : 0);
       this.lamps(car, night);
     }
+
+    const boss = city.boss?.body; if (boss?.handling && this.crashes.own(boss.car, boss.handling) > 2.5) this.effects.crash(boss.car, boss.handling.blow);
+    this.crashes.update(dt); this.knocks.update(dt);
 
     // What one can bump into: cars that drive are solid only close to the player. The player's own as well, so that nobody walks into its side; Drive takes that away before it moves on.
     const reach = mine ? 26 : 6;
@@ -145,7 +160,11 @@ export class Traffic {
     }
     this.drivers.update(dt, flow.cars);
     this.fleet.show(cars.values(), camera, night, mine ?? ridden);
+    this.effects.update(dt);
   }
+
+  /** Those on foot near a car. */
+  onFootBy({x, z}) { return (this.walkers ?? []).filter(p => Math.abs(p.x - x) < 12 && Math.abs(p.z - z) < 12); }
 
   /** Everybody whom a car must not touch: {x, z, dx, dz, speed}. me: where the player is, when on foot. */
   onFoot(me) {
@@ -157,9 +176,9 @@ export class Traffic {
 
   lamps(car, night) {
     const {lamps} = car, lit = night > .35 ? 1 : 0;
-    lamps.front = lit; lamps.back = Math.max(lit * .32, car.brake ? 1 : 0); lamps.reverse = car.speed < -.2 ? 1 : 0;
+    lamps.front = lit; lamps.back = Math.max(lit * .32, car.brake ? 1.2 : 0); lamps.reverse = car.speed < -.2 ? 1 : 0;
     if (BLUE.has(car.model)) { const beat = this.city.clock.time * 2.2 % 1; car.flash = car.driver === 'town' && Math.floor(car.coat.dirt * 1000) % 3 ? 0 : beat % .5 > .4 || beat % .25 > .18 ? 0 : beat < .5 ? 1 : 2; } // always when a player drives; two flashes on one side, two on the other
-    lamps.turn = car.turn && this.city.clock.time % .8 < .42 ? car.turn : 0;
+    lamps.turn = car.halted > 0 || car.hazard ? this.city.clock.time % .8 < .42 ? 2 : 0 : car.turn && this.city.clock.time % .8 < .42 ? car.turn : 0;
   }
 
   /** Cars that other players drive or have left. */
@@ -248,8 +267,9 @@ export class Traffic {
   /** The number of a free seat beside or behind the driver of a player's car, or 0. */
   free(car) { const {seats} = this.loaded.models.get(car.model); for (let q = 1; q < Math.min(5, seats.length); q++) if (!this.taken?.has(`${car.id} ${q}`)) return q; return 0; }
 
-  dispose() { this.city.play?.providers.delete(this.offers); this.off?.forEach(f => f()); this.drivers?.dispose(); this.fleet?.dispose(); }
+  dispose() { this.city.play?.providers.delete(this.offers); this.off?.forEach(f => f()); this.drivers?.dispose(); this.effects?.dispose(); this.fleet?.dispose(); }
 }
+const ROAD = {grip: 1, drag: 0}, GRASS = {grip: .62, drag: .8, soft: true}, MUD = {grip: .45, drag: 1.1, soft: true}, SAND = {grip: .52, drag: 1.7, soft: true};
 const NOBODY = new Map(), NOTHING = [], V = new THREE.Vector3();
 function between(table, x) { const i = Math.max(1, table.findIndex(([t]) => x <= t)), [a, u] = table[i - 1], [b, v] = table[i]; return u + (v - u) * (x - a) / (b - a); }
 /** The four corners of a car on the ground. */
