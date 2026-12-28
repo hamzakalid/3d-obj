@@ -9,6 +9,7 @@ import {said, spanText, t} from './words.js';
 
 const HINTS = [
   [['walk', ['W', 'A', 'S', 'D'], 'toWalk'], ['look', ['mouse'], 'toLook'], ['run', ['shift'], 'toRun'], ['jump', ['space'], 'jump']],
+  [['hit', ['J', 'L'], 'toHit'], ['arm', ['X'], 'toArm']],
   [['map', ['M'], 'toMap'], ['wave', ['1'], 'toWave'], ['gesture', ['Q'], 'gestures'], ['talk', ['Enter'], 'toTalk']]
 ];
 const STAY = 45; // seconds after which hints that nobody follows go away by themselves
@@ -111,6 +112,7 @@ export class Hud {
     if (keys && Math.hypot(...keys.look) > .004) { this.turned = (this.turned ?? 0) + Math.hypot(...keys.look); if (this.turned > .6) this.used('look'); }
     if (keys?.run && play.walker.pace > 2) this.used('run');
     if (!play.walker.standing && play.state === 'walk') this.used('jump');
+    if (play.fight?.bout) this.used('hit'); if (play.fight?.armed) this.used('arm');
     if (performance.now() - this.hintFrom > STAY * 1000) { this.hintFrom = performance.now(); for (const [id] of HINTS[this.hinted] ?? []) this.used(id); }
   }
 
