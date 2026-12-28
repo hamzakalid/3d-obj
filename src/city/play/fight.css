@@ -34,5 +34,6 @@
 .fight-button:nth-child(3) .icon { width: 25px; height: 25px; }
 .fight-button.down, .fight-button.held { background: rgb(255 255 255 / .85); color: #1b1c1c; }
 body:has(.fight-thumbs.on) .offer { bottom: calc(196px + env(safe-area-inset-bottom)); }
+@media (orientation: portrait) { .fight:has(.fight-thumbs.on) .fight-bar { left: 14px; margin-left: 0; width: 190px; } .fight:has(.fight-thumbs.on) .fight-rounds { left: 14px; transform: none; } } /* beside the map */
 @media (orientation: landscape) { body:has(.fight-thumbs.on) .offer { bottom: calc(122px + env(safe-area-inset-bottom)); right: calc(196px + env(safe-area-inset-right)); } }
 @media (prefers-reduced-motion: reduce) { .fight-flash.on, .fight-cross.met { animation-duration: .01s; } }
