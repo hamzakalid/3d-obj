@@ -18,7 +18,12 @@ export const GESTURES = [
   {id: 'yes', name: 'Nod', arabic: 'نعم', clip: 'nod'},
   {id: 'no', name: 'Shake your head', arabic: 'لا', clip: 'refuse'}
 ];
-export const gestureOf = id => GESTURES.find(g => g.id === id) ?? null;
+/** What only the boss of the city does (agent/): not in the player's own list. keep: seconds between which the clip stays, as with hold. */
+export const ROUGH = [
+  {id: 'punch', clip: 'punch'}, {id: 'hook', clip: 'punch-cross'}, {id: 'kick', clip: 'kick-front'}, {id: 'aim', clip: 'point', stay: true, keep: [1, 1.15]}, {id: 'stance', clip: 'fight-stance', stay: true},
+  {id: 'threat', clip: 'angry', stay: true}, {id: 'folds', clip: 'arms-crossed', stay: true}, {id: 'around', clip: 'look-around', stay: true}, {id: 'speech', clip: 'explain'}, {id: 'grabs', clip: 'throw'}
+];
+export const gestureOf = id => GESTURES.find(g => g.id === id) ?? ROUGH.find(g => g.id === id) ?? null;
 
 /** Goes to a moment of a layer of the Mover and stays about there: moved to and fro between two seconds, so that nobody turns to stone. */
 export function keepBetween(layer, [a, b], clock) { if (layer.time > a) layer.time = (a + b) / 2 + (b - a) / 2 * Math.sin(clock); }

@@ -6,7 +6,7 @@ import {Settings} from './ui/settings.js';
 const ask = new URLSearchParams(location.search), canvas = document.getElementById('city');
 const PARTS = {
   play: () => import('./play/play.js').then(m => m.Play), traffic: () => import('./traffic/traffic.js').then(m => m.Traffic), people: () => import('./people/people.js').then(m => m.People),
-  party: () => import('./net/meet.js').then(m => m.Meet), world: () => import('./world/world.js').then(m => m.World), sound: () => import('./sound/sound.js').then(m => m.Sound), ui: () => import('./ui/ui.js').then(m => m.Ui)
+  party: () => import('./net/meet.js').then(m => m.Meet), world: () => import('./world/world.js').then(m => m.World), sound: () => import('./sound/sound.js').then(m => m.Sound), boss: () => import('./agent/boss.js').then(m => m.Boss), ui: () => import('./ui/ui.js').then(m => m.Ui)
 };
 const wanted = ask.get('parts')?.split(',') ?? Object.keys(PARTS), WHO = 'young woman, brown hair, white t-shirt, jeans, sneakers';
 const settings = new Settings(), given = {level: ask.get('level'), hour: ask.has('hour') ? Number(ask.get('hour')) : null}, level = given.level ?? (settings.level === 'auto' ? null : settings.level);
@@ -44,6 +44,7 @@ async function bring() {
   if (!test) city.start();
   city.tell('loading', 'life');
   await Promise.all([city.people?.fill().catch(error => failed('passers', error)), wake('traffic'), wake('sound')]);
+  wake('boss');
   city.tell('loading', null);
   if (test) city.start();
   if (ask.has('walk')) {

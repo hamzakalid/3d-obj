@@ -67,7 +67,7 @@ export class Company {
     });
     if (!p) return;
     const list = HELLO.find(([until]) => clock.hour < until)[1], {time} = clock;
-    greeted.add(p.id); this.quiet = EVERY[0] + Math.random() * (EVERY[1] - EVERY[0]) * (party?.others?.size ? 1.5 : 1);
+    greeted.add(p.id); this.quiet = EVERY[0] + Math.random() * (EVERY[1] - EVERY[0]) * (party?.players?.length ? 1.5 : 1);
     p.look = {at: people.me, from: time, until: time + 2.6, keen: true};
     if (Math.random() < .55) p.reply = {at: time + .15, what: 'wave'};
     this.speak(p.shown, list[Math.random() < .5 ? 0 : Math.floor(Math.random() * list.length)]);

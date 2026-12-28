@@ -23,7 +23,7 @@ export function whoPanel(ui) {
     const key = document.activeElement?.dataset?.key;
     line.textContent = said(party?.words) || t('lineAlone');
     const button = (id, what, words, shape, job, on = null) => iconButton(words, shape, () => { job(); ui.chat.sync(); fill(); }, {'data-key': `${what}-${id}`, 'aria-pressed': on === null ? null : String(on)});
-    list.replaceChildren(...[...party?.others.values() ?? []].map(({id, name}) => {
+    list.replaceChildren(...(party?.players ?? []).map(({id, name}) => {
       const quiet = party.muted.has(id);
       return h(`li${quiet ? '.muted' : ''}`, h('span', h('bdi', name)), iconButton(t('goTo', name), 'pin', () => { close(); ui.travel(() => ui.goTo(id)); }, {'data-key': `go-${id}`}),
         button(id, 'mute', t(quiet ? 'unmute' : 'mute', name), quiet ? 'mute' : 'heard', () => party.mute(id, !quiet), quiet), button(id, 'see', t('hide', name), 'view', () => party.hide(id), false));

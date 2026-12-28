@@ -23,7 +23,7 @@ export class Meet extends Party {
 
   /** From the choice of a person into the town: a few metres beside the others, looking at them if they are near. */
   enter() {
-    const {play, plan, solids, people} = this.city, there = [...this.others.values()].map(o => o.state.p), bodies = [...there.map(p => ({x: p[0], z: p[2]})), ...(people?.passers?.people ?? [])];
+    const {play, plan, solids, people} = this.city, there = this.players.map(o => o.state.p), bodies = [...there.map(p => ({x: p[0], z: p[2]})), ...(people?.passers?.people ?? [])];
     const place = entrance({spawn: plan.spawn, players: there.map(p => ({x: p[0], z: p[2]})), bodies, free: (x, z) => !plan.onRoad(x, z) && !solids.move({x, y: plan.ground(x, z), z}, 0, 0, {r: .45})});
     if (!place) return;
     play.walker.put(place.x, place.z, place.heading ?? play.walker.heading);

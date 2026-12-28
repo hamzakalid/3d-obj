@@ -1,6 +1,7 @@
 // A small server for playing Anytown together: serves the built game and passes on where everybody is. Nothing is stored or written down.
 //   npm run city:build && node server/city.mjs [port]        then open http://localhost:8080/
 // Behind a proxy that sets x-forwarded-for, start it with BEHIND_PROXY=1, or everybody counts as one address.
+// With OPENROUTER_API_KEY in the environment or in .env, a language model thinks for Saqr, the boss of the city: brain.mjs.
 import {createHash, randomBytes} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {readFile, realpath, stat} from 'node:fs/promises';
@@ -10,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {createGzip} from 'node:zlib';
 import {WebSocketServer} from 'ws';
 import {checkState} from '../src/city/net/wire.js';
+import {Brain} from './brain.mjs';
 
 const TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8'};
 const PACKED = new Set(['.js', '.css', '.json', '.svg', '.txt']);
@@ -21,8 +23,8 @@ const DRESSES = 3; // changes of looks at once, and seconds for each more: they 
 const LINKS = 300; // connections of one address for pages and files
 const PULSE = 10000, SLOW = 1e6, STUCK = 8e6; // milliseconds between two signs of life; bytes that wait for somebody whose line cannot follow
 
-export function serve({port = 8080, root = fileURLToPath(new URL('../dist-city/', import.meta.url)), host, most = MOST, each = EACH, proxy = false} = {}) {
-  const http = createServer((request, response) => page(root, request, response).catch(() => { if (response.headersSent) response.destroy(); else response.writeHead(404, {'content-type': 'text/plain'}).end('Not found'); }));
+export function serve({port = 8080, root = fileURLToPath(new URL('../dist-city/', import.meta.url)), host, most = MOST, each = EACH, proxy = false, brain = null} = {}) {
+  const http = createServer((request, response) => Promise.resolve(brain?.handle(request, response)).then(done => done || page(root, request, response)).catch(() => { if (response.headersSent) response.destroy(); else response.writeHead(404, {'content-type': 'text/plain'}).end('Not found'); }));
   Object.assign(http, {maxConnections: 2000, headersTimeout: 10000, requestTimeout: 20000, keepAliveTimeout: 15000, timeout: 60000, maxHeadersCount: 60}); // timeout: whoever asks for a file and does not take it
   const links = new Map();
   if (!proxy) http.on('connection', socket => {
@@ -132,6 +134,7 @@ async function page(root, request, response) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL('../dist-city/', import.meta.url));
   if (!(await stat(join(root, 'index.html')).catch(() => null))) { console.error('The game is not built yet: npm run city:build'); process.exit(1); }
-  const {port} = await serve({port: Number(process.argv[2] ?? process.env.PORT ?? 8080), root, proxy: Boolean(process.env.BEHIND_PROXY)});
+  const brain = Brain.fromEnv(), {port} = await serve({port: Number(process.argv[2] ?? process.env.PORT ?? 8080), root, proxy: Boolean(process.env.BEHIND_PROXY), brain});
   console.log(`Anytown is open: http://localhost:${port}/`);
+  console.log(brain.key ? `Saqr thinks with ${brain.model} on OpenRouter: http://localhost:${port}/#boss` : 'Saqr lives on instinct: set OPENROUTER_API_KEY, in the environment or in .env, and a model of OpenRouter thinks for him.');
 }
