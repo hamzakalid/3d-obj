@@ -46,10 +46,10 @@ export class Cars {
     const {sound} = this;
     if (!own) { if (this.own) { for (const v of Object.values(this.own.voices)) v?.stop(.5); this.own = null; } return; }
     const o = this.own ??= {voices: {}, turns: 850, gas: 0}, v = Math.abs(own.speed ?? 0), gas = Math.min(1, Math.max(0, own.gas ?? .3)), {voices} = o, soft = 1 - Math.exp(-dt * 7), bus = own.kind === 'bus';
-    o.gas += (gas - o.gas) * soft; o.turns += (turns(v, o.gas) - o.turns) * soft;
-    const run = Math.min(1, Math.max(0, (o.turns - 900) / 700)), slip = Math.min(1, Math.max(0, own.slip ?? 0)), want = {
-      idle: ['engine_idle', (1 - run) * .3, .85 + o.turns / 6000], run: [bus ? 'bus_engine' : 'engine_run', run * (.2 + .2 * o.gas), bus ? .6 + o.turns / 4200 : Math.min(1.9, Math.max(.45, o.turns / 2200))],
-      tyres: ['tyre_roll', Math.min(1, v / 22) * .42, .7 + v / 34], skid: ['skid', slip > .15 ? slip * .3 : 0, .9 + v / 90]
+    o.gas += (gas - o.gas) * soft; o.turns += ((own.turns ?? turns(v, o.gas)) - o.turns) * (own.turns ? 1 - Math.exp(-dt * 16) : soft); o.slip = (o.slip ?? 0) + (Math.min(1, Math.max(0, own.slip ?? 0)) - (o.slip ?? 0)) * (1 - Math.exp(-dt * 11)); o.beat = (o.beat ?? 0) + dt;
+    const run = Math.min(1, Math.max(0, (o.turns - 900) / 700)), slip = o.slip * (1 - (own.soft ?? 0)), rough = (own.hurt ?? 0) > .45 ? 1 + Math.sin(o.beat * 37) * .07 * own.hurt : 1, want = { // a hurt engine does not run round
+      idle: ['engine_idle', (1 - run) * .3, .85 + o.turns / 6000], run: [bus ? 'bus_engine' : 'engine_run', run * (.17 + .25 * o.gas) * rough, bus ? .6 + o.turns / 4200 : Math.min(2.1, Math.max(.45, o.turns / 2100)) * rough],
+      tyres: ['tyre_roll', Math.min(1, v / 22) * .42, .7 + v / 34], skid: ['skid', slip > .12 ? slip * .42 : 0, .82 + slip * .16 + v / 90], gravel: ['gravel', (own.soft ?? 0) * .3 + (own.soft ? o.slip * .25 : 0), .7 + v / 30]
     };
     for (const [part, [id, gain, rate]] of Object.entries(want)) {
       if (voices[part]?.ended) voices[part] = null;

@@ -144,6 +144,7 @@ export class Flow {
     const {lane} = car, {speed} = car; let {gap, speed: their} = this.ahead(car), hard = false, limit = lane.speed;
     const halt = (d, v = 0) => { if (d < gap) { gap = Math.max(0, d); their = v; } };
     car.held = null;
+    if (car.halted > 0) { car.halted -= dt; halt(0); hard = true; } // stands after a crash
     const line = lane.length - car.s - car.nose, stops = speed * speed / (2 * BRAKE);
     if (lane.stop && line < stops + 14) {
       if (car.claim === car.turning && line > 0 && (car.wait > 3 || line > stops + 1 && this.sign(lane.stop.junction, lane.stop.group, time) !== 'go')) { car.claim.claims.delete(car); car.claim = null; } // cannot use it: others may; or it has turned red while there still was room to stop

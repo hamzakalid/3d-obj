@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import {abs, attribute, cameraPosition, dot, float, int, interleavedGradientNoise, ivec2, max, mix, normalWorld, normalize, positionGeometry, positionWorld, pow, screenCoordinate, select, smoothstep, step, texture, textureLoad, uniform, uv, varying, vec3, vertexIndex} from 'three/tsl';
 import {FULL, SIMPLE} from '../world/town.js';
 import {PLAIN} from './models.js';
+import {DamageLook} from './damage-look.js';
 
 const NEAR = 25, SLACK = 1.1, EDGE = 22; // metres; the slack keeps a car on the border from flickering; EDGE: over how many it appears at the end of sight
 const SLICES = 14, ROUND = 6, INSIDE = .93, INNER = 10; // the plain shape that throws the shadows of cars further off, and of all in the wide rings; the layer that only the inner ring of shadows sees, see things/herd.js
@@ -14,7 +15,7 @@ export class Fleet {
   constructor({models, looks}, {most = 128, close = 6, shade = 55, reach = 190, rings = false} = {}) {
     Object.assign(this, {models, looks, most, close, shade, reach, group: new THREE.Group(), power: uniform(6), edge: uniform(reach), stats: {near: 0, far: 0}, fresh: 4});
     this.group.name = 'cars';
-    const body = this.paint(true), bare = this.paint(false), clear = this.glass(), instanced = (geometry, material, count, shadow, extra) => {
+    const harm = this.harm = new DamageLook(), body = harm.wear(this.paint(true)), bare = this.paint(false), clear = harm.wear(this.glass(), true), instanced = (geometry, material, count, shadow, extra) => {
       const g = new THREE.BufferGeometry(); g.setIndex(geometry.index); for (const [k, a] of Object.entries({...geometry.attributes, ...extra})) g.setAttribute(k, a);
       const mesh = new THREE.InstancedMesh(g, material, count);
       Object.assign(mesh, {frustumCulled: false, castShadow: Boolean(shadow), receiveShadow: true, count: 0, visible: false, matrixAutoUpdate: false}); mesh.instanceMatrix.setUsage(THREE.StreamDrawUsage); mesh.instanceMatrix.array.fill(0);
@@ -134,7 +135,7 @@ export class Fleet {
       }
       else {
         if (car.far < this.shade && shadows < shadowAt.count) { car.matrix.toArray(shadowAt.array, shadows * 16); row.array[shadows++] = set.model.row; }
-        if (car.seen && set.fars < this.most) { const i = set.fars++; car.matrix.toArray(set.far.instanceMatrix.array, i * 16); dress(set.far.geometry.attributes, i, car); }
+        if (car.seen && set.fars < this.most) { const i = set.fars++; car.matrix.toArray(set.far.instanceMatrix.array, i * 16); dress(set.far.geometry.attributes, i, car, this.harm.row(car)); }
       }
       if (!car.seen) continue;
       if (dark < ground.instanceMatrix.count && !set.model.slim) { T.makeScale(set.model.size[0] + .5, 1, set.model.size[2] + .35).setPosition(0, .012, 0); M.multiplyMatrices(car.matrix, T).toArray(ground.instanceMatrix.array, dark++ * 16); }
@@ -156,7 +157,7 @@ export class Fleet {
     const {model, solid, wheels} = set, {sway} = car;
     M.copy(car.matrix);
     if (sway) M.multiply(T.makeRotationX(sway.pitch)).multiply(T.makeRotationZ(sway.roll)).multiply(T.makeTranslation(0, sway.up, 0));
-    M.toArray(solid.instanceMatrix.array, i * 16); dress(solid.geometry.attributes, i, car);
+    M.toArray(solid.instanceMatrix.array, i * 16); dress(solid.geometry.attributes, i, car, this.harm.row(car));
     if (model.steering) {
       const {at: [x, y, z], tilt} = model.steering, k = model.id === 'bus' ? 1.3 : 1;
       W.copy(M).multiply(T.makeTranslation(x, y, z)).multiply(T.makeRotationX(tilt * Math.PI / 180)).multiply(T.makeRotationZ(-(car.steer ?? 0) * 9)).multiply(T.makeScale(k, k, k)).toArray(this.steer.instanceMatrix.array, all * 16);
@@ -173,9 +174,9 @@ export class Fleet {
   dispose() { this.group.removeFromParent(); this.group.traverse(o => { if (o.isInstancedMesh) { o.geometry.dispose(); o.material.dispose(); o.dispose(); } }); this.looks.dispose(); }
 }
 
-function dress({dress, lamps}, i, {paint, here = 1, lamps: {front, back, turn, reverse}}) {
+function dress({dress, lamps}, i, {paint, here = 1, lamps: {front, back, turn, reverse}}, harm = 0) {
   const a = dress.array, b = lamps.array, o = i * 4;
-  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here; b[o] = front; b[o + 1] = back; b[o + 2] = turn; b[o + 3] = reverse;
+  a[o] = paint[0]; a[o + 1] = paint[1]; a[o + 2] = paint[2]; a[o + 3] = here < 1 ? here : 1 + harm; b[o] = front; b[o + 1] = back; b[o + 2] = turn; b[o + 3] = reverse;
 }
 function fill(mesh, count) {
   mesh.count = count; mesh.visible = count > 0;
