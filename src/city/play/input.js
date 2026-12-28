@@ -21,6 +21,7 @@ export class Input extends Events {
     super();
     Object.assign(this, {canvas, held: new Set(), down: new Map(), glide: [0, 0], tapped: new Set(), touch: new Map(), turn: [0, 0], zoom: 0, active: false, kind: 'keys', stick: null, buttons: [], sensitivity: 1, invert: false, since: 0, away: new AbortController()});
     const {signal} = this.away, on = (target, name, fn, options = {}) => target.addEventListener(name, fn, {signal, ...options});
+    const keep = id => { try { canvas.setPointerCapture?.(id); } catch { /* it has been lifted already */ } };
     const typing = e => e.target.closest?.('input, textarea, select, [contenteditable]');
     on(window, 'keydown', e => {
       const name = KEYS[e.code];
@@ -41,9 +42,9 @@ export class Input extends Events {
     on(canvas, 'pointerdown', e => {
       if (!this.active) return;
       canvas.focus({preventScroll: true});
-      if (e.pointerType === 'mouse') { this.kind = 'keys'; if (document.pointerLockElement === canvas) return; /* held already: there is nothing to capture, and trying throws */ if (e.button === 0) this.lock(); this.drag = e.pointerId; canvas.setPointerCapture?.(e.pointerId); return; }
+      if (e.pointerType === 'mouse') { this.kind = 'keys'; if (document.pointerLockElement === canvas) return; /* held already: there is nothing to capture, and trying throws */ if (e.button === 0) this.lock(); this.drag = e.pointerId; keep(e.pointerId); return; }
       this.kind = 'touch'; e.preventDefault();
-      canvas.setPointerCapture?.(e.pointerId);
+      keep(e.pointerId);
       const box = canvas.getBoundingClientRect(), left = e.clientX - box.left < box.width * .42 && ![...this.touch.values()].some(t => t.stick);
       if (!left) this.glide = [0, 0];
       this.touch.set(e.pointerId, {stick: left, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, at: performance.now(), way: 0, trace: []});
