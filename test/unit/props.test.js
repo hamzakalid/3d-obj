@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {Group, Vector3} from 'three/webgpu';
+import {Group, Raycaster, Vector3} from 'three/webgpu';
 import {BodyModel} from '../../src/engine/body.js';
 import {Contact} from '../../src/engine/contact.js';
 import {Clip, Player} from '../../src/engine/motion.js';
-import {SHAPES} from '../../src/engine/prop-shapes.js';
+import {backrest, SHAPES} from '../../src/engine/prop-shapes.js';
 import {Props} from '../../src/engine/props.js';
 import {Rig} from '../../src/engine/rig.js';
 import {parsePak} from '../../src/lib/pak.js';
@@ -59,6 +59,34 @@ test('shapes are light and sound', () => {
       assert.ok(geometry.attributes.position.array.every(Number.isFinite), name);
     });
     assert.ok(triangles > 50 && triangles < 4000, `${name}: ${triangles}`);
+  }
+});
+
+test('the back of a chair is where people are fitted to it', () => {
+  const width = .46, depth = .44, lean = .2, chair = SHAPES.chair({width, depth, lean}), ray = new Raycaster();
+  chair.updateMatrixWorld(true);
+  for (const x of [-.14, -.07, 0, .1]) for (const y of [.27, .4]) {
+    ray.set(new Vector3(x, .45 + y, -.1), new Vector3(0, 0, -1));
+    const {z} = ray.intersectObject(chair, true)[0].point, front = backrest(width, x) - depth / 2 - Math.sin(lean) * y;
+    assert.ok(Math.abs(z - front) < .003, `${x}, ${y}: ${z.toFixed(3)}, not ${front.toFixed(3)}`);
+  }
+});
+
+for (const [name, controls] of Object.entries(builds)) test(`${name} people lean on their chair, not through it`, () => {
+  const human = person(controls), ray = new Raycaster();
+  for (const id of ['sit-female', 'sit-male', 'sit-write']) {
+    let deepest = -1;
+    for (const share of [.05, .3, .55, .8]) {
+      const {chair: {object}} = human.pose(id, share), {seat} = object.userData, P = human.player.contact.rear(), p = new Vector3();
+      for (let i = 0; i < P.length; i += 3) {
+        p.fromArray(P, i);
+        if (p.y < object.position.y + seat.height + .22 || Math.abs(p.x - object.position.x) > .15) continue;
+        ray.set(p.clone().setZ(p.z + .3), new Vector3(0, 0, -1));
+        const hit = ray.intersectObject(object, true)[0];
+        if (hit) deepest = Math.max(deepest, hit.point.z - p.z);
+      }
+    }
+    assert.ok(deepest < .02 && deepest > -.05, `${id}: ${(deepest * 1000).toFixed()} mm into the back`);
   }
 });
 

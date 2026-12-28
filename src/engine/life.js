@@ -6,7 +6,7 @@ import {mulberry32} from './body.js';
 const {clamp, damp, degToRad: rad, lerp, smoothstep: soft} = MathUtils;
 const CALM = {idle: 1, talk: 1, sit: 1, gesture: .5, emotion: .4}; // how much room other movements leave
 const SHUT = .07, OPEN = .16; // seconds for the lids to fall and to rise
-/** What the movements being played leave room for: {calm, standing, talks}. */
+/** What the movements being played leave room for: {calm, standing, talks, asleep}. */
 export function roomFor(tracks) {
   let sum = 0, calm = 0, standing = 0;
   for (const {weight, clip: {about}} of tracks) {
@@ -15,7 +15,7 @@ export function roomFor(tracks) {
     calm += weight * own;
     if (about.ground === 'stand' && own === 1) standing += weight;
   }
-  return {calm: calm / (sum || 1), standing: standing / (sum || 1), talks: Boolean(tracks.at(-1)?.clip.about.talks)};
+  return {calm: calm / (sum || 1), standing: standing / (sum || 1), talks: Boolean(tracks.at(-1)?.clip.about.talks), asleep: Boolean(tracks.at(-1)?.clip.about.keywords?.includes('asleep'))};
 }
 
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1);
@@ -80,13 +80,14 @@ export class Life {
     this.side = {goal: 0, from: 0, at: 0, in: 4, x: 0}; // metres the hips stand off the middle
   }
 
-  /** calm: 0..1, how still the movement is; standing: 0..1; still: the lids stay as they are. */
-  update(dt, {calm = 1, standing = 1, talking = false, still = false} = {}) {
+  /** calm: 0..1, how still the movement is; standing: 0..1; still: the lids stay as they are; asleep: they stay shut. */
+  update(dt, {calm = 1, standing = 1, talking = false, still = false, asleep = false} = {}) {
     if (!dt) return;
     this.time += dt;
     Object.assign(this, {calm: damp(this.calm ?? calm, calm, 5, dt), standing: damp(this.standing ?? standing, standing, 5, dt), talking});
-    this.look(dt);
-    this.blink(dt, still);
+    if (asleep) Object.assign(this, {gaze: {x: 0, y: 0, in: .5}, eyes: {x: 0, y: 0}});
+    else this.look(dt);
+    this.blink(dt, still, asleep);
     this.shift(dt);
     if (talking) this.speech.update(dt);
   }
@@ -110,11 +111,11 @@ export class Life {
     }
   }
 
-  blink(dt, still) {
+  blink(dt, still, asleep) {
     this.blinkIn -= dt;
     const t = -this.blinkIn;
     if (t > SHUT + OPEN) this.blinkIn = this.rng() < .12 ? .08 : 1.6 + this.rng() ** 1.5 * 5;
-    this.lids = still || t <= 0 ? 0 : t < SHUT ? soft(t, 0, SHUT) : 1 - soft(t, SHUT, SHUT + OPEN);
+    this.lids = asleep ? damp(this.lids, 1, 9, dt) : still || t <= 0 ? 0 : t < SHUT ? soft(t, 0, SHUT) : 1 - soft(t, SHUT, SHUT + OPEN);
   }
 
   shift(dt) {

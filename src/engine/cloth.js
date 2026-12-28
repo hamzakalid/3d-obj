@@ -282,7 +282,7 @@ function outward(pak, N) {
   return out;
 }
 
-const GAP = .0035, CLOSE = .025, PRESSED = .006, SCARF = .015, WAIST = 1.04; // metres; how far a stiff shoe presses a sock in, and a scarf what is below it; the waist of the average body
+const GAP = .0035, CLOSE = .025, PRESSED = .006, SCARF = .015, WAIST = 1.04, NECK = 1.44; // metres; how far a stiff shoe presses a sock in, and a scarf what is below it; the waist and the neck of the average body
 
 /** How far inner and outer cloth overlap, per vertex of each. Deeper than `deep` is something else. */
 function overlaps(inner, outer, deep) {
@@ -351,8 +351,8 @@ function shift(g, need, sign, {field, sum, count, triangles}, room) {
   g.grid = null;
 }
 
-/** How far each vertex could sink before it meets the skin, or something `deeper`, and no further than `most`. */
-function roomBelow({pak, P, out, used}, V, {deeper = 0, most = Infinity} = {}) {
+/** How far each vertex could sink before it meets the skin, or something `deeper`, and no further than `most(height)`. */
+function roomBelow({pak, P, out, used}, V, {deeper = 0, most = () => Infinity} = {}) {
   const {bindIndex: at, bindWeight: w} = pak.arrays, k = at.shape[1], room = new Float32Array(out.length / 3);
   for (const v of used) {
     let h = 0;
@@ -361,7 +361,7 @@ function roomBelow({pak, P, out, used}, V, {deeper = 0, most = Infinity} = {}) {
       for (let j = v * k; j < v * k + k; j++) base += w[j] / 65535 * V[at[j] * 3 + c];
       h += (P[v * 3 + c] - base) * out[v * 3 + c];
     }
-    room[v] = Math.min(most, Math.max(0, h - GAP / 2) + deeper);
+    room[v] = Math.min(most(pak.arrays.position[v * 3 + 1]), Math.max(0, h - GAP / 2) + deeper);
   }
   return room;
 }
@@ -447,15 +447,16 @@ export function* separating(garments, V, model) {
 
   for (let round = 0; round < 2; round++) {
     for (const [i, outer] of layers.entries()) {
+      const hung = outer.layer > 7 && outer.layer < 8; // round the neck, on top of a headscarf however wide it is there
       for (const inner of [skin, ...layers.slice(0, i)]) {
         if (inner.layer === outer.layer || (outer.rigid && (inner.rigid || inner === skin))) continue;
-        const found = overlaps(inner, outer, inner === skin ? .02 : .045);
+        const found = overlaps(inner, outer, inner === skin ? .02 : hung ? .12 : .045);
         yield;
         if (!found) continue;
         if (outer.rigid) shift(inner, found.pull, -1, spread, roomBelow(inner, V, {deeper: PRESSED}));
-        else if (round || inner.rigid || inner === skin) shift(outer, found.push, 1, spread);
-        // A scarf lies on a loose tunic and does not press it flat.
-        else shift(inner, found.pull, -1, spread, roomBelow(inner, V, {most: outer.layer === 7 ? SCARF : Infinity}));
+        else if (round || inner.rigid || inner === skin || hung) shift(outer, found.push, 1, spread);
+        // A scarf lies on a loose tunic and does not press it flat, only a collar that stands up below the chin.
+        else shift(inner, found.pull, -1, spread, roomBelow(inner, V, {most: y => (outer.layer === 7 && y < NECK ? SCARF : Infinity)}));
       }
     }
   }

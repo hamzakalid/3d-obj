@@ -122,14 +122,15 @@ export const DENIM = ['#3e5a7d', '#55708f', '#2a3a55', '#6d86a1'];
 export const LEATHER = ['#1d1a18', '#33251c', '#4f3727', '#6a4a32'];
 
 // Outfits in colours that sit well together; every garment falls back on one of these.
+// No top, dress or robe in the browns and pinks of skin: from afar its wearer would look undressed.
 export const PALETTES = [
   {top: '#ece7dc', bottom: '#2f3d54', outer: '#6b5138', shoes: '#efece6', dress: '#7c3440'},
   {top: '#8fa3b5', bottom: '#38393f', outer: '#23262d', shoes: '#2b2a2c', dress: '#34506e'},
   {top: '#55624d', bottom: '#c2ab84', outer: '#3f4338', shoes: '#d9d4ca', dress: '#5a6b52'},
-  {top: '#9c5342', bottom: '#33415a', outer: '#4c3a30', shoes: '#e8e4dc', dress: '#9a4f3c'},
+  {top: '#97373b', bottom: '#33415a', outer: '#4c3a30', shoes: '#e8e4dc', dress: '#8f3040'},
   {top: '#f1efea', bottom: '#4a4d54', outer: '#7d8288', shoes: '#26262a', dress: '#48505e'},
   {top: '#2f3b52', bottom: '#b8a98c', outer: '#59616d', shoes: '#ebe8e1', dress: '#2f3b52'},
-  {top: '#a87f8c', bottom: '#5b4a45', outer: '#8b6d5e', shoes: '#d9cfc2', dress: '#c08b84'},
+  {top: '#a87f8c', bottom: '#5b4a45', outer: '#8b6d5e', shoes: '#d9cfc2', dress: '#a86f8c'},
   {top: '#7a8f86', bottom: '#2b2e36', outer: '#38424a', shoes: '#efece6', dress: '#3f6663'},
   {top: '#5f5160', bottom: '#3a3c46', outer: '#2c2933', shoes: '#33302f', dress: '#5f4460'},
   {top: '#c29a4b', bottom: '#38506b', outer: '#4d5643', shoes: '#f0ede7', dress: '#b98d3e'},
@@ -150,4 +151,4 @@ export const SPORTY = [
 export const QUIET = {top: ['#f1efea', '#2b2d33', '#8b8f94', '#e5dfd2'], bottom: ['#2b2e36', '#33415a', '#4a4d54', '#b8a98c'], outer: ['#2b2d33', '#59616d', '#6b5b4c'], shoes: ['#efece6', '#26262a', '#c9c7c2'], dress: ['#2b2d33', '#48505e']};
 export const SUITS = ['#25272d', '#1f2a44', '#5a5e66', '#3a3f4a'];
 export const SUITS_HER = [...SUITS, '#5f2530', '#cfc4b0', '#2c4a3c'];
-export const ROBES = ['#2f3c5e', '#6b2633', '#5e6f5f', '#3d3e46', '#553a52', '#5a6a7a', '#8a5a3c'];
+export const ROBES = ['#2f3c5e', '#6b2633', '#5e6f5f', '#3d3e46', '#553a52', '#5a6a7a', '#3f5f5c'];

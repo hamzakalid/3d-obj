@@ -85,3 +85,13 @@ test('changing from one movement to another never throws a limb about', async ()
     }
   }
 });
+
+test('who sleeps keeps the eyes shut, and opens them on getting up', async () => {
+  const life = new Life(3), sleep = roomFor([{weight: 1, clip: await clip('sleep')}]), idle = roomFor([{weight: 1, clip: await clip('idle-male')}]);
+  assert.ok(sleep.asleep && !idle.asleep);
+  for (let i = 0; i < 60; i++) life.update(DT, sleep);
+  for (let i = 0; i < 600; i++) { life.update(DT, sleep); assert.ok(life.face.blink > .97); }
+  let open = 0;
+  for (let i = 0; i < 600; i++) { life.update(DT, idle); open += life.face.blink < .1; }
+  assert.ok(open > 400);
+});

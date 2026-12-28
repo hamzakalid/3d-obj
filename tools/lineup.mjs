@@ -12,7 +12,7 @@ const PEOPLE = [ // from left to right. at: the moment of their movement, as a s
   {id: 'talking', text: 'امرأة بحجاب أخضر وفستان طويل، تتحدث، سعيدة', seed: 6, at: .3, yaw: -8},
   {id: 'clapping', text: 'heavy man in a suit, clapping, happy', seed: 29, at: .2, yaw: -25},
   {id: 'grandma', text: 'short grandma, red coat, trousers, glasses, thumbs up, happy', seed: 6, at: .4, yaw: 0},
-  {id: 'dancer', text: 'Black woman, long braids, yellow t-shirt, jeans, dancing, happy', seed: 7, at: .3, yaw: 0},
+  {id: 'dancer', text: 'Black woman, long braids, yellow t-shirt, jeans, dancing, happy', seed: 7, at: .8, yaw: 0},
   {id: 'drinking', text: 'شاب بلحية، سترة جلدية، يشرب، سعيد', seed: 14, at: .8, yaw: -12},
   {id: 'guitar', text: 'guitar player, red hair, checked shirt, happy', seed: 6, at: .3, yaw: 14}
 ];

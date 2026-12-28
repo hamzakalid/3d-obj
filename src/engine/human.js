@@ -187,7 +187,8 @@ export class Human {
   update(dt) {
     if (!this.figure) return;
     const {life, player, lively} = this, {blink = 0, wink_left = 0, wink_right = 0} = this.spec.expression ?? {};
-    life.update(dt, {...roomFor(player.tracks), talking: this.talking, still: !lively || Math.max(blink, wink_left, wink_right) > .4});
+    const shut = Math.max(blink, wink_left, wink_right) > .4, room = roomFor(player.tracks);
+    life.update(dt, {...room, talking: this.talking, still: !lively || shut, asleep: room.asleep && !shut});
     player.life = lively ? life : null;
     this.props.prepare();
     player.update(dt);

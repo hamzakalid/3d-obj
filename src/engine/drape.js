@@ -371,12 +371,22 @@ export class Drape {
       const dx = Math.abs(u) - width / 2 - EDGE, dz = Math.abs(v) - depth / 2 - EDGE;
       if (dx > 0 || dz > 0 || p[1] > Y || p[1] < Y - .4) continue;
       const up = Y - p[1], edge = -Math.max(dx, dz);
-      if (up < edge + .06) this.push(list, j * 8, 0, up * share, 0);
+      if (up < edge + .06 && !this.hangs(list, j * 8, X, Z, depth, cos, sin, middle)) this.push(list, j * 8, 0, up * share, 0);
       else {
         const a = dz > dx ? 0 : Math.sign(u) * -dx * share, b = dz > dx ? Math.sign(v) * -dz * share : 0;
         this.push(list, j * 8, a * cos + b * sin, 0, b * cos - a * sin);
       }
     }
+  }
+
+  /** Whether the string of a sample already hangs in front of the seat one point further up: then this part hangs there too, and is not lifted back onto the edge. */
+  hangs(list, s, X, Z, depth, cos, sin, top) {
+    const {x, rows} = this;
+    let most = s;
+    for (let k = s + 1; k < s + 4; k++) if (list[k + 4] > list[most + 4]) most = k;
+    if (list[most] % (rows + 1) < 2) return false;
+    const o = (list[most] - 1) * 3;
+    return x[o + 1] < top && (x[o] - X) * sin + (x[o + 2] - Z) * cos > depth / 2;
   }
 
   /** Moves the sample at list[s] by (X, Y, Z), and the points around it as far as that takes. */

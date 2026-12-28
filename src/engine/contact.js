@@ -4,7 +4,7 @@
 // thigh or face that is wider than the clip expects.
 import {MathUtils, Quaternion, Vector3} from 'three/webgpu';
 
-const SLICE = .02, RAYS = 24, GIVE = .01, FADE = .04, MOST = .16; // GIVE: how far flesh and cloth yield
+const SLICE = .02, RAYS = 24, GIVE = .01, FADE = .04, MOST = .16, LAID = .03; // GIVE: how far flesh and cloth yield; LAID: how thick a skirt lies on a raised thigh
 const CORE = [['hips'], ['spine_1'], ['spine_2'], ['spine_3'], ['head', 'neck'], ['left_leg'], ['right_leg']];
 // Points along the arm that must stay outside: joint, next joint, how far towards it, thickness (null = measured).
 const ARM = [['elbow', 'hand', 0, null], ['elbow', 'hand', .35, null], ['elbow', 'hand', .7, null], ['hand', 'hand_middle_1', 0, .026],
@@ -44,6 +44,7 @@ export class Contact {
     const body = {position: V, skinIndex: a.skinIndex, skinWeight: a.skinWeight, main: mainBones(a.skinIndex, a.skinWeight), use: skin};
     const worn = clothes.map(c => ({...c, main: mainBones(c.skinIndex, c.skinWeight)}));
     this.findFloorPoints([body, ...worn]);
+    this.findBack([body, ...worn]);
     this.measureCore([body, ...worn]);
     this.measureArms(V, body.main, skin);
     this.legs = ['left', 'right'].map(side => {
@@ -68,7 +69,6 @@ export class Contact {
         if (reach > best[o]) { best[o] = reach; who[o] = {shape, v}; }
       }
     }
-    const {rest} = this.rig, bones = [], arms = [];
     this.floorOwners = who.flatMap((w, o) => w ? [this.owner[(o / 26 | 0) % n]] : []);
     const legs = ['left', 'right'].map(side => ['foot', 'toe_base'].map(name => this.at[`${side}_${name}`]));
     const hands = ['left', 'right'].map(side => Object.keys(this.at).filter(name => name.startsWith(`${side}_hand`)).map(name => this.at[name]));
@@ -78,15 +78,31 @@ export class Contact {
       const owner = this.owner[(o / 26 | 0) % n], foot = legs.findIndex(leg => leg.includes(owner)), hand = hands.findIndex(bones => bones.includes(owner));
       return foot >= 0 ? foot + (o < n * 26 ? 1 : 3) : hand >= 0 ? hand + 5 : 0;
     });
-    for (const {shape: {position: P, skinIndex, skinWeight}, v} of who.filter(Boolean)) {
+    [this.floorBones, this.floorArms] = this.hold(who.filter(Boolean));
+  }
+
+  /** The rearmost vertices of the trunk and of what is worn on it, one for every field of 2 by 3 cm: they lean on the back of a chair. */
+  findBack(shapes) {
+    const trunk = new Set(CORE.slice(0, 4).flat().map(name => this.at[name])), rear = new Map();
+    for (const shape of shapes) for (let v = 0; v < shape.main.length; v++) {
+      if (!trunk.has(this.owner[shape.main[v]]) || shape.use && !shape.use[v]) continue;
+      const P = shape.position, key = Math.round(P[v * 3] / .03) * 1000 + Math.round(P[v * 3 + 1] / .02), known = rear.get(key);
+      if (!known || P[v * 3 + 2] < known.shape.position[known.v * 3 + 2]) rear.set(key, {shape, v});
+    }
+    this.behind = this.hold([...rear.values()]);
+  }
+
+  /** Vertices as seen from their bones: [bones, share and offset from each]. */
+  hold(vertices) {
+    const {rest} = this.rig, bones = [], arms = [];
+    for (const {shape: {position: P, skinIndex, skinWeight}, v} of vertices) {
       for (let k = 0; k < 4; k++) {
         const w = skinWeight[v * 4 + k] / 65535, b = skinIndex[v * 4 + k];
         bones.push(b);
         arms.push(w, w * (P[v * 3] - rest[b * 3]), w * (P[v * 3 + 1] - rest[b * 3 + 1]), w * (P[v * 3 + 2] - rest[b * 3 + 2]));
       }
     }
-    this.floorBones = new Uint8Array(bones);
-    this.floorArms = new Float32Array(arms);
+    return [new Uint8Array(bones), new Float32Array(arms)];
   }
 
   /** Cross-sections of trunk, thighs and head: RAYS radii around the middle, every SLICE metres. */
@@ -103,7 +119,8 @@ export class Contact {
     for (const c of this.core) {
       c.count = Math.max(2, Math.ceil((c.high - c.low) / SLICE) + 1);
       c.radius = new Float32Array(c.count * RAYS);
-      const b = c.bone, next = {[this.at.left_leg]: this.at.left_knee, [this.at.right_leg]: this.at.right_knee}[b];
+      const b = c.bone, knee = {[this.at.left_leg]: this.at.left_knee, [this.at.right_leg]: this.at.right_knee}, next = knee[b];
+      c.thighs = Object.entries(b === this.at.hips ? knee : next === undefined ? {} : {[b]: next});
       // The middle runs down the thigh bone, and straight up through trunk and head.
       c.middle = y => {
         if (next === undefined) return [0, rest[b * 3 + 2]];
@@ -111,21 +128,33 @@ export class Contact {
         return [0, 2].map(k => rest[b * 3 + k] + t * (rest[next * 3 + k] - rest[b * 3 + k]));
       };
     }
-    for (const {position: P, main, use} of shapes) for (let v = 0; v < main.length; v++) {
-      const c = this.core[part[main[v]]];
-      if (!c || use && !use[v]) continue;
-      const y = P[v * 3 + 1], [mx, mz] = c.middle(y), x = P[v * 3] - mx, z = P[v * 3 + 2] - mz;
-      const row = Math.round((y - c.low) / SLICE), ray = Math.round((Math.atan2(x, z) / Math.PI + 1) * RAYS / 2) % RAYS;
-      c.radius[row * RAYS + ray] = Math.max(c.radius[row * RAYS + ray], Math.hypot(x, z));
-    }
-    for (const c of this.core) for (let pass = 0; pass < 3; pass++) { // close gaps between vertices
-      const from = c.radius.slice();
-      for (let r = 0; r < c.count; r++) for (let k = 0; k < RAYS; k++) {
-        if (from[r * RAYS + k]) continue;
-        const near = [r * RAYS + (k + 1) % RAYS, r * RAYS + (k + RAYS - 1) % RAYS, (r - 1) * RAYS + k, (r + 1) * RAYS + k].map(i => from[i] || 0).filter(Boolean);
-        if (near.length) c.radius[r * RAYS + k] = near.reduce((s, x) => s + x) / near.length;
+    const widen = ({position: P, main, use}) => {
+      for (let v = 0; v < main.length; v++) {
+        const c = this.core[part[main[v]]];
+        if (!c || use && !use[v]) continue;
+        const y = P[v * 3 + 1], [mx, mz] = c.middle(y), x = P[v * 3] - mx, z = P[v * 3 + 2] - mz;
+        const row = Math.round((y - c.low) / SLICE), ray = Math.round((Math.atan2(x, z) / Math.PI + 1) * RAYS / 2) % RAYS;
+        c.radius[row * RAYS + ray] = Math.max(c.radius[row * RAYS + ray], Math.hypot(x, z));
       }
-    }
+    };
+    const close = () => { // the gaps between vertices
+      for (const c of this.core) for (let pass = 0; pass < 3; pass++) {
+        const from = c.radius.slice();
+        for (let r = 0; r < c.count; r++) for (let k = 0; k < RAYS; k++) {
+          if (from[r * RAYS + k]) continue;
+          const near = [r * RAYS + (k + 1) % RAYS, r * RAYS + (k + RAYS - 1) % RAYS, (r - 1) * RAYS + k, (r + 1) * RAYS + k].map(i => from[i] || 0).filter(Boolean);
+          if (near.length) c.radius[r * RAYS + k] = near.reduce((s, x) => s + x) / near.length;
+        }
+      }
+    };
+    const [body, ...clothes] = shapes;
+    widen(body);
+    close();
+    for (const c of this.core) c.bare = c.radius.slice();
+    clothes.forEach(widen);
+    close();
+    // A wide skirt stands off the legs of who stands, but lies on the thighs of who sits.
+    for (const c of this.core) c.laid = c.radius.map((wide, i) => Math.min(wide, c.bare[i] + LAID));
   }
 
   measureArms(V, main, skin) {
@@ -246,6 +275,9 @@ export class Contact {
       this.quat[i].multiplyQuaternions(this.quat[p], bone.quaternion);
       this.pos[i].copy(bone.position).applyQuaternion(this.quat[p]).add(this.pos[p]);
     });
+    // How far clothes stand off the thighs and the hips: 1 where the thighs are upright, 0 where they are raised.
+    const upright = ([leg, knee]) => MathUtils.smoothstep(A.copy(this.pos[leg]).sub(this.pos[knee]).normalize().y, .3, .85);
+    for (const c of this.core) c.hang = c.thighs.length ? c.thighs.reduce((sum, thigh) => sum + upright(thigh), 0) / c.thighs.length : 1;
   }
 
   /** Height of the body's lowest point. */
@@ -271,16 +303,24 @@ export class Contact {
 
   /** Where the outermost points of some joints are in the pose last solved: [x, y, z, ...]. */
   outline(joints) {
-    const {floorBones: bones, floorArms: m, quat, pos} = this, wanted = new Set(joints.map(name => this.at[name])), out = [];
-    this.floorOwners.forEach((owner, i) => {
-      if (!wanted.has(owner)) return;
+    const wanted = new Set(joints.map(name => this.at[name]));
+    return this.follow([this.floorBones, this.floorArms], i => wanted.has(this.floorOwners[i]));
+  }
+
+  /** The same for the rear of the trunk with what is worn on it. */
+  rear() { return this.follow(this.behind); }
+
+  follow([bones, m], wanted) {
+    const {quat, pos} = this, out = [];
+    for (let i = 0; i < bones.length / 4; i++) {
+      if (wanted && !wanted(i)) continue;
       B.set(0, 0, 0);
       for (let k = i * 4; k < i * 4 + 4; k++) {
         const w = m[k * 4];
         if (w) B.addScaledVector(pos[bones[k]], w).add(A.set(m[k * 4 + 1], m[k * 4 + 2], m[k * 4 + 3]).applyQuaternion(quat[bones[k]]));
       }
       out.push(B.x, B.y, B.z);
-    });
+    }
     return out;
   }
 
@@ -328,8 +368,8 @@ export class Contact {
       if (far < .01) continue;
       const r = Math.max(0, Math.min(c.count - 1.001, row)), r0 = Math.floor(r), u = r - r0;
       const k = (Math.atan2(x, z) / Math.PI + 1) * RAYS / 2, k0 = Math.floor(k) % RAYS, k1 = (k0 + 1) % RAYS, w = k - Math.floor(k);
-      const at = i => c.radius[i * RAYS + k0] * (1 - w) + c.radius[i * RAYS + k1] * w;
-      const wide = at(r0) * (1 - u) + at(r0 + 1) * u, ends = 1 - Math.max(0, Math.abs(row - r) * SLICE / FADE);
+      const at = (radius, i) => radius[i * RAYS + k0] * (1 - w) + radius[i * RAYS + k1] * w, across = radius => at(radius, r0) * (1 - u) + at(radius, r0 + 1) * u;
+      const wide = MathUtils.lerp(across(c.laid), across(c.radius), c.hang), ends = 1 - Math.max(0, Math.abs(row - r) * SLICE / FADE);
       const deep = Math.min(MOST, (wide + thick - GIVE - far) * Math.max(0, ends));
       if (deep <= 0) continue;
       deepest = Math.max(deepest, deep);

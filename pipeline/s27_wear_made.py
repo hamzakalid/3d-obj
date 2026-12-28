@@ -922,6 +922,8 @@ def weave(item):
             reliefs[names[k]] = len(images)
             images.append(webp(bump, 80))
         groups.append({'image': len(images), 'mask': len(images) + 1, 'cut': 0, 'normal': reliefs[names[k]], 'fabric': fabrics[k], 'sides': 2})
+        if fabrics[k] == 'glass':
+            groups[-1]['opacity'] = item['opacity']
         images += [webp(Image.fromarray(out.astype(np.uint8)), 82), webp(Image.fromarray(mask), lossless=True)]
     return images, groups
 

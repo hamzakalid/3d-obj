@@ -48,7 +48,7 @@
 {"kind": "anim", "id": "exhausted", "verdict": "fixed", "seen": "On one hand and both knees, breathing hard; feet and hand hung 9 to 11 cm in the air and in shoes the knees 3 to 4 cm, now all rest on every build."},
 {"kind": "anim", "id": "sit-floor", "verdict": "fixed", "seen": "Leans back on both hands with bent knees; seat and hands floated 3 to 5 cm, on men in shoes the seat still did; now all rest on every build."},
 {"kind": "anim", "id": "meditate", "verdict": "fixed", "seen": "Cross-legged with hands on the knees; on men in shoes the seat floated 5 cm and one foot hung in the air, now both rest."},
-{"kind": "anim", "id": "sleep", "verdict": "fixed", "seen": "Lay like a plank on seat and heels, with shoulders, head and one arm 6 to 10 cm in the air; now back and head rest on the ground and one hand lies on the chest. The elbow below that hand stays 5 cm up, on heavy people 10 cm, and a small slim body 2 to 4 cm."},
+{"kind": "anim", "id": "sleep", "verdict": "fixed", "seen": "Lay like a plank on seat and heels, with shoulders, head and one arm 6 to 10 cm in the air; now back and head rest on the ground and one hand lies on the chest. The elbow below that hand stays 5 cm up, on heavy people 10 cm, and a small slim body 2 to 4 cm. The eyes are shut now; they used to stay open and blink."},
 {"kind": "anim", "id": "dance", "verdict": "fixed", "seen": "Easy dance with arms up in turn; feet and wrists calmer now."},
 {"kind": "anim", "id": "dance-groove", "verdict": "passed", "seen": "Small groove on the spot with relaxed arms, loop closes."},
 {"kind": "anim", "id": "dance-charleston", "verdict": "fixed", "seen": "Kicks and crossed steps read as a charleston; stood 35 cm off the middle and wrists bent 95 degrees, both mended."},

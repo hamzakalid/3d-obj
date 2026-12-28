@@ -60,7 +60,7 @@ function spell(typed, speller) {
   const out = [], arabizi = speller.isArabizi(typed.filter(isWord).map(t => t.lower.replace(/['’]/g, ''))), tokens = rejoin(typed, speller, arabizi);
   for (const [i, token] of tokens.entries()) {
     if (!isWord(token)) { out.push(token); continue; }
-    const plain = plainly(token.lower), read = byNeighbours(plain, speller, out.at(-1), tokens[i + 1]) ?? speller.read(plain, arabizi);
+    const plain = plainly(token.lower), read = byNeighbours(plain, speller, out, tokens[i + 1], arabizi) ?? speller.read(plain, arabizi);
     if (!read) out.push({...token, word: plain, unknown: true});
     // The "and" that Arabic writes in front of a word is no part of it.
     else if (read.words[0] === 'و' && read.words.length > 1 && isArabic(token.raw)) {
@@ -74,11 +74,21 @@ function spell(typed, speller) {
 const NAMING = new Set(['person', 'garment', 'part', 'role', 'beard']), DESCRIBING = new Set(['color', 'pattern', 'body', 'look', 'texture']);
 
 /** What a slip stands for when the words beside it say so, or null. */
-function byNeighbours(typed, speller, last, next) {
-  const kind = word => word && speller.kind(word), before = kind(last?.word);
+function byNeighbours(typed, speller, out, next, arabizi) {
+  const last = out.at(-1), kind = word => word && speller.kind(word), before = kind(last?.word);
   // "A man wich has" is which, "an ugly wich" is a witch.
   if (typed === 'wich') return isWord(next) && NAMING.has(before) ? {words: ['which']} : {words: ['witch'], fixed: 'witch'};
   if (typed === 'bear' && /^(drink|drinks|drinking)$/.test(last?.word)) return {words: ['beer'], fixed: 'beer'};
+  // "Golden locks" and "long waves" are hair; "a woman in red waves" greets somebody.
+  if (/^(waves|locks)$/.test(typed) && (last?.word === 'with' || before === 'color' || /^(long|short|loose|big)$/.test(last?.word)) && !/^(in|wearing)$/.test(out.at(-2)?.word) && !/^(at|to|hello|goodbye|bye)$/.test(next?.lower))
+    return {words: typed === 'waves' ? ['wavy', 'hair'] : ['hair']};
+  // "A general" is an officer, "in general" and "a general manager" are not.
+  if (typed === 'general' && last?.word !== 'in' && (!isWord(next) || /^(in|with|and|who|is|at|on|from)$/.test(next.lower) || /^(action|mood)$/.test(kind(speller.read(plainly(next.lower))?.words[0])))) return {words: ['army', 'officer']};
+  // "B short aswad" is in black shorts: Arabic borrowed the word.
+  if (typed === 'short' && arabizi && (/^(with|and)$/.test(last?.word) || /^(labes|labsa|labse|lebes|lebse|yelbas)$/.test(last?.lower)) && next?.lower !== 'hair') return {words: ['shorts']};
+  // "جدي" is "my grandfather", and "serious" behind a person; "ابي" is "my father" who does something, else "I want".
+  if (typed === 'جدي' && (!isWord(last) || /^(و|مع)$/.test(last.word))) return {words: ['جد']};
+  if (/^[أا]بي$/.test(typed) && !isWord(last) && /^ي/.test(next?.lower)) return {words: ['اب']};
   const read = speller.read(typed), {other} = read ?? {};
   if (!other) return null;
   // "Shrt hair" is short, "yellow shrt" is a shirt.
@@ -259,7 +269,7 @@ export class Reader {
       // "Dress him in a suit" is no dress.
       if (token.word === 'dress' && /^(him|her|it|them)$/.test(tokens[i + 1]?.lower)) { i++; continue; }
       // "Carrying", or "pregnant" when nothing follows.
-      if (token.word === 'حامل' && !isWord(tokens[i + 1])) { put({k: 'missing'}, token.from, token.to); i++; continue; }
+      if (token.word === 'حامل' && (!isWord(tokens[i + 1]) || /^((with|in|wearing)$|ت)/.test(tokens[i + 1].word))) { put({k: 'missing'}, token.from, token.to); i++; continue; }
       const hit = token.number === undefined || this.find(tokens, i)?.end > i + 1 ? this.find(tokens, i) : null;
       if (!hit) {
         // "عضلاته" is part of a phrase, and by itself "عضلات" with "his".

@@ -46,7 +46,7 @@ STEP = 4  # rotations are rounded to this many 1/32767, which packs better and i
 #   slide   the feet are meant to slide
 #   turn=d  the whole body turns no faster than about d degrees a second: such moments take longer
 MESH2MOTION = '''
-relaxed-stand | Relaxed stance | idle | stand | idle-shakeoff | cycle legs=head look=6 | relaxed, loosening up, stretching, neck roll, shake off, warm up, ready
+relaxed-stand | Relaxed stance | idle | stand | idle-shakeoff | cycle legs=head look=6 | relaxed, loosening up, shake off, ready
 arms-crossed | Arms crossed | idle | stand | idle-foldarms | cycle legs | arms crossed, crossed arms, folded arms, arms folded, waiting, impatient, sceptical, bouncer, serious
 hand-on-hip | Hand on hip | idle | stand | idle-listening | cycle legs | hand on hip, hands on hips, sassy, attitude, posing, pose, model pose, confident
 crouch | Crouching | idle | stand | crouch-idle | cycle look=30 | crouching, crouch, squatting, squat, squat down, hiding, hide, low
@@ -116,7 +116,7 @@ guitar | Playing the guitar | work | stand | guitar-playing | cycle | guitar, pl
 chop-wood | Chopping wood | work | stand | chop-wood | cycle | chopping wood, chop wood, axe, lumberjack, firewood, woodcutter
 fell-tree | Felling a tree | work | stand | chop-tree | cycle | chopping a tree, felling a tree, lumberjack, axe, logger, forest
 hammer | Hammering | work | stand | hammering | cycle | hammering, hammer, nail, carpenter, builder, blacksmith, building, diy
-mine | Mining | work | stand | mining | cycle | mining, miner, pickaxe, digging, pick, quarry, breaking rocks
+mine | Mining | work | stand | mining | cycle | mining, miner, pickaxe, pick, quarry, breaking rocks
 dig | Digging | work | stand | shovel-dig | cycle | digging, dig, shovel, shovelling, spade, gardening, gardener, hole, construction worker
 water-plants | Watering plants | work | stand | farm-watering | cycle | watering, watering plants, watering can, gardening, gardener, farmer, garden, flowers
 plant-seeds | Planting seeds | work | stand | farm-plantseed | cycle | planting, plant, seeds, sowing, gardening, gardener, farmer, farming, garden

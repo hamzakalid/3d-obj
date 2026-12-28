@@ -134,8 +134,8 @@ class Dome {
   }
 
   /** Lets the surface open outwards past its rim instead of ending there. */
-  flare(slope) {
-    for (let round = 0; round < 12; round++) for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+  flare(slope, reach = 12) {
+    for (let round = 0; round < reach; round++) for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const across = .1 * 2 * Math.PI / W * Math.max(.2, Math.sin(j / (H - 1) * Math.PI)) * slope, down = .1 * Math.PI / (H - 1) * slope;
       this.r[j * W + i] = Math.min(this.r[j * W + i], this.r[j * W + (i + 1) % W] + across, this.r[j * W + (i + W - 1) % W] + across,
         this.r[Math.max(0, j - 1) * W + i] + down, this.r[Math.min(H - 1, j + 1) * W + i] + down);
@@ -182,7 +182,14 @@ function hatDome(human, centre) {
       dome.add(...p);
     }
   }
-  return dome.around(Math.min).flare(.45); // so that nothing between the points is missed
+  dome.around(Math.min); // so that nothing between the points is missed
+  if (dome.r[0] < dome.none) return dome.flare(.45);
+  // a headband: the row along its middle, all the way round, above which big hair stands up again
+  const middle = Array.from({length: W}, (_, i) => {
+    const rows = Array.from({length: H}, (_, j) => j).filter(j => dome.r[j * W + i] < dome.none);
+    return rows.length ? (rows[0] + rows.at(-1)) / 2 : 0;
+  });
+  return Object.assign(dome.flare(.8, H / 2), {middle});
 }
 
 export class Hair {
@@ -239,7 +246,9 @@ export class Hair {
         const skin = own[0].at(u, v), room = Math.max(.0015, hat.at(u, v) - .005 - skin), x = (to - skin) / room;
         const ear = Math.min(to, own[1].at(u, v) + .003, hat.at(u, v) - .005);
         if (x > .5 && !flat) to += (Math.max(ear, skin + room * (1 - .5 * Math.exp(1 - 2 * x))) - to) * under;
+        const free = hat.middle ? clamp((r - hat.at(u, v) - .03) / .008, 0, 1) * clamp((hat.middle[Math.floor(u) % W] - v) / 2 + .5, 0, 1) : 0;
         to = Math.min(to, r + (hat.at(u, v) - .0015 - r) * under); // a hat may sit on the very skin
+        to += (r - to) * free;
       }
       const s = to / r;
       for (let k = 0; k < 3; k++) P[o + k] = centre[k] + (P[o + k] - centre[k]) * s;
@@ -302,16 +311,16 @@ export class Hair {
   /** Materials, and shading per vertex: darker between locks and at the roots, lighter at the tips. */
   paint() {
     const {geometry, item: {pak, maps, color}} = this, {tone} = pak.arrays, {groups} = pak.meta, n = geometry.attributes.position.count;
-    if (tone && !geometry.attributes.color) { // the same for every colour
-      const shade = new Uint8Array(n * 3);
+    // light hair shows less of the sky, which would turn its shaded side grey
+    const {r, g, b} = new THREE.Color(color ?? '#000'), light = Math.min(1, 2 * (.3 * r + .6 * g + .1 * b)), sheen = 1 - .55 * light;
+    if (tone) { // light passes through fair hair, so its depths are never as dark
+      const shade = geometry.attributes.color?.array ?? new Uint8Array(n * 3), depth = 1 - .4 * light;
       for (let i = 0; i < n; i++) {
-        const l = (.3 + .7 * tone[i * 2] / 255) * (.72 + .28 * Math.sqrt(tone[i * 2 + 1] / 255));
+        const l = ((.3 + .7 * tone[i * 2] / 255) * (.72 + .28 * Math.sqrt(tone[i * 2 + 1] / 255))) ** depth;
         shade[i * 3] = 255 * l ** .92; shade[i * 3 + 1] = 255 * l; shade[i * 3 + 2] = 255 * l ** 1.06;
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3, true));
     }
-    // light hair shows less of the sky, which would turn its shaded side grey
-    const {r, g, b} = new THREE.Color(color ?? '#000'), light = Math.min(1, 2 * (.3 * r + .6 * g + .1 * b)), sheen = 1 - .55 * light;
     const make = (g, soft) => {
       const map = maps[g.image], gain = Math.min(1, 1.15 * map.userData.top), gloss = g.gloss ?? 1;
       return new THREE.MeshPhysicalMaterial({

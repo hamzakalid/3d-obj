@@ -13,7 +13,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageFilter
 from scipy.ndimage import binary_dilation, gaussian_filter, gaussian_filter1d, map_coordinates
-from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse import coo_matrix, csr_matrix, diags
 from scipy.spatial import cKDTree
 
 import shape
@@ -272,8 +272,15 @@ def from_body(name, tile, offset, rim=.0004, relax=0, flare=None):
     if flare:
         thick += flare[0] * (1 - smoothstep(0, flare[1], hem))
     P, uv, F, M = carve(host, vmap, uv, tri, f, thick, scale / tile, rim, relax)
-    bi, bw = top(M, 8)
     si, sw = top(M @ host.W, 4)
+    if relax > 50:  # knitwear spans the navel and the spine of every body
+        trunk = host.ext & ~ARMS
+        wide = attach(host, P, F, loose=(-1, 0), smooth=20, zones=[(np.ones(len(P), bool), trunk)])
+        rows = np.repeat(np.arange(len(P)), wide['bindIndex'].shape[1])
+        wide = csr_matrix((wide['bindWeight'].ravel() / 65535, (rows, wide['bindIndex'].ravel())), M.shape)
+        t = (M @ trunk) * smoothstep(.02, .07, M @ f) * (1 - smoothstep(.12, .16, np.abs(P[:, 0])))
+        M = diags(1 - t) @ M + diags(t) @ wide
+    bi, bw = top(M, 8)
     return dict(P=P, uv=uv, F=F, hides=host.ext & hides, links={
         'bindIndex': bi.astype(np.uint16), 'bindWeight': bw, 'skinIndex': si.astype(np.uint8), 'skinWeight': sw})
 
@@ -391,7 +398,8 @@ def fit(item, m):
         links = attach(host, P, F, loose=(.002, .025), smooth=24, skin_smooth=45, zones=z, spacing=.05, k=16)
         return P, skirt_links(P, links), hidden_skin(host, P, F, reach=.8, rim=.03, skirt=True)
     if 'over' in item:
-        P = lay_over(P, F, m['part'], item['over'])
+        for lift in item.get('lift', [()]):
+            P = lay_over(P, F, m['part'], item['over'], *lift)
     if kind == 'loose':
         links = attach(host, P, F, loose=(.004, .04), smooth=14, skin_smooth=10, zones=z)
         return P, links, hidden_skin(host, P, F, reach=.12)
@@ -584,9 +592,11 @@ def hang_straight(P, trunk, top, lean=.05):
     return P
 
 
-def lay_over(P, F, part, over, gap=.003):
-    """Lifts belts and buckles (the pieces `over`) clear of the cloth they lie on, keeping their own thickness."""
+def lay_over(P, F, part, over, gap=.003, start=-1, end=0):
+    """Lifts belts, buckles and bibs (the pieces `over`) clear of the cloth they lie on, keeping their own thickness:
+    in full above the height `end`, not at all below `start`."""
     P, on = P.copy(), np.isin(part, over)
+    share = smoothstep(start, end, P[on][:, 1:2])
     under = F[~on[F[:, 0]]]
     cloth = Surface(P, under)
     N_under = smooth_normals(P, under)
@@ -596,9 +606,9 @@ def lay_over(P, F, part, over, gap=.003):
         n = np.einsum('ij,ijk->ik', b, N_under[under[f]])
         S, g, c, _ = Surface(host.gnm.V, host.F).query(P[on])
         n *= np.sign((n * np.einsum('ij,ijk->ik', c, host.N[host.F[g]])).sum(1, keepdims=True))
-        need = np.clip(gap - ((P[on] - Q) * n).sum(1), 0, .04)
+        need = np.where(np.linalg.norm(P[on] - Q, axis=1) < .05, np.clip(gap - ((P[on] - Q) * n).sum(1), 0, .04), 0)
         need = np.array([need[k].max() for k in near])
-        P[on] += n * np.array([need[k].mean() for k in near])[:, None]
+        P[on] += n * share * np.array([need[k].mean() for k in near])[:, None]
     return P
 
 
@@ -636,6 +646,12 @@ def even_rim(P, F, rounds=60):
     return smooth(Q[at], F, (1 - smoothstep(0, .03, near)) * (n[at] == 0), 6)
 
 
+def mirrored(P, uv, F, *extra):
+    """The wearer's right half on both sides."""
+    P, uv, F, *extra = cut_off(P, uv, F, -P[:, 0], *extra)
+    return np.r_[P, P * [-1, 1, 1]], np.r_[uv, uv], np.r_[F, F[:, ::-1] + len(P)], *(np.r_[e, e] for e in extra)
+
+
 def build(item):
     source, name = item['src'].split(':')
     if source == 'body':
@@ -654,6 +670,11 @@ def build(item):
         if 'above' in item:
             P, uv, F, ref, part = cut_off(P, uv, F, P[:, 1] - item['above'], ref, part)
         P, uv, F, ref, part = compact(P, uv, F, ref, part)
+        if item.get('mirror'):
+            P, uv, F, ref, part = mirrored(P, uv, F, ref, part)
+        if 'back' in item:
+            line, share = item['back']
+            P[:, 2] -= np.maximum(P[:, 2] - line, 0) * share * smoothstep(1.5, 1.57, P[:, 1])
         if 'zip' in item:
             P = close_slits(P, F, item['zip'], (P[:, 1] < 1.35) | (P[:, 1] > 1.668))  # the front, and above the brow
         if 'short' in item:
@@ -683,10 +704,10 @@ def build(item):
         s = m['part'][F[:, 0]] == k
         if facing[s].sum() < 0:
             F[s] = F[s][:, ::-1]
-    if 'over' in item:  # belts keep their front only: a rim this thin would bend the shading of the whole belt
+    if 'front' in item:  # belts keep their front only: a rim this thin would bend the shading of the whole belt
         n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-        F = F[((n * out[F].mean(1)).sum(1) > .3) | ~np.isin(m['part'][F[:, 0]], item['over'])]
+        F = F[((n * out[F].mean(1)).sum(1) > .3) | ~np.isin(m['part'][F[:, 0]], item['front'])]
     images, group, mask, regions = cloth_tile(item, item['weave']) if 'weave' in item else \
         swatches(item, m) if 'swatches' in item else painted(item, m)
     group |= {'fabric': item['fabric']} | ({'sides': 2} if item.get('sides', 1) == 2 else {})

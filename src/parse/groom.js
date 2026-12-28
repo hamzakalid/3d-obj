@@ -54,8 +54,8 @@ function wantedHair(facts, {ancestry}) {
     else if (f.texture && f.texture !== 'coily' || f.find.length) wanted.strands = undefined;
     wanted.bangs ||= f.bangs;
     wanted.big ||= f.big;
-    // "Braids" are box braids or two plaits, depending on whose they are.
-    const plaits = f.find[0] === 'braids' && !(ancestry.black > .3);
+    // "Braids" are box braids or a plait, depending on whose they are. "Long braids" are many, and are to be seen from the front.
+    const plaits = f.find[0] === 'braids' && !f.length && !(ancestry.black > .3);
     if (plaits) Object.assign(wanted, {texture: undefined, strands: undefined});
     wanted.find.push(...plaits ? ['braid', 'plait'] : [], ...f.find);
     wanted.colors.push(...f.colors);
@@ -115,8 +115,9 @@ export function groom(shelf, facts, who, draw, notes) {
     });
     mesh = top?.entry;
     add(mesh);
-    if (top && wanted.find.length && !finds(top.entry, wanted.find) && !wanted.strands) {
-      const {style, text} = facts.findLast(f => f.k === 'hair' && f.find.length), word = style ?? text;
+    const cut = facts.findLast(f => f.k === 'hair' && !f.not && f.find.length);
+    if (top && cut && !wanted.strands && (cut.exact ? !has(top.entry, norm(cut.style)) : wanted.find.length && !finds(top.entry, wanted.find))) {
+      const word = cut.style ?? cut.text;
       notes.push({level: 'info', text: `There is no “${word}” hairstyle yet, so this is the nearest: ${top.entry.item.name}.`});
     }
   }

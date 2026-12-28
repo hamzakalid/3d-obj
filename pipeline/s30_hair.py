@@ -1486,9 +1486,9 @@ def build_cornrows(head, id, look):
     save_ropes(head, id, dict(look, step=.012), lines, np.array([line[0] for line in lines]), scalp, rng)
 
 
-BRAID = dict(aside=True, kind='braid', cut=lambda P: ropes.bricks(.0205, .17), width=.0105, firm=.94, up=.6)
-LOC = dict(aside=True, kind='loc', cut=lambda P: ropes.free(.0225, P), width=.0142, vary=.2, flat=.85, firm=.95, wild=.18, up=.7, gloss=.2)
-TWIST = dict(aside=True, kind='twist', cut=lambda P: ropes.bricks(.0195), width=.0108, flat=.85, firm=.95, wild=.12, up=.8, gloss=.35)
+BRAID = dict(scalp=.5, line=.0005, aside=True, kind='braid', cut=lambda P: ropes.bricks(.0205, .17), width=.0105, firm=.94, up=.6)
+LOC = dict(aside=True, scalp=.55, line=.0003, kind='loc', cut=lambda P: ropes.free(.0225, P), width=.0142, vary=.2, flat=.85, firm=.95, wild=.18, up=.7, gloss=.2)
+TWIST = dict(aside=True, scalp=.55, line=.0004, kind='twist', cut=lambda P: ropes.bricks(.0195), width=.0108, flat=.85, firm=.95, wild=.12, up=.8, gloss=.35)
 CURL = dict(kind='ringlet', picture=96, cut=lambda P: ropes.free(.0172, P), width=.036, vary=.3, flat=.32, sides=4, whole=[0, 1, 2, 3], uneven=.85, tip=.95, root=.6, step=.024,
             firm=.93, wild=.3, up=.9, room=.17, ragged=.12, across=.03, cover=.0065, waves=(.004, .08), line=0, scalp=.7, gloss=.6, relief=.5, aside=True)
 LAYERS = dict(kind='lock', picture=112, cut=lambda P: ropes.free(.0165, P), width=.030, vary=.35, flat=.1, tip=.5, root=.8, step=.026, whole=[0, 1, 2, 3], uneven=.9, line=0, scalp=.7, gloss=.8, relief=.4, comb=messy, swings=False)

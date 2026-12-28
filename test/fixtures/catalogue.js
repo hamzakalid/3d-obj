@@ -63,7 +63,7 @@ hood_wizard | Wizard's hood | head | 7 | any | fantasy | hood #08092d, stars #b2
 wetsuit | Black bodysuit | full | 2.5 | any | sport fantasy swim | suit #232323 | bodysuit, wetsuit, diver, surfer, catsuit, spy suit, ninja, speed suit
 space_suit | Space suit | suit | 2.5 | any | fantasy | suit #dcdcd6, panels #4a5362, stripes #c8441a | space suit, astronaut, cosmonaut, pilot suit, racing suit, race driver, sci-fi suit, space uniform, space officer, galactic uniform, starship
 neon_suit | Neon bodysuit | suit | 2.5 | any | fantasy | suit #14161c, light #22d3ee | neon suit, cyber suit, cyberpunk, futuristic, rave, glowing suit, hacker, sci-fi
-hero_suit | Hero suit | suit | 2.5 | any | fantasy | suit #970d0c | superhero, hero suit, super hero, hero costume, comic hero, red suit, spandex
+hero_suit | Hero suit | suit | 2.5 | any | fantasy | suit #970d0c | superhero, hero suit, super hero, hero costume, comic hero, spandex
 hero_hood | Hero hood | head | 7 | any | fantasy | hood #7a1015 | hero hood, balaclava, superhero hood, racing hood, cowl
 shoes_leather | Brown leather shoes | shoes | 1.5 | any | formal work casual | shoes #89492f | leather shoes, brown shoes, dress shoes, oxfords, brogues, smart shoes, lace-up shoes
 shoes_black | Black leather shoes | shoes | 1.5 | any | formal work | shoes #242424 | black shoes, dress shoes, formal shoes, oxfords, smart shoes
@@ -106,7 +106,7 @@ rb_tank_sport | Sport tank top | top | 2.5 | any | sport | top #183662 | tank to
 rb_shorts_sport | White sport shorts | bottom | 2 | any | sport | shorts #b7b7b7 | sport shorts, running shorts, gym shorts, shorts, white shorts
 rb_chef | Chef's whites and apron | full | 2.5 | any | work | jacket #d5d5d7, apron #c6c7c9, trousers #171717 | chef, cook, chef jacket, apron, kitchen, baker
 rb_hat_chef | Chef's hat | head | 8 | any | work | hat #ccced1 | chef hat, cook hat, toque, kitchen
-rb_overalls_blue | Blue work clothes | full | 2.5 | any | work | overalls #194074, boots #95764f | overalls, coveralls, boiler suit, work clothes, mechanic, plumber, electrician, construction worker, builder
+rb_overalls_blue | Blue work clothes | full | 2.5 | any | work | overalls #194074, boots #95764f | overalls, coveralls, boiler suit, jumpsuit, work clothes, mechanic, plumber, electrician, construction worker, builder
 rb_high_visibility | High-visibility work clothes | full | 2.5 | any | work | vest #f3713f, work clothes #1a5181 | high-visibility vest, safety vest, hi-vis, construction worker, builder, road worker, engineer
 rb_helmet_orange | Orange hard hat | head | 8 | any | work | helmet #db622b | hard hat, safety helmet, helmet, construction helmet, builder
 rb_firefighter | Firefighter's turnout gear | full | 5 | any | work | suit #7f6040, reflectors #abae40 | firefighter, fireman, turnout gear, fire suit, bunker gear
@@ -200,7 +200,7 @@ idle-female | Standing | idle | female | stand | 15.54 | loop | standing, stand,
 idle-male | Standing | idle | male | stand | 11.67 | loop | standing, stand, idle, waiting, still, neutral, breathing, default, natural
 arms-crossed | Arms crossed | idle | any | stand | 2.46 | loop | arms crossed, crossed arms, folded arms, arms folded, waiting, impatient, sceptical, bouncer, serious
 hand-on-hip | Hand on hip | idle | any | stand | 1.62 | loop | hand on hip, hands on hips, sassy, attitude, posing, pose, model pose, confident
-relaxed-stand | Relaxed stance | idle | any | stand | 2.46 | loop | relaxed, loosening up, stretching, neck roll, shake off, warm up, ready
+relaxed-stand | Relaxed stance | idle | any | stand | 2.46 | loop | relaxed, loosening up, shake off, ready
 crouch | Crouching | idle | any | stand | 3.62 | loop | crouching, crouch, squatting, squat, squat down, hiding, hide, low
 walk-female | Walking | walk | female | stand | 1.21 | loop | walking, walk, on foot, going, moving, pedestrian
 walk-male | Walking | walk | male | stand | 1.21 | loop | walking, walk, on foot, going, moving, pedestrian

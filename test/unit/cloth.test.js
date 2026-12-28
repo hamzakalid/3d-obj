@@ -41,8 +41,8 @@ function outward({pak: {arrays: {bindIndex, bindWeight}}}, N) {
   });
 }
 
-/** How far one in `every` of the visible points of `inner` stand out above `outer`, for those that do (or lie below it, if way is 1), and which. */
-function pokes(inner, outer, V, way = -1, every = 6) {
+/** How far one in `every` of the visible points of `inner` stand out above `outer`, up to `reach`, for those that do (or lie below it, if way is 1), and which. */
+function pokes(inner, outer, V, way = -1, every = 6, reach = .03) {
   const N = normalsOf(V, model.triangles), out = outward(inner, N), faces = outward(outer, N);
   const P = inner.geometry.attributes.position.array, Q = outer.geometry.attributes.position.array, index = outer.geometry.index.array;
   const points = [...new Set(inner.geometry.index.array)].filter((_, i) => i % every === 0), found = [], at = [];
@@ -51,13 +51,13 @@ function pokes(inner, outer, V, way = -1, every = 6) {
     let depth = 0;
     for (let i = 0; i < index.length; i += 3) {
       const o = index[i] * 3;
-      if (Math.abs(Q[o] - p[0]) + Math.abs(Q[o + 1] - p[1]) + Math.abs(Q[o + 2] - p[2]) > .1) continue;
+      if (Math.abs(Q[o] - p[0]) + Math.abs(Q[o + 1] - p[1]) + Math.abs(Q[o + 2] - p[2]) > .1 + reach) continue;
       if (dot(faces[index[i]], out[v]) < .3) continue; // the far side of a limb
       const [a, b, c] = [0, 1, 2].map(j => [0, 1, 2].map(x => Q[index[i + j] * 3 + x] - p[x]));
       const s = [dot(d, cross(b, c)), dot(d, cross(c, a)), dot(d, cross(a, b))], sum = s[0] + s[1] + s[2];
       if (Math.abs(sum) < 1e-12 || Math.min(...s.map(x => x / sum)) < 0) continue;
       const h = dot(a, cross(b, c)) / sum;
-      if (h > 0 && h < .03) depth = Math.max(depth, h);
+      if (h > 0 && h < reach) depth = Math.max(depth, h);
     }
     if (!depth) continue;
     found.push(depth);
@@ -136,6 +136,15 @@ test('a headscarf does not press a loose tunic flat', async () => {
   separate(garments, V, model);
   const most = Math.max(...P.map((x, i) => Math.abs(x - before[i])));
   assert.ok(most < .02, `${most} m`);
+});
+
+test('a stethoscope lies on a headscarf all the way round', async () => {
+  for (const spec of bodies.filter(b => !b.gender)) for (const scarf of ['hijab', 'hijab_short']) {
+    const {V, garments} = await dress(spec, ['rb_scrubs', scarf, 'rb_stethoscope']), [, cloth, tube] = garments;
+    separate(garments, V, model);
+    const {found, of} = pokes(tube, cloth, V, 1, 1, .12), deep = found.filter(d => d > .008);
+    assert.ok(deep.length < of * .03, `${scarf} on ${JSON.stringify(spec)}: ${deep.length} of ${of} points lie under it`);
+  }
 });
 
 test('new colours keep light and shade, and leave the rest of the picture alone', () => {

@@ -15,6 +15,7 @@ lap      metres by which a shawl lies further from the body than the clothes bel
 flare    metres by which the hem of a tunic stands further from the legs, in front and behind
 rim      metres of skin that stay under the edge of the cloth, where one can look in
 tilt     degrees by which a hat is tipped forwards
+rise     metres by which a hat sits higher
 heel     metres by which a shoe comes closer to the heel
 snug     cloth that stands off the skin (made for a big belly) comes this much closer, 0 to 1
 grey     islands of the body's texture that lose their colour (straps that would look like skin)
@@ -125,8 +126,8 @@ add('suit_checked', 'Checked suit and purple shirt', 'Business_Male_05',
     [('suit', None, None), ('shirt', None, (6, 7, 8, 9, 10, 11, 13, 14, 15)), ('tie', None, range(38, 47))], **SUIT)
 tucked('waistcoat_shirt', 'Waistcoat over a shirt', 'Business_Male_04',
        'waistcoat, vest, suit vest, shirt and waistcoat, barman, bartender', 'formal work casual',
-       [('waistcoat', None, None), ('shirt', None, (2, 7, 10, 11, 12, 13, 14, 15, 24, 25))], fabric='wool', layer=2.5, reach=.485,
-       strip=2)
+       [('waistcoat', None, None), ('shirt', None, (2, 3, 7, 8, 10, 11, 12, 13, 14, 15, 24, 25))], fabric='wool', layer=2.5, reach=.485,
+       strip=2, drop=(17,))  # the loose end of the strap behind
 tucked('shirt_white', 'White dress shirt', 'Business_Male_06',
        'shirt, dress shirt, white shirt, button-up shirt, office shirt, formal shirt', 'formal work', whole('shirt'))
 trousers('trousers_black', 'Black dress trousers', 'Business_Male_06',
@@ -205,7 +206,7 @@ shoes('shoes_skate', 'Skate shoes', 'Male_Adult_09', 'skate shoes, sneakers, bro
       names=[(50, 135, 78, 151, 7), (149, 135, 175, 151, 7)])
 shirt('track_jacket', 'Red track jacket', 'Male_Adult_10', 'track jacket, tracksuit top, sport jacket, warm-up jacket, zip-up',
       'sport casual',
-      [('jacket', '#762421 #5b1d1a', None), ('stripes', '#bbb9b7 #585858', None)], layer=5, gap=.011, slot='outer', fabric='spandex', own=[], seams=3)
+      [('jacket', '#762421 #5b1d1a', None), ('stripes', '#bbb9b7 #585858', None)], layer=5, gap=.011, slot='outer', fabric='spandex', own=[], seams=3, drop=(3, 7))
 trousers('track_trousers', 'Black track trousers', 'Male_Adult_10', 'track pants, tracksuit bottoms, joggers, sweatpants, gym',
          'sport casual',
          whole('trousers'), fabric='spandex', reach=.56)
@@ -277,7 +278,8 @@ boots('boots_knee', 'Brown leather knee boots', 'Female_Adult_11', 'knee boots, 
       whole('boots'),
       gender='female')
 shirt('hoodie_zip', 'Zip-up hoodie', 'Female_Adult_12', 'hoodie, zip-up hoodie, hooded jacket, sweatshirt, skater', 'casual sport',
-      [('hoodie', '#24241f #141511', None), ('trim', '#226321 #2f8a2e', None), (None, '#6a2a80', None)], layer=4, gender='female', hood=1.32, open=True)
+      [('hoodie', '#24241f #141511', None), ('trim', '#226321 #2f8a2e', None)], layer=4, gender='female', hood=1.32, open=True,
+      marks=[(534, 520, 626, 598, 14)], ink='#9614b4')
 trousers('shorts_long', 'Long denim shorts', 'Female_Adult_12', 'shorts, long shorts, denim shorts, bermuda shorts', 'casual',
          [('shorts', '#202d32 #131c20', None), (None, '#5b605c #678c5d #804e78', None)], fabric='denim', gender='female')
 shoes('sneakers_green', 'Black and green sneakers', 'Female_Adult_12', 'sneakers, trainers, skate shoes, canvas shoes', 'casual sport',
@@ -291,8 +293,8 @@ shirt('cardigan_wrap', 'Wrap cardigan', 'Female_Adult_14', 'cardigan, wrap cardi
 shirt('blouse_blue', 'Blue satin blouse', 'Female_Adult_15', 'blouse, blue blouse, satin blouse, silk blouse, long-sleeved blouse',
       'formal work casual',
       whole('blouse'), fabric='crepe', gender='female', shadows=True)
-trousers('skirt_black', 'Long black pencil skirt', 'Female_Adult_15', 'pencil skirt, long skirt, black skirt, skirt, midi skirt',
-         'formal work modest',
+trousers('skirt_black', 'Black pencil skirt', 'Female_Adult_15', 'pencil skirt, black skirt, skirt, midi skirt, knee-length skirt',
+         'formal work',
          whole('skirt'), kind='skirt', layer=3.1, gender='female', higher=.045)
 boots('boots_black', 'Tall black boots', 'Female_Adult_15', 'black boots, tall boots, leather boots, winter boots', 'casual work',
       whole('boots'), gender='female')
@@ -310,14 +312,14 @@ trousers('shorts_denim', 'Denim shorts', 'Female_Party_01', 'denim shorts, short
 boots('boots_white', 'White knee boots', 'Female_Party_01', 'white boots, knee boots, tall boots, party boots', 'casual',
       whole('boots'), gender='female')
 add('dress_party', 'Diamond-pattern party dress', 'Female_Party_02',
-    'party dress, cocktail dress, patterned dress, short dress, evening dress, argyle dress', 'formal casual',
+    'party dress, cocktail dress, patterned dress, short dress, argyle dress', 'formal casual',
     [('top', '#1b1714 #413834 #8d857f #3a2530 #542a29', 'top'), ('skirt', None, 'bottom')], take='top bottom', slot='dress', layer=3.1,
     kind='skirt', fabric={'': 'crepe', 'bottom': 'cotton'}, gender='female', rim=0)
 
 # --- traditional and modest ---
 add('thobe', 'White thobe', 'Male_Adult_21', 'thobe, dishdasha, kandura, thawb, arab robe, white robe, emirati, saudi',
     'traditional modest formal',
-    whole('thobe'), take='top bottom', slot='dress', layer=3.1, gap=.012, kind='skirt', even=True, gender='male',
+    whole('thobe'), take='top bottom', slot='dress', layer=3.1, gap=.012, kind='skirt', even=True, gender='male', rim=.008,
     borrow=('Male_Adult_15', (-.36, 1.08, -.4), (.36, 1.7, .04)))
 add('ghutra', 'Red ghutra with agal', 'Male_Adult_19', 'ghutra, keffiyeh, shemagh, kufiya, headscarf, arab headdress, agal',
     'traditional modest',
@@ -366,7 +368,7 @@ uniform('chef', 'Chef\'s whites and apron', 'Chef_Female_01', 'chef, cook, chef 
         [('jacket', None, 'top'), ('apron', '#dedfe1 #bebfc1 #979799', 'bottom'), ('trousers', '#171717', 'bottom')], kind='loose')
 hat('hat_chef', 'Chef\'s hat', 'Chef_Female_01', 'chef hat, cook hat, toque, kitchen', 'work', whole('hat'), hat=(15, 16, 17, 18), gap=.016)
 uniform('overalls_blue', 'Blue work clothes', 'Construction_Male_03',
-        'overalls, coveralls, boiler suit, work clothes, mechanic, plumber, electrician, construction worker, builder', 'work',
+        'overalls, coveralls, boiler suit, jumpsuit, work clothes, mechanic, plumber, electrician, construction worker, builder', 'work',
         [('overalls', '#10417b #174a84 #0f417b #081e38', 'top bottom'), ('boots', None, 'shoes')], tucked=True)
 uniform('dungarees', 'Blue dungarees', 'Construction_Male_04', 'dungarees, bib overalls, overalls, painter, builder, handyman, farmer',
         'work',
@@ -454,7 +456,7 @@ uniform('police', 'Police uniform', 'Police_Male_03', 'police, police officer, p
         fabric={'': 'canvas', 'shoes': 'leather'})
 hat('cap_police', 'Police cap', 'Police_Male_03', 'police cap, police hat, officer cap, peaked cap', 'work',
     [('cap', '#17171a #0c0c0e', None), (None, '#c0c0c0', None)],
-    hat=True, gap=.01)
+    hat=True, gap=.01, tilt=-5, rise=.012)
 uniform('police_vest', 'Detective with police vest', 'Police_Male_06',
         'detective, police vest, police, undercover police, bulletproof vest, fbi, swat', 'work',
         [('vest', '#232322 #141414', 'top'), ('shirt', '#d7d7d7 #a8a8a8', 'top'), ('jeans', '#2b3943 #1d2730 #5d6165', 'bottom')],

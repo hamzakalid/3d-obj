@@ -1,22 +1,22 @@
 // Words that carry no wish about the person. SKIP is passed over in silence; ORDINARY are
 // everyday words and names (picked from SCOWL's common English words) that are close to a word
 // we use. Knowing them keeps them from being "corrected" into something else.
-export const SKIP = `of to at on by for from as than then also just only that this these those it its they them their there here who whom whose which what where
+export const SKIP = `lesson lessons الدرس درس of to at on by for from as than then also just only that this these those it its they them their there here who whom whose which what where
 when while i me my mine we us our you your yours be been am will would can could should shall may might must do does did done make makes
 making made create creates creating created generate generates generating build draw design render show shows give gives giving get gets
 want wants wanted like likes need needs please pls plz thanks thank hello hi hey ok okay yes let lets add adds adding put puts type types
-image picture photo portrait model avatar figure 3 d 3d scene style sort type color colour colored coloured colors colours tone body
+image picture photo portrait صوره الصوره model avatar figure 3 d 3d scene style sort type color colour colored coloured colors colours tone body
 head one some any each both other another same around about up down out off over under into onto their beautifully slowly quickly nicely
 softly gently early mid late age aged years year realistic real nice good great best better well maybe perhaps etc called named
 name version random shape shaped skin-colored full-body front side back view current now today again least many
 few lot lots every something anything nothing if because since until during through between against within along
 doing see seeing shortly largely strongly widely looks look height weight world universe earth ever thing things person's school university college chief camera change changed changing turn switch hand hands arm arms leg legs foot feet neck finger fingers belly kitchen hospital
-emergency size going goes go taking holds holding held ready cool funny outdoors tools player birthday dont know anyone away loud loudly always often still usually
-sometimes tucked number waisted low high circus market store quick fast bring brings part-time favourite favorite way night nights evening tonight weekend food showing notes field next door`;
+emergency size going goes go taking holds holding held ready cool funny outdoors tools player chess poker birthday dont know anyone away loud loudly always often still usually
+sometimes tucked number waisted low high circus market store quick fast bring brings part-time favourite favorite way night nights evening tonight weekend food showing notes field next door hotel neighbour neighbor neighbours neighbors park hill sauna fan after shift grass goal catch exit order`;
 
 /** The same for phrases. "He works as a chef" is a chef and no movement. */
-export const SKIP_PHRASES = `works as, working as, work as, works in, working in, work in, works at, working at, work at, works for, working for, work for, high waisted, high waist, low waist,
-in front of, next to, a pair of, pair of, piece of, some kind of, kind of person, right now, at the moment, night shift, day shift, on the way, on her way, on his way, on my way, how are you, good morning, good evening, can you, i want, feel free, my game, video game, for a game, on the floor, on floor, on the ground, a character, spick and span`;
+export const SKIP_PHRASES = `to the crowd, to a crowd, at the crowd, in the crowd, in a crowd, for the crowd, from the police, from police, by the police, by police, works as, working as, work as, works in, working in, work in, works at, working at, work at, works for, working for, work for, high waisted, high waist, low waist,
+in front of, next to, a pair of, pair of, piece of, some kind of, kind of person, right now, at the moment, night shift, day shift, on the way, on her way, on his way, on my way, how are you, good morning, good evening, can you, i want, feel free, my game, video game, for a game, on the floor, on floor, on the ground, a character, spick and span, wiping his hands, wiping her hands, lost weight, who lost, lost her, lost his`;
 
 /** Left out, whatever else is said: words that hurt people. */
 export const SLURS = `nigger, niggers, nigga, niggas, niga, nigro, negro, negroes, negress, darkie, darky, coon, sambo, jigaboo, chink, chinks, chinky, ching chong, gook, gooks, jap, japs, slant eyed, zipperhead, spic, spics,

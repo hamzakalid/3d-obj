@@ -271,6 +271,10 @@ def split_long(P, F, uv, longest):
     return P, F, uv, origin
 
 
+def from_hex(h):
+    return np.array([int(h[k:k + 2], 16) for k in (1, 3, 5)]) / 255
+
+
 def region_mask(rgb, cloth, label, island, at, item):
     """One channel per region: every texel goes to the closest colour among the regions of its label or island
     and place on the body (at)."""
@@ -290,7 +294,7 @@ def region_mask(rgb, cloth, label, island, at, item):
         if colours is None:
             colours = [np.median(small[here & cloth], 0)]
         else:
-            colours = [np.array([int(h[k:k + 2], 16) for k in (1, 3, 5)]) / 255 for h in colours.split()]
+            colours = [from_hex(h) for h in colours.split()]
         for c in colours:
             d = np.where(here, np.linalg.norm(L - lab(c) * (.6, 1, 1), axis=-1), np.inf)
             closer = d < best
@@ -323,19 +327,22 @@ def clear_seams(rgb, mask, cloth, by):
     return np.where((np.abs(out - rgb).max(-1) > 0)[..., None], near, rgb)
 
 
-def without_print(rgb, box, far, tint=False):
+def without_print(rgb, box, far, tint=False, only=None):
     """Paints over letters: whatever is further than `far` from the usual colour inside the box (left, top, right, bottom).
-    tint: whatever differs in tint only, so that black and white lines stay."""
+    tint: whatever differs in tint only, so that black and white lines stay; only: and leans to this colour."""
     x0, y0, x1, y1 = box
     out = rgb.copy()
     part = out[y0:y1, x0:x1]
     seen = part - part.mean(-1, keepdims=True) if tint else part
     ink = np.linalg.norm(seen - np.median(seen.reshape(-1, 3), 0), axis=-1) > far / 255
+    stays = ink & (seen @ (from_hex(only) - from_hex(only).mean()) <= 0) if only else np.zeros_like(ink)
     ink = ndi.binary_dilation(ink, iterations=2)
     at = ndi.distance_transform_edt(ink, return_distances=False, return_indices=True)
+    kept = part[stays]
     part[ink] = part[tuple(at)][ink]
     for _ in range(60):
         part[ink] = ndi.uniform_filter(part, (3, 3, 1))[ink]
+    part[stays] = kept
     return out
 
 
@@ -675,13 +682,18 @@ def certainly_hidden(P, F, closed, kind):
 def shirt_below(P, F, uv, shirt):
     """The shirt that a jacket brings along: its triangles, and its part of the picture. `shirt`: where the picture
     has its colours. Slivers of it on the jacket do not count; buttons, beads and hems of the shirt do, and
-    small triangles between them in the opening that lie on both."""
+    small triangles between them in the opening that lie on both, and any that little but the shirt holds."""
     share = (look_up(shirt, np.einsum('sk,tkc->tsc', SAMPLES, uv[F])) > .5).mean(1)
     T, middle = weld(P)[1][F], P[F].mean(1)
     size = np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1) / 2
     in_front = (np.abs(middle[:, 0]) < .1) & (middle[:, 2] > 0)
     own = share == 1
     own |= (share > .3) & (size < 6e-4) & in_front & (middle[:, 1] > 1.2) & np.isin(T, T[own]).all(1)
+    _, side = np.unique(np.sort(T[:, [[0, 1], [1, 2], [2, 0]]], 2).reshape(-1, 2), axis=0, return_inverse=True)
+    side = side.reshape(-1, 3)
+    on = lambda of: np.bincount(side[of].ravel(), minlength=side.max() + 1)[side]
+    for _ in range(3):
+        own |= ((on(own) > 0).sum(1) > 1) & ((on(~own) > 1).sum(1) < 2) & ~in_front  # in an armhole it would move with the arm
 
     def patches(of):
         part = np.where(of)[0]
@@ -764,7 +776,7 @@ def build(item):
     for *box, far in item.get('names', ()):
         rgb = without_print(rgb, box, far)
     for *box, far in item.get('marks', ()):
-        rgb = without_print(rgb, box, far, tint=True)
+        rgb = without_print(rgb, box, far, tint=True, only=item.get('ink'))
     for x0, y0, x1, y1, dx, dy in item.get('patch', ()):
         rgb[y0:y1, x0:x1] = rgb[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
     mask, regions = region_mask(rgb, cloth, *texels, item)
@@ -798,6 +810,8 @@ def build(item):
     if 'tilt' in item:
         middle, a = P.mean(0), np.radians(item['tilt'])
         P = (P - middle) @ [[1, 0, 0], [0, np.cos(a), np.sin(a)], [0, -np.sin(a), np.cos(a)]] + middle
+    if 'rise' in item:
+        P[:, 1] += item['rise']
     if 'snug' in item:
         q, t, _, _ = f.skin.query(P, k=16)
         pull = f.skin.N[t] * np.clip(((P - q) * f.skin.N[t]).sum(1) - .01, 0, .1)[:, None] * item['snug']

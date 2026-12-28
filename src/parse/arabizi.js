@@ -6,7 +6,7 @@ import {ARABIC, isArabic} from './arabic.js';
 const SOUNDS = {
   b: {ب: 0}, p: {ب: 0}, t: {ت: 0, ط: 0, ث: .2}, θ: {ث: 0, ذ: .2, ض: .3, ظ: .3}, j: {ج: 0}, g: {ج: 0, ق: .1, غ: .2, ك: .5}, 7: {ح: 0}, h: {ه: 0, ح: .1, ع: .6},
   x: {خ: 0}, k: {ك: 0, ق: .2, خ: .5}, d: {د: 0, ض: 0, ذ: .2, ظ: .3}, δ: {ذ: 0, ض: .1, ظ: .1}, r: {ر: 0}, z: {ز: 0, ذ: .1, ظ: .1, ض: .3}, s: {س: 0, ص: 0, ث: .2},
-  c: {ش: 0, ك: .5}, 3: {ع: 0}, γ: {غ: 0}, f: {ف: 0}, v: {ف: 0}, q: {ق: 0, ك: .3}, 2: {ء: 0, ق: .1, ا: .1}, 9: {ص: 0, ق: .1}, l: {ل: 0}, m: {م: 0}, n: {ن: 0},
+  c: {ش: 0, ك: .5}, 3: {ع: 0}, γ: {غ: 0}, f: {ف: 0}, v: {ف: 0}, q: {ق: 0, ك: .3}, 2: {ء: 0, ق: .1, ا: .25}, 9: {ص: 0, ق: .1}, l: {ل: 0}, m: {م: 0}, n: {ن: 0},
   w: {و: 0}, y: {ي: 0}, A: {ا: 0, ع: .3, ه: 0}, a: {ا: .1, ع: .4, ه: 0}, e: {ا: .12, ي: .1, ه: 0}, i: {ي: 0, ا: .4}, o: {و: 0, ا: .4, ه: .15}, u: {و: 0, ا: .4}
 };
 const VOWELS = new Set('Aaeiou');
@@ -50,10 +50,10 @@ const SMALL = {
   sana: 'years', sane: 'years', kol: 'of', da: 'of', di: 'of', sit: 'woman', sett: 'woman', ana: 'of', inta: 'of', hai: 'of', hada: 'of', wahad: 'he', wahed: 'he', wa7ad: 'he', habibi: 'of', '7abibi': 'of', salam: 'of', bent: 'girl', bnt: 'girl', bint: 'girl', mara: 'woman', kora: 'football', koora: 'football'
 };
 
-const LATIN = new Set(ARABIC.filter(a => !isArabic(a.phrase)).map(a => a.phrase).concat('shab', 'rajul', 'ragel', 'rajel', 'zalameh', 'helwa', 'hilwa', 'jamila'));
+const LATIN = new Set(ARABIC.filter(a => !isArabic(a.phrase)).map(a => a.phrase).concat('shab', 'rajul', 'ragel', 'rajel', 'zalameh', 'helwa', 'hilwa', 'helwe', 'hilwe', 'jamila'));
 for (const word of ['bent', 'bnt', 'arabi', 'gamil', 'soda', 'beda', 'asir', 'masri', 'souri']) LATIN.delete(word);
 
-const ALONE = new Set(['bdon', 'bedon', 'bidun', 'bidoon', 'bedoon', 'wahad', 'wahed', 'habibi', 'yalla', 'bnt', 'huwa', 'howa', 'illi', 'elly']);
+const ALONE = new Set(['bdon', 'bedon', 'bidun', 'bidoon', 'bedoon', 'wahad', 'wahed', 'habibi', 'yalla', 'bnt', 'huwa', 'howa', 'illi', 'elly', 'rejjal', 'rejjel', 'rijjal', 'rejal', 'zalame', 'sabeye', 'sabiye', 'sabiyye']);
 const DOUBTFUL = new Set(['b', 'bi', 'bel', 'bil', 'wi', 'el', 'al', 'il', 'fi', 'fe', 'bent', 'mesh', 'mish', 'mush', 'mub', 'abu', 'abo', 'ya', 'bala', 'kora', 'sana', 'khaleeji', 'khaliji']);
 
 /** How sure a token makes us that the text is Arabizi; 2 is enough. */

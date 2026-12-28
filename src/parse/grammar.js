@@ -30,7 +30,7 @@ const COMPLEXION = new Set(['tan', 'olive', 'pale', 'fair', 'white', 'black', 'b
 /** What may stand between a colour and the person it describes. */
 const BESIDE_PERSON = new Set([...TRAITS, 'skin', 'texture', 'style', 'color', 'number']);
 
-const hairWord = i => isColor(i) || i.k === 'texture' || i.pattern === 'patterned' || (i.k === 'cut' && !i.bald) || hasSize(i, ['short', 'medium', 'long', 'thick', 'thin', 'big']);
+const hairWord = i => isColor(i) || i.k === 'texture' || i.pattern === 'colourful' || (i.k === 'cut' && !i.bald) || hasSize(i, ['short', 'medium', 'long', 'thick', 'thin', 'big']);
 /** "Winter clothes" is complete, "winter" also goes with a scarf. */
 const wearWord = i => paints(i) || i.k === 'pattern' || (i.k === 'style' && !/(clothes|outfit|wear|guest)$/.test(i.phrase)) || i.k === 'place' || hasSize(i);
 const FITS = {
@@ -175,7 +175,7 @@ function hairFact(words, not) {
     if (isColor(w)) fact.colors.push(w.color);
     else if (w.k === 'texture') { fact.texture = w.texture; fact.strands ??= w.strands; }
     else if (w.k === 'cut') {
-      Object.assign(fact, {length: w.length ?? fact.length, texture: w.texture ?? fact.texture, strands: w.strands ?? fact.strands, bangs: w.bangs ?? fact.bangs, bald: w.bald, style: w.label ?? fact.style});
+      Object.assign(fact, {length: w.length ?? fact.length, texture: w.texture ?? fact.texture, strands: w.strands ?? fact.strands, bangs: w.bangs ?? fact.bangs, bald: w.bald, style: w.label ?? fact.style, exact: w.exact});
       if (w.find) fact.find.push(w.phrase, ...w.find);
       if (w.color) fact.colors.push(COLORS[w.color]);
     } else if (['short', 'medium', 'long'].includes(w.size)) fact.length = w.size === 'short' && strong(w.before.degree) > 1.2 ? 'buzz' : w.size;
@@ -356,12 +356,13 @@ function aloneReadings(item, not, text) {
     case 'hint': return [{kind: 'clothes', label: `Clothes: ${item.phrase}`, fact: {k: 'clothes', colors: [], extra: [item.phrase], patterns: [], styles: [], hint: true}}];
     case 'role': return not ? [] : [{kind: 'role', label: `Outfit: ${item.phrase.replace(/^(like|at|for|going to|in)( an?)? /, '')}`, fact: {k: 'role', role: item.role, gender: item.gender, word: item.phrase}}];
     case 'mood': return [{kind: 'mood', label: `Mood: ${no}${very}${item.label}`, fact: {k: 'mood', face: item.face, by: degree, act: item.act, not}}];
-    case 'action': return not ? [] : [{kind: 'action', label: `Action: ${item.label}`, fact: {k: 'action', action: item.action, want: item.want, category: item.category, ground: item.ground, any: item.any, word: typed(text, item, item)}}];
+    case 'action': return not ? [] : [{kind: 'action', label: `Action: ${item.label}`, fact: {k: 'action', action: item.action, want: item.want, category: item.category, ground: item.ground, any: item.any, word: typed(text, item, item), hint: OWN.find(([word]) => word.test(item.read))?.[1]}}];
     case 'barefoot': return [{kind: 'clothes', label: 'Shoes: none', fact: {k: 'without', garment: 'shoes', raw: 'shoes', extra: []}}];
   }
   return [];
 }
 
+const OWN = [[/\bhis\b/, 1], [/\bher\b/, 0]]; // "a judge shaking his head"
 const ARCHERS = new Set(['elf', 'hunter', 'warrior', 'samurai', 'viking', 'gladiator', 'villager']);
 const MOVING = new Set(['walk', 'run', 'dance', 'jump', 'fight', 'kick', 'swim', 'climb', 'soccer', 'basket', 'tennis', 'throw', 'wave', 'cook', 'clean']);
 
@@ -416,7 +417,7 @@ function settle(found) {
 }
 
 /** A movement and what tells it better: "talking" on "the phone". */
-const TOLD = {talk: ['phone'], fight: ['armed', 'sword', 'archery', 'spear'], work: ['type', 'hammer', 'repair', 'garden', 'cook'], exercise: ['lift', 'squat', 'yoga', 'stretch', 'fight', 'kick', 'run', 'jump', 'flip', 'climb', 'swim'], drink: ['smoke']};
+const TOLD = {talk: ['phone'], fight: ['armed', 'sword', 'archery', 'spear'], work: ['type', 'write', 'hammer', 'repair', 'garden', 'cook'], exercise: ['lift', 'squat', 'yoga', 'stretch', 'fight', 'kick', 'run', 'jump', 'flip', 'climb', 'swim'], drink: ['smoke']};
 
 /**
  * items from reader.js -> {chips, asides}. A chip is {id, text, from, to, readings, reading}, where

@@ -16,6 +16,8 @@ hem      (height, top[, turn]): the hem is made level at `height`, by drawing ou
          so many degrees to each side of the front
 short    metres that come off the hem of a drape over the arms
 cuffs    metres down the forearm where sleeves end
+mirror   the right half goes on both sides, for things that hang askew
+back     (z, share): by how much the front of a hood is drawn back towards z, off the eyes
 iron     (low corner, high corner) of a place whose creases and bumps are smoothed
 straight height below which a jacket hangs straight down instead of following the waist
 over     connected pieces that lie on the others (belts, buckles) and are lifted clear of them
@@ -59,9 +61,9 @@ ITEMS = [
          words=['base layer', 'thermal top', 'undershirt with sleeves', 'rash guard', 'long sleeve undershirt'],
          **{**UNDER, 'layer': .5}),
     dict(id='roll_neck', name='Roll-neck top', src='body:roll_neck', slot='top', color='#26272c', region='top',
-         carve=dict(tile=.05, offset=.003, relax=24), style=['casual', 'formal', 'modest'],
+         carve=dict(tile=.05, offset=.0042, relax=90), style=['casual', 'formal', 'modest'],
          words=['roll neck', 'turtleneck', 'polo neck', 'high neck top', 'black turtleneck', 'mock neck'],
-         **{**UNDER, 'layer': 1, 'fabric': 'knit'}),
+         **{**UNDER, 'layer': 1, 'fabric': 'knit'}, sides=2),
     dict(id='socks', name='Socks', src='body:socks', slot='socks', color='#eeeeec', region='socks',
          carve=dict(tile=.05, offset=.0018, relax=6), style=['casual', 'sport'],
          words=['socks', 'ankle socks', 'crew socks', 'white socks', 'sport socks'],
@@ -81,12 +83,12 @@ ITEMS = [
          words=['headband', 'sweatband', 'hairband', 'tennis headband'], **{**UNDER, 'layer': 8, 'fabric': 'knit'}, hair='cap'),
 
     # --- tops ---
-    dict(id='shirt_denim', name='Denim shirt', src='avatar:male_casualsuit01', islands=True, parts=[1, 3, 4, 5], tuck=.12,
+    dict(id='shirt_denim', name='Denim shirt', src='avatar:male_casualsuit01', islands=True, parts=[1, 3, 4, 5], tuck=.12, sides=2,
          slot='top', layer=1, fabric='denim', regions=[dict(name='shirt')], style=['casual', 'work'],
          words=['denim shirt', 'button-up', 'button down shirt', 'blue shirt', 'work shirt', 'tucked shirt', 'dress shirt',
                 'shirt']),
     dict(id='sweater', name='Ribbed sweater', src='avatar:toigo_fisherman_sweater', slot='top', layer=4, fabric='knit',
-         regions=[dict(name='sweater')], relief=9, gap=.006, hem=(.845, 1.15), cuffs=.232, iron=((-.3, .8, -.3), (.3, .9, .3)),
+         regions=[dict(name='sweater')], relief=9, gap=.006, sides=2, hem=(.845, 1.15), cuffs=.232, iron=((-.3, .8, -.3), (.3, .9, .3)),
          style=['casual', 'work', 'modest'], author=TOIGO,
          words=['sweater', 'jumper', 'knitwear', 'fisherman sweater', 'red sweater', 'wool sweater', 'knit']),
     dict(id='camisole', name='Floral camisole', src='avatar:toigo_camisole_top', slot='top', layer=2.5, fabric='cotton',
@@ -94,7 +96,7 @@ ITEMS = [
          iron=((-.3, .8, -.3), (.3, 1.15, .3)),
          words=['camisole', 'floral top', 'paisley top', 'summer top', 'strappy top']),
     dict(id='tunic_viking', name='Viking tunic', src='avatar:rehmanpolanski_viking_tunic', slot='top', layer=2.5,
-         fabric='canvas', author='Rehman Polanski', style=['fantasy', 'traditional'], fit='loose', over=[1, 2],
+         fabric='canvas', author='Rehman Polanski', style=['fantasy', 'traditional'], fit='loose', over=[1, 2], front=[1, 2], sides=2,
          words=['viking tunic', 'chain mail', 'chainmail', 'warrior tunic', 'medieval tunic', 'knight', 'barbarian', 'viking']),
 
     # --- jackets and suits ---
@@ -104,11 +106,11 @@ ITEMS = [
          words=['jacket', 'field jacket', 'utility jacket', 'green jacket', 'military jacket', 'parka', 'winter jacket']),
     dict(id='tuxedo', name='Dinner jacket and bow tie', src='forge:toigo_suit_with_dinner_jacket', dye={'jacket': '#26272d'},
          regions=[dict(name='jacket', like=[(234, 234, 232)], parts=[0]), dict(name='trousers', parts=[1]),
-                  dict(name='shirt', parts=[4, 15])], collar=(4, [2, 3, 5], .032),
+                  dict(name='shirt', parts=[4, 15])], collar=(4, [2, 3, 5], .032), sides=2,
          words=['tuxedo', 'dinner jacket', 'white tuxedo', 'bow tie', 'black tie', 'wedding suit', 'groom', 'waiter',
                 'smoking'], slot='suit', layer=4.5, fabric='wool', style=['formal', 'work'], author=TOIGO, triangles=9500, gap=.006),
     dict(id='dungarees', name='Dungarees and T-shirt', src='avatar:male_worksuit01', slot='suit', layer=2.5,
-         fabric='denim', style=['work', 'casual'], fit='loose', triangles=7000,
+         fabric='denim', style=['work', 'casual'], fit='loose', triangles=7000, sides=2, over=[0], lift=[(.008, .96, 1.0), (.013, 1.14, 1.22)],
          regions=[dict(name='dungarees', parts=[0], like=[(97, 137, 202), (70, 100, 175)]), dict(name='shirt', parts=[1])],
          keep_colors=[(20, 20, 22), (225, 232, 240)],
          words=['dungarees', 'overalls', 'bib overalls', 'farmer', 'mechanic', 'workwear', 'coveralls', 'painter']),
@@ -150,7 +152,7 @@ ITEMS = [
          **HIJAB),
     dict(id='hood_monk', name='Monk\'s hood', src='avatar:donitz_monk_robe_hood', slot='head', layer=7, fit='drape',
          hair='hide', fabric='wool', author='Donitz', style=['traditional', 'fantasy'], regions=[dict(name='hood')], sides=2,
-         iron=((-.2, 1.44, -.3), (.2, 1.63, .0)), px=768, words=['hood', 'monk hood', 'cowl', 'hooded', 'cloak hood']),
+         iron=((-.2, 1.44, -.3), (.2, 1.63, .0)), mirror=True, back=(.03, .3), px=768, words=['hood', 'monk hood', 'cowl', 'hooded', 'cloak hood']),
     # --- costumes ---
     dict(id='wetsuit', name='Black bodysuit', src='avatar:matcreator_mc-skinsuit_2022', regions=[dict(name='suit')],
          author='MatCreator', words=['bodysuit', 'wetsuit', 'diver', 'surfer', 'catsuit', 'spy suit', 'ninja', 'speed suit'],

@@ -13,8 +13,8 @@ import {hangs, heldBy, limbsOf, Skirt} from './skirt.js';
 // Movements that run on top of the chosen expression.
 export const LIVE = ['blink', 'talk_a', 'talk_o', 'talk_e'];
 // Heights on the average body: what a skirt never uncovers, down to where it hides other clothes, what no shirt reaches, and how low trousers may sit.
-const WAIST = 1.04, FORK = .8, TAIL = .6, LOW = .85;
-const SLIMMER = .012, LINED = .06, HEM = .04, BAND = .04, NARROWER = .012, EDGE = .026, SUNK = .01, OPEN = .004; // metres
+const WAIST = 1.04, FORK = .8, TAIL = .6, LOW = .85, RISES = .3; // metres that a skirt may slide up a raised leg
+const SLIMMER = .012, PRESSED = .028, LINED = .06, HEM = .04, BAND = .04, NARROWER = .012, EDGE = .026, SUNK = .01, OPEN = .004; // metres
 const FOREARM = /_(elbow|hand)/, WIDE = .045; // metres between the arm and a sleeve that has no room in another one
 const SECTORS = 12; // of a turn, in which a waist is measured
 const HIDDEN = 6000; // of 65535: what little of a vertex may show for it to count as covered
@@ -55,6 +55,8 @@ function shapeOf(model, spec) {
 }
 
 const heights = ({arrays: {position: P}}) => P.filter((_, i) => i % 3 === 1);
+const hemOf = pak => heights(pak).reduce((a, b) => Math.min(a, b), 9);
+const overHem = pak => { const y = Math.max(FORK, hemOf(pak) + RISES); return () => y; }; // looked up once: it is asked for at every point of what lies below
 
 /** (x, z) => just below the upper edge of a skirt, which may be higher behind than in front. */
 function waistOf({arrays: {position: P}}) {
@@ -68,6 +70,9 @@ function waistOf({arrays: {position: P}}) {
     return tops[k] + (tops[(k + 1) % SECTORS] - tops[k]) * (at - k) - .008;
   };
 }
+
+/** Where the points of a garment would be if no skirt pressed on it. */
+const fullOf = ({attributes: {position: {array: P}}, userData: {pressed}}) => (pressed ? P.map((x, i) => x + pressed[i]) : P);
 
 /** (x, z) => down to where a shirt goes that is tucked into a skirt; null for all else. */
 function tuckOf(pak, paks) {
@@ -150,7 +155,7 @@ export class Build {
       .map(w => ({...w, geometry: boundGeometry(w.pak, model, V)})).sort((a, b) => layer(a) - layer(b));
     const paks = cloth.map(w => w.pak);
     const tucks = cloth.map(w => tuckOf(w.pak, paks));
-    cloth.forEach((w, i) => trim(w.geometry, w.pak, cloth.slice(i + 1).filter(o => layer(o) > layer(w)).map(o => coverOf(o.pak, model, hangs(o.pak) ? () => FORK : null)), tucks[i]));
+    cloth.forEach((w, i) => trim(w.geometry, w.pak, cloth.slice(i + 1).filter(o => layer(o) > layer(w)).map(o => coverOf(o.pak, model, hangs(o.pak) ? overHem(o.pak) : null)), tucks[i]));
     if (breath && (await breath(), stale())) return false;
     const steps = separating(cloth, V, model);
     while (!steps.next().done) if (breath && (await breath(), stale())) return false;
@@ -174,6 +179,7 @@ export class Build {
     this.line(wear);
     for (const {id, pak, geometry} of cloth) {
       const {colors, materials} = wear.find(w => w.id === id);
+      this.press(cloth, {pak, geometry});
       geometry.computeBoundingBox();
       this.sole = Math.min(this.sole, geometry.boundingBox.min.y);
       if (hangs(pak)) this.skirts.push(new Skirt(rig, {id, pak, geometry}, this.limbs(pak)));
@@ -218,9 +224,9 @@ export class Build {
       const {a, meta, triangles} = this.model, {start, count} = meta.groups.find(g => g.name === 'skin'), use = new Uint8Array(a.position.length / 3);
       for (const v of triangles.subarray(start, start + count)) use[v] = 1;
       this.shapes = [{layer: -1, skinIndex: a.skinIndex, skinWeight: a.skinWeight, use}, ...this.cloth.filter(w => !hangs(w.pak)).map(({geometry, pak: {arrays, meta: {layer}}}) =>
-        ({layer, position: geometry.attributes.position.array, skinIndex: arrays.skinIndex, skinWeight: arrays.skinWeight}))];
+        ({layer, geometry, skinIndex: arrays.skinIndex, skinWeight: arrays.skinWeight}))];
     }
-    this.shapes[0].position = this.vertices;
+    for (const s of this.shapes) s.position = s.geometry ? fullOf(s.geometry) : this.vertices;
     return limbsOf(this.rig, this.shapes.filter(s => s.layer < most));
   }
 
@@ -267,7 +273,7 @@ export class Build {
    */
   slim(paks) {
     const {a: {position: P}} = this.model, skirts = paks.filter(p => hangs(p) && p.arrays.cover), under = covered(skirts.map(p => p.arrays.cover));
-    const less = this.edges(paks.filter(p => !hangs(p) && !p.meta.rigid));
+    const less = this.edges(paks.filter(p => !p.meta.rigid));
     let hem = 9;
     if (skirts.length) for (let v = 0; v < P.length / 3; v++) if (under(v)) hem = Math.min(hem, P[v * 3 + 1]);
     if (skirts.length) for (let v = 0; v < P.length / 3; v++) if (under(v) && P[v * 3 + 1] < WAIST) less.set(v, Math.min(1, (P[v * 3 + 1] - hem) / .1) * SLIMMER);
@@ -283,7 +289,7 @@ export class Build {
    * Not where the cloth ends, or one could look in between a collar and the neck.
    */
   edges(paks) {
-    const {a: {position: P}, triangles, meta} = this.model, {start, count} = meta.groups.find(g => g.name === 'skin'), hidden = covered(paks.map(p => p.arrays.cover));
+    const {a: {position: P}, triangles, meta} = this.model, {start, count} = meta.groups.find(g => g.name === 'skin'), hidden = covered(paks.map(p => coverOf(p, this.model, hangs(p) ? () => WAIST : null)));
     const apart = (v, Q, w) => Math.hypot(P[v * 3] - Q[w * 3], P[v * 3 + 1] - Q[w * 3 + 1], P[v * 3 + 2] - Q[w * 3 + 2]), far = new Map(), out = new Map();
     for (let round = 0; round < 3; round++) for (let i = start; i < start + count; i++) {
       const v = triangles[i], w = triangles[i % 3 < 2 ? i + 1 : i - 2];
@@ -300,6 +306,17 @@ export class Build {
       if (end > OPEN) out.set(v, (1 - d / EDGE) * (end - OPEN) / (EDGE - OPEN) * SUNK);
     }
     return out;
+  }
+
+  /** Trousers below a skirt are a little thinner too: it lies on them as thick as they were. */
+  press(cloth, {pak, geometry}) {
+    const skirt = cloth.find(w => hangs(w.pak) && w.pak.meta.layer > pak.meta.layer);
+    if (!skirt || hangs(pak) || pak.meta.rigid || heights(pak).every(y => y > TAIL)) return;
+    const hem = hemOf(skirt.pak), {position: {array: P}, normal: {array: N}} = geometry.attributes, pressed = geometry.userData.pressed = new Float32Array(P.length);
+    heights(pak).forEach((y, v) => {
+      const by = Math.max(0, Math.min(1, (y - hem) / .1, (WAIST - y) / .1)) * PRESSED;
+      for (let k = v * 3; k < v * 3 + 3; k++) P[k] -= pressed[k] = N[k] * by;
+    });
   }
 
   /** How far it all reaches, for the camera. */

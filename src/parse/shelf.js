@@ -9,6 +9,7 @@ const WHOLE = new Set(['full', 'suit', 'dress']);
 /** Clothes that are worn only by somebody who asked for them. */
 const SPECIAL = new Set(['fantasy', 'swim', 'sleep', 'traditional', 'work', 'underwear']);
 const BARE = /\b(short|mini|sleeveless|strapless|tank|halter|crop|camisole|cut out|cutout|bodice|keyhole|bikini|swim)\b/;
+const SLEEVES = /\b(t shirt|tee|polo shirt)\b/; // short ones, unless they say otherwise
 const LONG = /\b(long|maxi|modest|gown|robe)\b/;
 const LADIES = /\b(woman|women|lady|ladies|heel|heels|skirt|flats)\b/, GENTS = /\b(businessman|suit and tie|dinner jacket)\b/;
 
@@ -19,7 +20,7 @@ const WARM = /\b(wool|sweater|jumper|knit|knitwear|coat|fur|winter|turtleneck|ro
 const COOL = /\b(short|summer|sleeveless|tank|sandal|strappy|swim|mini|singlet)\b/;
 /** Sensible clothes that would surprise on somebody who did not ask for them, with how much. */
 const ODD = [[/\b(rubber|wellies|wellington)\b/, 9], [/\b(goth|platform)\b/, 3], [/\bwhite knee boot\b/, 4], [/\bglitter\b/, 2], [/\bsarouel|genie\b/, 2.5],
-  [/\b(peasant|boho)\b/, 1], [/\bheadband\b/, 2], [/\bparty suit\b/, 2], [/\bfishing\b/, 1.5], [/\btweed\b/, .5], [/\bcamouflage\b/, 2.5], [/\bbow tie\b/, 1.5], [/\bhood up\b/, 2.5], [/\bcowboy hat\b/, 3], [/\bwizard robe\b/, 4]];
+  [/\b(peasant|boho)\b/, 1], [/\bheadband\b/, 2], [/\bparty suit\b/, 2], [/\bfishing\b/, 1.5], [/\btweed\b/, .5], [/\bcamouflage\b/, 2.5], [/\bbow tie\b/, 1.5], [/\bhood up\b/, 2.5], [/\bhijab with fringe\b/, 2], [/\bcowboy hat\b/, 3], [/\bwizard robe\b/, 4], [/\btinted glass/, 3]];
 
 const PATTERNED = /\b(stripe|striped|floral|paisley|print|printed|graphic|patterned|argyle|checked|plaid|flannel|checks)\b/;
 const LEGS = [['shorts', /\bshorts\b/], ['skirt', /\bskirt\b/], ['leggings', /\bleggings|tights\b/], ['track', /\b(jogger|joggers|sweatpant|track pant|track trouser|jogging bottom)\b/], ['jeans', /\bjeans?\b/]];
@@ -95,6 +96,7 @@ export class Shelf {
     e.warm = WARM.test(e.text) ? 1 : COOL.test(e.text) ? -1 : 0;
     e.odd = ODD.reduce((sum, [test, by]) => sum + (test.test(e.text) ? by : 0), 0);
     e.bare = !styles.includes('modest') && BARE.test(e.text);
+    e.arms = e.bare || SLEEVES.test(e.text) && !/\blong sleeved?\b/.test(e.text);
     // A suit comes with its shirt and tie, a sweater sometimes with a collar under it.
     e.pieces = new Set(WHOLE.has(slot) || regions.length > 1 ? regions.map(r => this.garment(r.name)).filter(g => g && g !== 'suit') : []);
     e.covers = Boolean(e.item.hood) || ['head', 'scarf'].includes(slot) || /\bhood up\b/.test(e.text) || e.pieces.has('hijab') || (WHOLE.has(slot) && /\bkhimar\b/.test(e.text) && /\b(chador|hijab)\b/.test(e.text));
@@ -104,7 +106,7 @@ export class Shelf {
     if (e.slot === 'bottom') e.legs = first(LEGS, [...e.keys].slice(0, 4).join(' | '), 'trousers');
     else if (slot === 'suit') e.legs = /\bskirt\b/.test(e.text) ? 'skirt' : styles.includes('formal') ? 'suit' : 'trousers';
     else if (slot === 'dress') e.legs = styles.includes('formal') && /\b(gown|thobe)\b/.test(e.text) ? 'gown' : 'dress';
-    e.calves = ['skirt', 'dress'].includes(e.legs) && !LONG.test(e.text);
+    e.calves = ['skirt', 'dress'].includes(e.legs) && !LONG.test(e.text) || e.slot === 'bottom' && /\brolled up\b/.test(e.text);
     if (slot === 'shoes') e.feet = first(FEET, e.text, 'leather');
     e.denim = /\b(jeans?|denim)\b/.test(region) || (['top', 'bottom', 'outer', 'dress'].includes(e.slot) && /\b(jeans?|denim)\b/.test(e.text));
     e.leather = /\b(leather|suede)\b/.test(e.text) || (slot === 'shoes' && !/\b(sneaker|trainer|canva|flats|sandal)\b/.test(e.text));

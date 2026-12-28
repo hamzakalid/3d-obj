@@ -9,13 +9,13 @@ import {list, rows} from './clothes.js';
 // "beard" for the men, "age 62-78", "weight 1.4".
 const ROLES = `
 surgeon      | surgeon | surgeon, scrubs | work | scrubs |
-doctor       | doctor, physician, medic, dentist, vet, veterinarian, pharmacist, dr | doctor, surgeon, lab coat, scrubs | work | lab coat, shirt, trousers |
+doctor       | doctor, physician, medic, dentist, vet, veterinarian, pharmacist, general practitioner, dr | doctor, surgeon, lab coat, scrubs | work | lab coat, shirt, trousers |
 paramedic    | paramedic, ambulance driver, emt, first aid, rescue worker, first responder | paramedic, ambulance | work | blue shirt, navy trousers, black boots |
 nurse        | nurse, midwife, caregiver, carer | nurse, scrubs, hospital | work | scrubs |
 police       | police, police officer, policeman m, policewoman f, cop, sheriff, constable, patrol officer, law enforcement, traffic police | police, police officer, cop | work | navy shirt, black trousers, cap, black boots |
 detective    | detective, investigator, inspector, private eye, sherlock holmes m | -, private eye | formal | trench coat!, brown suit, dress shoes, fedora |
 firefighter  | firefighter, fire fighter, fireman m, firewoman f | firefighter, fireman | work | jacket, trousers, helmet, boots |
-soldier      | soldier, army, military, marine, army officer, trooper, veteran, sergeant, commando, army man m, navy seal | soldier, army, military uniform, camouflage | work | olive jacket, cargo pants, black boots |
+soldier      | soldier, army, military, marine, army officer, trooper, veteran, sergeant, colonel, lieutenant, commando, army man m, navy seal | soldier, army, military uniform, camouflage | work | olive jacket, cargo pants, black boots |
 attendant    | flight attendant, stewardess f, air hostess f, steward m, cabin crew | - | formal | f:dark blue suit with skirt, m:dark blue suit, f:black flats, m:black shoes |
 pilot        | pilot, aviator, airline pilot, captain | pilot, airline, captain | work | shirt, trousers, tie |
 sailor       | sailor, seaman m, ship captain, sea captain, navy, navy officer, admiral | sailor, navy officer, ship captain | work | white shirt, navy trousers, black shoes |
@@ -27,55 +27,59 @@ builder      | builder, construction worker, construction, worker, labourer, lab
 engineer     | engineer, architect, technician, mechanical engineer, civil engineer | engineer, hard hat | work | shirt, trousers, helmet |
 mechanic     | mechanic, car mechanic, repairman m | mechanic, overalls, dungarees | work | overalls, boots |
 cleaner      | cleaner, janitor, cleaning lady f, cleaning woman f, caretaker, sweeper, street sweeper, street cleaner | cleaner, janitor, overalls, dungarees | work | overalls, sneakers |
-shop         | shopkeeper, shop owner, store owner, business owner, restaurant owner, shop assistant, seller, market seller, vendor, merchant, cashier, barber, hairdresser, stylist, receptionist, tailor | shopkeeper | smart | shirt, trousers |
+shop         | shopkeeper, shop owner, store owner, business owner, restaurant owner, shop assistant, seller, market seller, vendor, merchant, cashier, barber, hairdresser, stylist, fishmonger, grocer, greengrocer, receptionist, tailor | shopkeeper | smart | shirt, trousers |
 prisoner     | prisoner, inmate, convict | prisoner, prison uniform | casual | orange t shirt, orange joggers, white sneakers |
 thief        | thief, burglar, robber, bank robber, criminal, thug | burglar | casual | black turtleneck, black trousers, black sneakers, black beanie |
 homeless     | homeless, beggar, poor, tramp | homeless | casual | grey sweater, ripped jeans, brown boots |
 rabbi        | rabbi m | rabbi | formal | black suit, skullcap |
-farmer       | farmer, peasant, rancher | farmer, dungarees, gardener | work | overalls, boots, straw hat |
+farmer       | farmer, peasant, rancher, beekeeper, shepherd | farmer, dungarees, gardener | work | overalls, boots, straw hat |
 gardener     | gardener, landscaper, florist | gardener, farmer, dungarees | work | overalls, boots, straw hat |
-hunter       | hunter, fisherman m, angler, forest ranger, ranger, safari | hunting vest, fishing vest | casual | olive vest, olive cargo pants, brown boots, bucket hat |
+hunter       | hunter, fisherman m, angler, forest ranger, ranger, zookeeper, zoo keeper, safari, scout, scout leader, boy scout leader, boy scout m, girl scout f | hunting vest, fishing vest | casual | olive vest, olive cargo pants, brown boots, bucket hat |
 lumberjack   | lumberjack m, woodcutter, woodsman m, logger, forester | lumberjack, lumberjack shirt, flannel shirt | casual | flannel shirt, jeans, brown boots |
 courier      | courier, delivery man m, delivery driver, delivery, deliveryman m, postman m, mailman m, mail carrier, delivery guy m, delivery person | delivery, courier, postman | casual | polo, trousers, cap |
 driver       | driver, taxi driver, truck driver, trucker, bus driver | driver | casual | shirt, jeans |
 conductor    | train conductor, bus conductor, ticket inspector, train driver, station master | - | work | suit vest, dark blue trousers, black shoes, black cap |
 racer        | race driver, racing driver, racer, formula one driver, f1 driver | race driver, racing suit | fantasy | red jumpsuit |
-business     | businessman m, business man m, businesswoman f, business woman f, business person, businessperson, business, manager, boss, ceo, executive, office worker, lawyer, attorney, banker, accountant, politician, president, prime minister, consultant, salesman m, saleswoman f, secretary, realtor, judge, diplomat, minister, entrepreneur, salaryman m, real estate agent, estate agent, travel agent, insurance agent, news anchor, presenter, tv host, millionaire, billionaire | businessman, businesswoman, business suit, office suit | formal | suit, dress shoes |
-teacher      | teacher, professor, librarian, lecturer, scholar | teacher, professor | smart | shirt, trousers, dress shoes |
+business     | businessman m, business man m, businesswoman f, business woman f, business person, businessperson, business, manager, boss, ceo, executive, office worker, lawyer, attorney, banker, accountant, politician, president, prime minister, consultant, salesman m, saleswoman f, secretary, realtor, judge, diplomat, minister, entrepreneur, salaryman m, real estate agent, estate agent, travel agent, insurance agent, news anchor, news presenter, newsreader, news reader, presenter, tv presenter, tv host, talk show host, millionaire, billionaire | businessman, businesswoman, business suit, office suit | formal | suit, dress shoes |
+teacher      | teacher, headteacher, headmaster m, headmistress f, school principal, schoolteacher, school teacher, kindergarten teacher, nursery teacher, primary school teacher, professor, librarian, lecturer, scholar | teacher, professor | smart | shirt, trousers, dress shoes |
 student      | student, graduate, college student, university student, nerd, nerdy, geek, geeky | student | casual | hoodie, jeans, sneakers |
 pupil        | school uniform, in school uniform, in a school uniform, school outfit | school uniform | smart | white shirt, dark blue trousers, black shoes |
 scientist    | scientist, researcher, chemist, lab worker, lab technician, mad scientist | scientist, lab coat | work | lab coat, shirt, trousers |
 programmer   | programmer, developer, coder, hacker, software engineer, gamer, streamer, youtuber | programmer | casual | hoodie, jeans, sneakers |
 reporter     | reporter, journalist, writer, author, poet, philosopher | reporter | smart | blazer, trousers, dress shoes |
-photographer | photographer, tourist, traveler, traveller, backpacker, hiker, sherpa, mountaineer, trekker, explorer, camper, archaeologist | hiking shoes | casual | shirt, cargo pants, hiking shoes |
+photographer | photographer, tourist, traveler, traveller, backpacker, hiker, sherpa, mountaineer, climber, trekker, explorer, camper, archaeologist, mountain climber, rock climber | hiking shoes | casual | shirt, cargo pants, hiking shoes |
 crafter      | potter, weaver, craftsman m, craftswoman f, artisan | - | casual | shirt, jeans |
 artist       | artist, painter, sculptor | artist, painter | casual | white shirt, jeans, beret |
-musician     | musician, dj, hipster, influencer, fashion blogger, tiktoker | hipster | casual | printed t shirt, black jeans, sneakers |
+musician     | musician, jazz musician, rock musician, street musician, dj, hipster, influencer, fashion blogger, tiktoker | hipster | casual | printed t shirt, black jeans, sneakers |
 guitarist    | guitarist, bassist | hipster | casual | printed t shirt, black jeans, sneakers | does guitar
 drummer      | drummer, percussionist | hipster | casual | printed t shirt, black jeans, sneakers | does drums
 mariachi     | mariachi, mariachi singer, mariachi musician | - | formal | m:black suit, f:black skirt, f:white blouse, black shoes, cowboy hat! | does guitar
 rapper       | rapper, gangster rapper, hip hop artist, hip hop singer, gangsta, hip hop, hiphop, hip hop style, hiphop style | rapper | casual | hoodie, baggy jeans, high tops, cap |
 singer       | singer, pop star, popstar, opera singer, pop singer, jazz singer, vocalist | performer | smart | m:black blazer, f:party dress, m:black trousers, m:black shoes | does sing
-performer    | kpop, k pop, kpop idol, idol, boy band m, girl group f, actor m, actress f, pianist, violinist | performer | smart | m:black blazer, f:party dress, m:black trousers, m:black shoes |
-athlete      | athlete, runner, jogger, sprinter, marathon runner, coach, personal trainer, fitness trainer, sportsman m, sportswoman f, sports man m, sports woman f | runner, running shirt, gym shirt | sport | sport tank top, sport shorts, running shoes |
-footballer   | football player, footballer, soccer player, rugby player, goalkeeper, football fan, soccer fan, football supporter | footballer, soccer player, football kit | sport | football shirt, football shorts, sneakers |
+performer    | kpop, k pop, kpop idol, idol, boy band m, girl group f, drag queen, actor m, actress f, pianist, violinist | performer | smart | m:black blazer, f:party dress, m:black trousers, m:black shoes |
+athlete      | athlete, runner, jogger, sprinter, marathon runner, coach, football coach, soccer coach, basketball coach, tennis coach, swimming coach, gym teacher, personal trainer, gym trainer, gym coach, fitness coach, fitness instructor, fitness trainer, sportsman m, sportswoman f, sports man m, sports woman f | runner, running shirt, gym shirt | sport | sport tank top, sport shorts, running shoes |
+footballer   | football player, footballer, soccer player, rugby player, goalkeeper, football fan, soccer fan, football supporter, sports fan | footballer, soccer player, football kit | sport | football shirt, football shorts, sneakers |
 basketball   | basketball player, basket player, basket ball player, basketballer, nba player | basketball player | sport | gym shirt, basketball shorts, basketball shoes |
 tennis       | tennis player, volleyball player, badminton player, squash player, table tennis player | tennis player | sport | white t shirt, white shorts, tennis shoes, headband |
 gymnast      | gymnast, yoga teacher, yoga instructor, acrobat | gymnast | sport | fitted t shirt, leggings | barefoot
+referee      | referee, umpire | referee | sport | black t shirt, black shorts, black sneakers |
+fencer       | fencer | - | sport | white sweatshirt, white joggers, white sneakers |
+rider        | horse rider, horseback rider, equestrian, jockey | riding | smart | black blazer, white trousers, black knee boots |
 golfer       | golfer, golf player | golfer, golf shirt | casual | polo, chinos, white sneakers, cap |
 cyclist      | cyclist, bike rider, biker boy | cyclist | sport | sports top, cycling shorts, sneakers |
+skier        | skier, snowboarder, ski instructor, ski teacher | - | sport | field jacket, track pants, winter boots, beanie |
 skater       | skater, skateboarder, skater boy m, skater girl f | skater | casual | hoodie, baggy jeans, skate shoes, beanie |
 cheerleader  | cheerleader f | cheerleader | sport | red t shirt, white short skirt, white sneakers |
 americanball | american football player, baseball player, hockey player, cricketer, cricket player | baseball player | sport | jersey, track pants, sneakers, cap |
-boxer        | boxer, wrestler, fighter, mma fighter, kickboxer, bodybuilder type | boxer, fighter | sport | sport tank top, black gym shorts, black high tops |
-martial      | martial artist, karate, judo, taekwondo, karate master, kung fu master, sensei, kungfu, karate fighter, judo fighter, taekwondo fighter, black belt | karate, judo, martial artist | sport | white sweatshirt, white joggers | barefoot
+boxer        | boxer, boxing coach, wrestler, fighter, mma fighter, kickboxer, bodybuilder type | boxer, fighter | sport | sport tank top, black gym shorts, black high tops |
+martial      | martial artist, karate teacher, karate instructor, judo teacher, martial arts teacher, karate, judo, taekwondo, karate master, kung fu master, sensei, kungfu, karate fighter, judo fighter, taekwondo fighter, black belt | karate, judo, martial artist | sport | white sweatshirt, white joggers | barefoot
 swimmer      | swimmer, lifeguard | swimmer | swim | sport tank top, swim shorts | barefoot
 diver        | diver, scuba diver, surfer, surfer dude m, surfer girl f | diver, surfer, wetsuit | swim | wetsuit | barefoot
-dancer       | dancer | dancer | casual | fitted t shirt, joggers, sneakers | does dance
+dancer       | dancer, dance teacher, dance instructor, samba dancer | dancer | casual | fitted t shirt, joggers, sneakers | does dance
 hiphopdancer | hip hop dancer, break dancer, street dancer | dancer | casual | hoodie, joggers, high tops | does hiphop
 flamenco     | flamenco dancer, salsa dancer, tango dancer, belly dancer f | flamenco | formal | f:red long dress, m:black dress shirt, m:black dress pants, m:black shoes | does dance
-ballet       | ballerina f, ballet dancer | ballerina, ballet | casual | f:pink camisole, f:pink ruffle skirt, m:white fitted t shirt, m:black leggings, ballet flats | does dance
-partygoer    | party, party girl f, partygoer, clubber, club, nightclub, night club, clubbing, birthday party, disco | party | formal | f:party dress, m:black shirt, m:black dress pants |
+ballet       | ballerina f, ballet dancer, figure skater, ice skater, ice dancer | ballerina, ballet | casual | f:pink camisole, f:pink ruffle skirt, m:white fitted t shirt, m:black leggings, f:ballet flats, m:black sneakers | does dance
+partygoer    | party, party girl f, partygoer, clubber, club, nightclub, night club, clubbing, birthday party, disco, bridesmaid f | party | formal | f:party dress, m:black shirt, m:black dress pants |
 model        | fashion model, like a model, supermodel, celebrity, movie star, film star, miss universe f, beauty queen f, miss world f | evening gown, evening dress, tuxedo | formal | f:evening gown, m:tuxedo |
 rich         | rich, wealthy | luxury | formal | f:evening gown, m:suit, dress shoes |
 priest       | priest m, pastor, vicar, bishop m, monk m, friar m, pope m, archbishop m | priest, monk, monk robe | traditional | robe |
@@ -113,13 +117,14 @@ monster      | orc, goblin, troll, ogre, monster, beast, shrek m | monster, orc 
 ghost        | ghost, spirit | ghost | fantasy | white monk robe, white monk hood | skin #dfe4e6 .5
 grimreaper   | grim reaper, death reaper, dark lord | reaper | fantasy | black monk robe, monk hood |
 jedi         | jedi, jedi knight, sith, obi wan m | jedi | fantasy | brown monk robe, monk hood, brown boots |
-astronaut    | astronaut, cosmonaut, spaceman m, space man m, spacewoman f | astronaut, space suit | fantasy | white jumpsuit, white boots, space helmet |
+astronaut    | astronaut, cosmonaut, spaceman m, space man m, spacewoman f | astronaut, space suit | fantasy | white jumpsuit, white combat boots, space helmet |
 alien        | alien, martian, extraterrestrial | alien, galactic uniform | fantasy | jumpsuit, black boots | skin #7fae86 .75
 robot        | robot, android, cyborg, terminator, bionic | robot, cyborg | fantasy | neon suit, robot visor | skin #a3a9ae .65
 cyberpunk    | cyberpunk, sci fi, scifi, futuristic, from the future | cyberpunk, futuristic, sci fi | fantasy | jumpsuit, black boots, visor |
 cowboy       | cowboy m, cowgirl f, gunslinger, western, wild west | cowboy, cowboy shirt, western shirt | casual | denim shirt, jeans, brown leather boots, cowboy hat |
 biker        | biker, motorcyclist, motorcycle rider | biker, biker jacket, leather jacket | casual | black leather jacket, black jeans, black boots |
 rocker       | rocker, punk, metalhead, heavy metal, heavy metal fan, metal fan, rock star, rockstar | rocker, punk | casual | black leather jacket, printed t shirt, ripped jeans, black boots |
+rock singer  | rock singer, metal singer, punk singer | rocker, punk | casual | black leather jacket, printed t shirt, ripped jeans, black boots | does sing
 goth         | goth, gothic, emo | goth | casual | f:black dress, m:black t shirt, m:black jeans, goth shoes | black
 hippie       | hippie, hippy, rasta, rastaman m, reggae, bob marley m, bohemian | hippie | casual | green printed t shirt, harem pants, sandals |
 mourner      | funeral, for a funeral, at a funeral, going to a funeral, in mourning, widow f, widower m | - | formal | f:black long dress, m:black suit, black shoes | black

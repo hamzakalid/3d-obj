@@ -6,6 +6,7 @@ import {Palm} from './grip.js';
 import {BOOK, CAN, KNOB, NECK, SHAPES, backrest, ropeEnd} from './prop-shapes.js';
 
 const LOOKS = 24, REACH = .3, FADE = .12; // poses looked at per movement; how far a hand is moved at most; seconds to come and go within one
+const SINK = .012; // metres that a back sinks into that of a chair
 const FINGERS = ['index', 'middle', 'ring', 'pinky'], SIDES = {hand_r: 'right', hand_l: 'left'};
 const GRAVITY = 9.8, FLIGHT = .7, DRAW = .74; // seconds a thrown thing is seen for
 const PARTS = {
@@ -489,18 +490,15 @@ const knees = poses => Math.max(...poses.flatMap(({parts: {seat: P}}) => Array.f
 const FLOOR = {
   chair(study, rule, poses) {
     const {x, z, ...size} = seatFor(poses, study.floor), rear = z - size.depth / 2, y0 = study.floor + size.seat;
-    // The back leans as the person does, and touches where they reach furthest.
-    const points = poses.flatMap(({parts: {trunk: P}}) => Array.from({length: P.length / 3}, (_, i) => [P[i * 3 + 1] - y0, P[i * 3 + 2], P[i * 3] - x])).filter(([y]) => y > .02);
+    // The back leans as the person does, and touches where they and their clothes reach furthest.
+    const body = Object.create(study.contact), points = poses.flatMap(({pos, quat}) => {
+      const P = Object.assign(body, {pos, quat}).rear();
+      return Array.from({length: P.length / 3}, (_, i) => [P[i * 3 + 1] - y0, P[i * 3 + 2], P[i * 3] - x]);
+    }).filter(([y]) => y > .02);
     const low = Math.min(...points.filter(([y]) => y < .2).map(p => p[1])), high = Math.min(...points.filter(([y]) => y > .25 && y < .5).map(p => p[1]));
-    const lean = clamp(Math.atan2(low - high, .28), .08, .3), back = clamp(size.seat * .95, .34, .46);
-    const gap = Math.max(...points.filter(([y]) => y > .4 * back && y < back + .06).map(([y, at, side]) => rear + backrest(size.width, side) - Math.sin(lean) * y - at));
-    let slack = Math.max(-.06, gap);
-    const spots = [-.8, -.45, 0, .45, .8].flatMap(u => [.52, .7, .85, 1].map(v => V(u * size.width * .42, v * (back + .03)))), body = Object.create(study.contact);
-    for (const {pos, quat} of poses.filter((_, i) => i % 3 === 0)) { // shoulder blades, and what is worn over them
-      Object.assign(body, {pos, quat});
-      for (let pass = 0; pass < 3; pass++) slack += Math.max(...spots.map(({x: side, y}) => body.depth(A.set(x + side, y0 + y, rear + backrest(size.width, side) - Math.sin(lean) * y - slack), .014)));
-    }
-    slack = Math.min(slack, .14);
+    const lean = clamp(Math.atan2(low - high, .28), .08, .3), back = clamp(size.seat * .95, .34, .46), foot = size.fall * size.depth / 2;
+    const slack = Math.min(.14, points.filter(([y]) => y > .4 * back && y < back + .06).reduce((most, [y, at, side]) =>
+      Math.max(most, rear + backrest(size.width, side) - Math.sin(lean) * (y - foot) - at - SINK), -.06));
     return {object: SHAPES.chair({...size, depth: size.depth + slack, back, lean}), p: V(x, study.floor, z - slack / 2), q: new Quaternion()};
   },
   stool(study, rule, poses) {

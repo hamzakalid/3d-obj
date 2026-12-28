@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {BodyModel} from '../../src/engine/body.js';
+import {fitTo} from '../../src/engine/bound.js';
 import {Contact} from '../../src/engine/contact.js';
 import {Clip, Player} from '../../src/engine/motion.js';
 import {Rig} from '../../src/engine/rig.js';
@@ -136,6 +137,19 @@ test('hands that carry weight are on the ground, whatever the build', () => {
       }
     }
   }
+});
+
+test('a wide skirt does not push away the arms of who sits on the ground', async () => {
+  const {V, J} = model.shape({controls: {gender: -1}}), gown = await pak('wear/gown.pak');
+  const clip = new Clip(clips.get('cry'), model), hands = clothes => {
+    const rig = new Rig(model), player = new Player(rig);
+    rig.setJoints(J);
+    player.contact = new Contact(rig, model, V, clothes);
+    player.still(clip, .3 * clip.duration);
+    return ['left_hand', 'right_hand'].map(name => player.contact.pos[player.contact.at[name]].clone());
+  };
+  const [bare, dressed] = [[], [{...gown.arrays, position: fitTo(gown, model, V)}]].map(hands);
+  bare.forEach((hand, i) => assert.ok(hand.distanceTo(dressed[i]) < .12, `a hand is ${(hand.distanceTo(dressed[i]) * 100).toFixed()} cm off`));
 });
 
 test('who sits, kneels or lies rests on the ground, whatever the build and the shoes', () => {

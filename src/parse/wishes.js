@@ -11,8 +11,10 @@ export const BODY_SLOTS = new Set(['full', 'suit', 'dress', 'top', 'bottom', 'sh
 const COLOR_WORDS = new Set(Object.keys(COLORS).flatMap(name => name.split(' ')));
 const MADE = new Map(Object.entries(PATTERNS).flatMap(([pattern, words]) => words.split(', ').map(w => [norm(w), pattern])));
 const listed = pattern => PATTERNS[pattern]?.split(', ') ?? [pattern];
-/** The words that show a garment has the pattern; any print will do for "patterned". */
-export const sayings = pattern => (pattern === 'patterned' ? ['patterned', 'floral', 'striped', 'checked', 'dotted'].flatMap(listed) : listed(pattern)).map(norm);
+/** What else will do. Stripes are a pattern, but often just navy and white. */
+const ALSO = {patterned: ['floral', 'striped', 'checked', 'dotted'], colourful: ['floral']};
+/** The words that show a garment has the pattern. */
+export const sayings = pattern => [pattern, ...ALSO[pattern] ?? []].flatMap(listed).map(norm);
 
 /** A wish for one garment, ready for scoring. */
 export function wish(fact) {

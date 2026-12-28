@@ -10,13 +10,15 @@ import {answers, BODY_SLOTS, isFrom, judge, makeshift, prepared, roleAnswers, sa
 /** How dressed up each style is: 0 sport, 1 everyday, 2 smart, 3 formal. */
 const LEVEL = {sport: 0, swim: 0, sleep: 0, casual: 1, traditional: 1, work: 1, winter: 1, summer: 1, smart: 2, formal: 3};
 const LEVELS = [0, 1, 2, 3], USUALLY = [[0, 9], [1, 69], [2, 18], [3, 4]];
-const SPORTS = new Set(['run', 'exercise', 'yoga', 'lift', 'stretch', 'squat', 'throw', 'soccer', 'basket', 'tennis', 'flip', 'fight', 'kick', 'climb', 'swim']);
+const SPORTS = new Set(['run', 'exercise', 'yoga', 'lift', 'stretch', 'warmup', 'squat', 'throw', 'soccer', 'basket', 'tennis', 'flip', 'fight', 'kick', 'climb', 'swim']);
 /** Styles whose clothes nobody wears who did not ask for them. */
 const MODEST = /\b(modest dress|islamic|muslim|arab|hijab|headscarf|abaya)\b/;
 const NOT_ARAB = /iran|kurd|turk|israel|armenian|berber/;
 const OWN_WORLD = ['work', 'sleep', 'swim', 'fantasy', 'traditional', 'sport'];
 /** Done without shoes, unless some were asked for. */
 const BARE_FEET = new Set(['yoga', 'swim', 'lie']);
+/** On the ground with the knees up, where a skirt is in the way. */
+const KNEES_UP = new Set(['floor', 'crawl', 'repair', 'climb', 'crouch']);
 /** Loose or thick clothes, under which nobody can tell a body builder from a beanpole, and those that show it. */
 const VEILS = /\b(hood|hoodie|sweatshirt|sweater|jumper|cardigan|fleece|knit|baggy|harem|maxi|robe|gown)\b/;
 const SHOWS = /\b(t shirt|tee|polo shirt|fitted|slim|skinny|shift dress|pencil skirt)\b/, ARMS = /\b(tank top|singlet|short sleeve|t shirt|tee|polo shirt)\b/;
@@ -93,8 +95,9 @@ function requests(shelf, facts, who, draw, notes) {
   // A hood would hide the hair or beard that was described.
   const noHood = facts.some(f => f.k === 'hair' || f.k === 'beard' && !f.none) && !extras.flat().some(x => x.includes('hood'));
   if (role) {
-    // A bouncer in a suit needs no shirt of a guard as well.
+    // A bouncer in a suit needs no shirt of a guard as well, nor a musician in one the usual trainers.
     const taken = new Set(hard.flatMap(w => ['suit', 'dress', 'full'].includes(w.slots[0]) ? ['suit', 'dress', 'full', 'top', 'bottom'] : w.slots.slice(0, 1)));
+    if (['casual', 'sport'].includes(role.style) && hard.some(w => w.garment === 'suit' && !w.special)) taken.add('shoes');
     wishes.push(...makeshift(shelf, role, gender).filter(w => !(noHood && w.typed.includes('hood')) && (!taken.has(w.slots[0]) || hard.some(h => h.garment === w.garment))));
     if (role.color && !general.some(f => f.colors.length)) general.push({colors: [COLORS[role.color]], extra: [], styles: [], all: true});
   }
@@ -122,6 +125,9 @@ function requests(shelf, facts, who, draw, notes) {
     unwanted: new Set(said.filter(f => f.not).map(f => f.style)),
     // A covered head goes with covered arms and legs.
     covered: hard.some(w => ['hijab', 'abaya'].includes(w.garment)) || styles.has('modest'),
+    // Nobody goes jogging in leather shoes, except in a suit or the clothes of a job.
+    inTrainers: SPORTS.has(act) && !role && !hard.some(w => ['suit', 'tuxedo'].includes(w.garment) || /gown/.test(w.typed)),
+    kneesUp: facts.some(f => f.k === 'action' && KNEES_UP.has(f.action) || f.k === 'mood' && !f.not && f.act === 'cry'),
     noShoes: without.some(w => w.garment === 'shoes' && !w.special) || !hard.some(w => w.slots.includes('shoes')) && (role?.barefoot || BARE_FEET.has(act) || styles.has('sleep') || hard.some(w => w.typed.startsWith('night')))
   };
 }
@@ -138,7 +144,7 @@ function appraiser(ask) {
     return most(e => misfit(e, gender) >= 1) > most(e => misfit(e, gender) < 1) + 1.9;
   });
   const borrowed = !local.some(e => misfit(e, gender) < 1);
-  const misfits = e => misfit(e, gender) * (only.some(w => answers(e, w) >= 7) || borrowed && local.includes(e) ? 1 : 8);
+  const misfits = e => misfit(e, gender) * (only.some(w => answers(e, w) >= 7 || w.like && e.keys.has(w.like)) || borrowed && local.includes(e) ? 1 : 8);
   const veiled = e => e.pieces.has('hijab'), ofRole = e => ask.wishes.some(w => w.soft && answers(e, w) >= 7);
   /** How well everyday clothes for this person would do for a wish. Of two of a kind, the one that brings a headscarf along is not the plain one. */
   const plainly = (w, {slot}) => (w.plainly ??= {})[slot] ??= Math.max(0, ...entries.filter(o => !o.special && !(veiled(o) && o.slot === slot) && misfit(o, gender) < 1).map(o => answers(o, w)));
@@ -162,7 +168,7 @@ function appraiser(ask) {
     return misfits(e) + (refused(e) ? 20 : 0) + (e.special && !invited(e) ? 14 : 0) + (e.styles.some(s => unwanted.has(s)) ? 8 : 0) + (chosen(e) ? 0 : e.odd)
       + (ask.shape && !styles.has('winter') && !styles.has('modest') && !(role && roleAnswers(e, role) >= 5) && !ofRole(e) && VEILS.test(e.text) ? 5 : 0)
       + (styles.has('smart') && !own && /\b(party|cocktail|evening)\b/.test(e.text) ? 4 : 0) + (veiled(e) && !ask.covered ? 3 : 0)
-      + (e.item.slot !== 'under' || chosen(e) ? 0 : meant(e) ? 2 : 6) + (role && e.special && e.styles.includes('fantasy') && !own && !e.styles.includes(role.style) ? 8 : 0) + (ask.covered && !own ? (e.bare ? 6 : 0) + (e.legs === 'shorts' ? 6 : 0) : 0) + (ask.covered && e.calves && !hard.some(w => w.special && answers(e, w) >= 10) ? 6 : 0) + (without.some(w => e.pieces.has(w.garment)) ? 5 : 0);
+      + (e.item.slot !== 'under' || chosen(e) ? 0 : meant(e) ? 2 : 6) + (role && e.special && e.styles.includes('fantasy') && !own && !e.styles.includes(role.style) ? 8 : 0) + (ask.covered && !own ? (e.arms ? 6 : 0) + (e.legs === 'shorts' ? 6 : 0) : 0) + (ask.covered && e.calves && !hard.some(w => w.special && answers(e, w) >= 10) ? 6 : 0) + (ask.inTrainers && !own && e.slot === 'shoes' && e.feet !== 'trainers' ? 3 : 0) + (ask.kneesUp && !own && !ofRole(e) && ['skirt', 'dress', 'gown'].includes(e.legs) ? 5 : 0) + (without.some(w => e.pieces.has(w.garment)) ? 5 : 0);
   };
   const plain = w => Math.max(...[...BODY_SLOTS].map(slot => plainly(w, {slot})));
   const cache = fn => { const kept = []; return e => kept[e.at] ??= fn(e); };
@@ -188,8 +194,9 @@ function sort(ask, is) {
 
 /** Whether a dress comes with a headscarf that lies over the shoulders and arms: no jacket goes over that. */
 const wideTop = e => e.covers && e.slot === 'dress';
+const isJacket = e => ['blazer', 'jacket'].includes(e.kind);
 const ALL_IN_ONE = new Set(['full', 'suit', 'dress']);
-const UNIFORM = new Set(['shirt', 'top', 'trousers', 'shoes', 'boots']), inUniform = w => UNIFORM.has(w.garment) && !w.special;
+const UNIFORM = new Set(['shirt', 'top', 'trousers', 'shoes', 'boots']), inUniform = w => UNIFORM.has(w.garment) && !w.special && !w.made.length;
 const made = (entry, role) => ALL_IN_ONE.has(entry.slot) && roleAnswers(entry, role) >= 5;
 
 /** The main outfit: the best of many whole ones, at the level of dress that suits it. */
@@ -199,7 +206,7 @@ function assemble(ask, is, {main, extra}) {
   const priors = [-1, -1, gender < .5 ? .5 : -3, .8].map((p, i) => p + draw.unit(`plan ${i}`) * 2.2);
   const fault = (e, level) => is.faults(e) + (role && roleAnswers(e, role) >= 5 ? 0 : 3 * gap(e.level, level)) + (coversHead && e.covers && e.slot !== 'head' || jacket && wideTop(e) ? 9 : 0);
   const least = role ? Math.max(0, ...entries.filter(e => e.slot === 'outer' && e.kind && is.faults(e) < 7).map(e => roleAnswers(e, role))) : 0;
-  const worth = w => w.soft ? .55 : 1.6;
+  const worth = w => w.soft ? .55 : 1.6, asksSuit = main.some(w => w.garment === 'suit' && !(w.soft && jacket && isJacket(jacket)));
   // What was asked for in so many words comes before the clothes of a role: a bouncer in a suit wears a suit.
   // The plain shirt or boots of a soldier are those of the uniform.
   const asked = role ? ask.hard.filter(w => main.includes(w) && w.slots.some(slot => BODY_SLOTS.has(slot))) : [], short = (w, most, uniform) => most < is.reach(w) - 2.5 && !(uniform && inUniform(w)) ? 16 : 0;
@@ -221,7 +228,8 @@ function assemble(ask, is, {main, extra}) {
       const missing = lists.filter(l => !l.length).length;
       let base = start + priors[plan] - missing * 30 - (noShoes && !plan && !role?.barefoot ? 12 : 0);
       // A suit already has its jacket, so another one goes over it only if both were asked for.
-      if (plan === 1 && jacket && !main.some(w => w.garment === 'suit')) base -= 8;
+      if (plan === 1 && jacket && !asksSuit) base -= isJacket(jacket) ? 30 : 8;
+      if (plan === 2 && jacket && isJacket(jacket) && !asksSuit && main.some(w => w.garment === 'suit')) base -= 5; // a boss wears a shirt below her blazer
       for (const parts of combine(lists.filter(l => l.length))) {
         const got = parts.map(p => p.e);
         let score = base - discord(got) - (jacket?.warm > 0 && got.some(p => p.legs === 'shorts') ? 2 : 0) - (jacket?.pieces.has('tie') ? got.filter(p => p.denim || p.feet === 'trainers').length * 2.5 : 0);
@@ -258,7 +266,7 @@ function explain(ask, chosen, covered) {
     if (!entry) {
       const known = entries.some(e => answers(e, w) >= 3), head = heads.length > 0 && w.slots.some(s => s === 'head' || s === 'scarf');
       say('warn', !known ? `“${name}” is not in the wardrobe yet.` : head ? `Only one thing fits on the head, so “${w.text}” was left out.` : `“${w.text}” was left out: it cannot be worn with the rest.`);
-    } else if (!(entry.item.shirt && entry.pieces.has(w.garment)) && !isFrom(entry, w) && (w.from.length || judge(entry, {...w, extras: [], colors: []}) < 6.5 || w.garment === 'helmet' && entry.kind === 'cap' || !w.made.every(p => meets(entry, [sayings(p)])))) {
+    } else if (!(entry.item.shirt && entry.kind !== w.garment && entry.pieces.has(w.garment)) && !isFrom(entry, w) && (w.from.length || judge(entry, {...w, extras: [], colors: []}) < 6.5 || w.garment === 'helmet' && entry.kind === 'cap' || !w.made.every(p => ['colourful', 'knee length'].includes(p) || meets(entry, [sayings(p)])))) {
       say('info', `“${name}” is not in the wardrobe yet, so this is the nearest: ${entry.item.name}.`);
     }
   }
@@ -285,7 +293,7 @@ export function dress(shelf, facts, who, draw, notes) {
   const chosen = [], covered = new Map(), slots = new Set();
   const wear = (entry, w) => { chosen.push({entry, wishes: w ? [w] : []}); slots.add(entry.slot).add(entry.item.slot); };
   // Hats, hoods and scarves are never worn together.
-  const second = entry => slots.has('suit') && ['blazer', 'jacket'].includes(entry.kind); // a suit has its jacket
+  const second = entry => slots.has('suit') && isJacket(entry); // a suit has its own
   const free = entry => !slots.has(entry.slot) && !(entry.covers && chosen.some(c => c.entry.covers)) && !(entry.slot === 'outer' && chosen.some(c => wideTop(c.entry)));
 
   for (const entry of assemble(ask, is, sorted)) wear(entry);

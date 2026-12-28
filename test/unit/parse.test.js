@@ -3,6 +3,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {describe, test} from 'node:test';
 import {STRAND_STYLES} from '../../src/engine/strand-styles.js';
 import {arabicForms} from '../../src/parse/arabic.js';
+import {LEATHER, PALETTES, QUIET, ROBES, SMART, SPORTY, SUITS_HER} from '../../src/parse/colors.js';
 import {understand} from '../../src/parse/index.js';
 import {COMMON, SLURS} from '../../src/parse/ordinary.js';
 import {AVERAGE_WEIGHT, CUTS, TEXTURES} from '../../src/parse/people.js';
@@ -272,10 +273,13 @@ group('what was asked for comes before the clothes of a role', [
   ['فلاح بجلابية زرقاء', 'Outfit: farmer; Galabeya: blue', p => Boolean(worn(p, 'dress'))], ['a woman in a niqab', 'Gender: woman; Wearing: niqab', p => called(worn(p, 'dress'), 'abaya')],
   ['short fat king', 'Height: short; Build: fat; Outfit: king', p => called(worn(p, 'dress'), 'monk robe')], ['grandma in slippers and a robe', 'Person: grandmother; Wearing: slippers; Wearing: robe', p => !wears(p, 'wizard')],
   ['man in pyjamas', 'Gender: man; Wearing: pyjamas', (p, r) => !worn(p, 'shoes') && !said(r, 'wardrobe')], ['a frightened woman in a nightgown', 'Mood: scared; Gender: woman; Wearing: nightgown', p => worn(p, 'dress') && !worn(p, 'shoes')],
+  ['a businessman in a leather jacket', 'Outfit: businessman; Wearing: leather jacket', p => !worn(p, 'suit') && called(worn(p, 'outer'), 'leather jacket')], ['a boss in a coat', 'Outfit: boss; Wearing: coat', p => Boolean(worn(p, 'outer'))],
   ['a street sweeper in a high-visibility vest', 'Outfit: street sweeper; Wearing: high-visibility vest', (p, r) => wears(p, 'high-visibility vest') || said(r, 'not in the wardrobe')],
   ['a businesswoman in a grey skirt suit', 'Outfit: businesswoman; Skirt suit: grey', p => colorOf(worn(p, 'suit')) === '#84878c'], ['a violinist in a tuxedo', 'Outfit: violinist; Wearing: tuxedo', p => !worn(p, 'outer') && light(colorOf(worn(p, 'shoes'))) < 70],
   ['a woman in a long orange dress and a headscarf', 'Gender: woman; Dress: long, orange; Wearing: headscarf', p => colorOf(worn(p, 'dress')) === '#d5692a' && called(worn(p, 'dress'), 'maxi dress|long dress') && worn(p, 'scarf')],
-  ['a clown at a birthday party', 'Outfit: clown; Outfit: birthday party', (p, r) => !said(r, 'one outfit at a time')]
+  ['a clown at a birthday party', 'Outfit: clown; Outfit: birthday party', (p, r) => !said(r, 'one outfit at a time')],
+  ['a woman in a red suit', 'Gender: woman; Suit: red', p => !worn(p, 'suit').style.includes('fantasy')], ['a jazz musician in a black suit', 'Outfit: jazz musician; Suit: black', p => !called(worn(p, 'shoes'), 'sneakers')],
+  ['a sailor in a blue sweater', 'Outfit: sailor; Sweater: blue', p => Boolean(worn(p, 'top') ?? worn(p, 'full'))]
 ]);
 
 group('mood and movement', [
@@ -295,7 +299,58 @@ group('people who do what they are known for', [
   ['heavy metal drummer', 'Outfit: heavy metal; Outfit: drummer', (p, r) => p.weight < .5 && !said(r, 'one outfit')], ['a sad singer', 'Mood: sad; Outfit: singer', p => called(clip(p), 'singing')],
   ['Santa Claus', 'Outfit: santa claus', p => p.weight > 1], ['a man falling asleep', 'Gender: man; Action: falling asleep', p => called(clip(p), 'sleeping')], ['Queen Victoria', 'Outfit: queen; Gender: woman', (p, r) => !said(r, 'read “')],
   ['train conductor', 'Outfit: train conductor', (p, r) => !said(r, 'cannot be seen')], ['a waitress serving coffee', 'Outfit: waitress; Action: serving coffee', (p, r) => !said(r, 'read “')], ['lesbain', '', (p, r) => said(r, 'not understood')],
-  ['a boxer in training, punching', 'Outfit: boxer; Action: punching', p => called(clip(p), 'punch|boxing|fighting')], ['a clown juggling', 'Outfit: clown; Action: juggling', (p, r) => said(r, 'movement yet')]
+  ['a judge writing, sitting on a chair', 'Outfit: judge; Action: writing; Action: sitting on a chair', (p, r) => called(clip(p), 'writing') && !said(r, 'one movement')], ['a football coach shouting', 'Outfit: football coach; Mood: shouting', p => !called(clip(p), 'football')],
+  ['a boxer in training, punching', 'Outfit: boxer; Action: punching', p => called(clip(p), 'punch|boxing|fighting')], ['a clown juggling', 'Outfit: clown; Action: juggling', (p, r) => said(r, 'movement yet')],
+  ['a carpenter in a checked shirt', 'Outfit: carpenter; Shirt: checked', p => p.wear.some(w => w.id === 'rb_shirt_flannel')], ['a girl with pigtails', 'Person: young woman; Hair: pigtails', (p, r) => said(r, 'no “pigtails” hairstyle yet')],
+  ['a nurse shaking his head', 'Outfit: nurse; Action: shaking his head', p => p.gender === 1], ['a judge crossing her arms', 'Outfit: judge; Action: crossing her arms', p => p.gender === 0],
+  ['a rock singer', 'Outfit: rock singer', p => wears(p, 'leather jacket')],
+  ['a drunk man walking', 'Action: drunk; Gender: man; Action: walking', (p, r) => !r.notes.length && clip(p).category === 'walk'],
+  ['a butcher chopping meat', 'Outfit: butcher; Action: chopping meat', p => clip(p).id.startsWith('work')],
+  ['a man in a sweater vest', 'Gender: man; Wearing: sweater vest', (p, r) => said(r, '“sweater vest” is not in the wardrobe yet') && !worn(p, 'outer')],
+  ['a man in a colourful shirt', 'Gender: man; Shirt: colourful', (p, r) => !r.notes.length],
+  ['a singer in a red jumpsuit', 'Outfit: singer; Jumpsuit: red', p => !wears(p, 'dungarees')],
+  ['a mechanic lying on the ground', 'Outfit: mechanic; Action: lying on the ground', p => worn(p, 'shoes') || worn(p, 'full')],
+  ['a basketball player dunking', 'Outfit: basketball player; Action: dunking', p => !/dance/.test(p.animation)],
+  ['a referee pointing', 'Outfit: referee; Action: pointing', (p, r) => !r.notes.length],
+  ['a Finnish man in a sauna', 'Ancestry: Finnish; Gender: man', (p, r) => !r.notes.length],
+  ['a woman in a knee-length black skirt', 'Gender: woman; Skirt: knee length, black', p => !called(worn(p, 'bottom'), 'long skirt')],
+  ['a waiter in a black vest', 'Outfit: waiter; Vest: black', p => called(worn(p, 'top') ?? worn(p, 'outer'), 'waistcoat')],
+  ['a woman looking at her phone', 'Gender: woman; Action: looking at her phone', p => /text/.test(p.animation)],
+  ['chab 3am yerkod b short aswad', 'Age: young; Action: running; Shorts: black', p => called(worn(p, 'bottom'), 'shorts')],
+  ['sit 3am tetbokh', 'Gender: woman; Action: cooking', p => !/^(idle|sit)/.test(p.animation)],
+  ['a cook stirring a pot', 'Outfit: cook; Action: stirring a pot', p => !p.animation.startsWith('idle')],
+  ['a lost tourist looking around', 'Action: looking around; Outfit: tourist; Action: looking around', p => real ? !/^thinking/.test(p.animation) : true],
+  ['a bus driver sitting and waiting', 'Outfit: bus driver; Action: sitting; Action: waiting', p => p.animation.startsWith('sit')],
+  ['a woman standing and crying', 'Gender: woman; Action: standing; Mood: crying', p => !real || p.animation === 'cry'],
+  ['أستاذة تشرح', 'Outfit: teacher; Action: talking', p => p.gender === 0], ['نادلة تبتسم', 'Outfit: waiter; Mood: smiling', p => p.gender === 0],
+  ['جدي جالس على الكرسي', 'Person: grandfather; Action: sitting on a chair', p => p.gender === 1 && p.age >= 66],
+  ['رجل جدي', 'Gender: man; Mood: serious'], ['أبي يمشي', 'Person: man; Action: walking', p => p.gender === 1 && p.age >= 36],
+  ['a man in a red hoodie running from the police', 'Gender: man; Hoodie: red; Action: running', p => !p.wear.some(w => /police/.test(w.id))],
+  ['a woman with red curls', 'Gender: woman; Hair: red, curls', p => p.hair[0].id.startsWith('curls')],
+  ['a girl with long blonde waves', 'Person: young woman; Hair: long, blonde, wavy'],
+  ['a woman in red waves', 'Gender: woman; Clothes: red; Action: waving'],
+  ['a man doing bicep curls', 'Gender: man; Action: lifting weights'],
+  ['a runner stretching', 'Outfit: runner; Action: stretching', (p, r) => said(r, 'movement yet')],
+  ['a retired general saluting', 'Age: old; Outfit: army officer; Action: saluting'],
+  ['a Kenyan runner crossing the finish line happily', 'Ancestry: Kenyan; Outfit: runner; Action: crossing the finish line; Mood: happy', p => called(clip(p), 'run|jog')],
+  ['a woman crossing the street', 'Gender: woman; Action: crossing the street', p => called(clip(p), 'walk')],
+  ['a gardener watering the plants', 'Outfit: gardener; Action: watering the plants'],
+  ['a goalkeeper diving for the ball', 'Outfit: goalkeeper; Action: diving for the ball', (p, r) => said(r, 'movement yet')],
+  ['a queen waving to the crowd', 'Outfit: queen; Action: waving', (p, r) => !said(r, 'One person')],
+  ['a woman boxing in a sports bra', 'Gender: woman; Action: boxing; Wearing: sports bra', (p, r) => wears(p, 'tank top') && said(r, 'nearest')],
+  ['a general manager', 'Outfit: manager'],
+  ['an old man shaking his fist', 'Age: old; Gender: man; Mood: angry', p => p.animation === 'angry'],
+  ['طباخ يقطع الخضار', 'Outfit: chef; Action: cutting vegetables', (p, r) => called(clip(p), 'cook') && !said(r, 'Not understood')],
+  ['رجل يقطع الشارع', 'Gender: man; Action: crossing the street', p => called(clip(p), 'walk')], ['امرأة تلعب كرة السلة', 'Gender: woman; Action: playing basketball', p => p.gender === 0], ['رجل أعمال يصافح', 'Outfit: businessman; Action: shaking hands', (p, r) => said(r, 'movement')],
+  ['bint 3am te2ra kteb', 'Person: young woman; Action: reading a book', p => called(clip(p), 'read') && !wears(p, 'pilot')], ['ra2is', 'Outfit: manager', p => called(clip(p), 'idle')],
+  ['فتاة محجبة تلتقط صورة', 'Person: young woman; Wearing: hijab; Action: taking a photo', (p, r) => !said(r, 'Not understood')],
+  ['صورة رجل يضحك', 'Gender: man; Mood: laughing', (p, r) => !said(r, 'Not understood')],
+  ['doktora 3am tod7ak', 'Outfit: doctor; Mood: laughing', p => p.gender === 0],
+  ['a boxer throwing a punch', 'Outfit: boxer; Action: throwing a punch', p => p.animation.startsWith('punch')],
+  ['a grandmother knitting in a chair', 'Person: grandmother; Action: knitting; Action: sitting', (p, r) => /^sit/.test(p.animation) && said(r, 'movement yet')],
+  ['a man shaking hands', 'Gender: man; Action: shaking hands', (p, r) => said(r, 'movement yet')],
+  ['a karate teacher bowing', 'Outfit: karate teacher; Action: bowing', (p, r) => !said(r, 'one outfit')],
+  ['a man in a leather jacket', 'Gender: man; Wearing: leather jacket', p => [undefined, ...LEATHER].includes(worn(p, 'outer').colors?.jacket ?? p.wear.find(w => /leather/.test(w.id))?.colors.jacket)]
 ]);
 
 group('Arabic', [
@@ -648,6 +703,14 @@ test('grey hair comes with age', () => {
   everyone(['white hair girl', 'grey eyes man', 'hair not grey', '25 year old with silver hair'], p => p.age < 55);
 });
 
+test('clothes nobody asked for never look like bare skin', () => {
+  const hue = ([r, g, b]) => (r - Math.min(g, b) && r >= g && r >= b ? 60 * (g - b) / (r - Math.min(g, b)) : -90);
+  for (const color of [...[...PALETTES, ...SMART, ...SPORTY].flatMap(p => [p.top, p.dress]), ...ROBES, ...SUITS_HER, ...QUIET.top, ...QUIET.dress].filter(Boolean)) {
+    const c = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)), strength = Math.max(...c) - Math.min(...c);
+    assert.ok(strength < 40 || strength > 130 || hue(c) < 4 || hue(c) > 34, `${color}, hue ${hue(c).toFixed()}`);
+  }
+});
+
 test('light hair and light eyes go with fair skin, though not always', () => {
   const light = {hair: [0, 0], eyes: [0, 0]}, count = [0, 0];
   for (const people of ['Mexican man, 30', 'Lebanese woman, 30', 'mixed race woman, 30']) for (let seed = 1; seed <= 150; seed++) {
@@ -736,6 +799,11 @@ test('clothes that go together', {skip: !real}, () => {
     assert.ok(worn(wear('man in a leather jacket', seed), 'top'), 'the leather jacket brings none that covers the chest');
     for (const text of ['pakistani man in shalwar kameez', 'indian woman salwar kameez']) assert.equal(worn(wear(text, seed), 'suit')?.id, 'rb_shalwar_kameez', `${text}: a headscarf nobody asked for`);
     assert.equal(worn(wear('woman in a long tunic and hijab', seed), 'suit')?.id, 'rb_tunic_hijab');
+    for (const {name} of garments(wear('a woman in a hijab walking', seed))) assert.ok(!/T-shirt(?! with)|polo|short|rolled-up|fringe/i.test(name) || /long-sleeved/i.test(name), `with a hijab: ${name}`);
+    for (const text of ['a woman crying', 'a woman sitting on the floor']) assert.ok(!wear(text, seed).wear.some(w => ['skirt', 'dress'].includes(real.wear.find(i => i.id === w.id).slot) || /skirt/.test(w.id)), `${text}: a skirt in the way of her knees`);
+    assert.ok(!wears(wear('an old man with glasses, reading', seed), 'tinted glasses'), 'glasses to read with are clear');
+    assert.ok(wears(wear('a woman in an evening dress', seed), 'evening gown'), 'an evening dress is a long one');
+    assert.ok(wears(wear('a hippie with glasses', seed), 'tinted glasses'), 'those of a hippie are round and tinted');
     for (const text of ['man with a hat', 'woman in a black suit, hat']) assert.ok(!wears(wear(text, seed), 'cowboy'), `${text}: a cowboy hat`);
     assert.ok(wears(wear('surgeon', seed), 'scrubs') && !wears(wear('woman, office clothes', seed), 'party'));
     assert.ok(!wears(wear('soldier with a helmet', seed), 'motorcycle'));

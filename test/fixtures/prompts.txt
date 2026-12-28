@@ -212,8 +212,8 @@ swimming shorts -> Wearing: swimming shorts
 gown gold -> Gown: gold
 gold dress long hair blonde -> Dress: gold; Hair: long, blonde
 silver dress -> Dress: silver
-rainbow shirt -> Shirt: patterned
-colorful clothes -> Clothes: patterned
+rainbow shirt -> Shirt: colourful
+colorful clothes -> Clothes: colourful
 black clothes -> Clothes: black
 all white -> Clothes: white
 all in black -> Clothes: black
@@ -707,7 +707,7 @@ hoodie red and jeans -> Hoodie: red; Wearing: jeans
 wedding dress asian woman -> Wearing: wedding dress; Ancestry: Asian; Gender: woman
 hanbok korean girl -> Wearing: hanbok; Ancestry: Korean; Person: young woman
 woman with green eyes and beard -> Gender: woman; Eyes: green; Facial hair: beard
-asian businessman checking his watch -> Ancestry: Asian; Outfit: businessman; Gender: man | Not understood: “checking”. Not possible yet: “watch”.
+asian businessman checking his watch -> Ancestry: Asian; Outfit: businessman; Action: checking his watch
 old lady in a chair kniting -> Age: old; Gender: woman; Action: sitting; Action: knitting | Read “kniting” as “knitting”.
 man with mouth open -> Gender: man; Mood: surprised
 smoking hot girl -> Looks: beautiful; Person: young woman

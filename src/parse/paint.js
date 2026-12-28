@@ -1,7 +1,7 @@
 // Colours for the chosen clothes: what was asked for, else a small set of colours that sit
 // well together, or the colours the garment was made in.
 import {DENIM, LEATHER, mix, PALETTES, QUIET, ROBES, SMART, SPORTY, SUITS, SUITS_HER} from './colors.js';
-import {norm} from './shelf.js';
+import {has, norm} from './shelf.js';
 import {BODY_SLOTS, WHOLE} from './wishes.js';
 
 const DETAIL = /sole|lace|button|belt|buckle|trim|zip|lining|metal|strap|eyelet|cuff|logo|skin|lens|badge|detail/;
@@ -44,6 +44,7 @@ export function paint(shelf, {chosen, ask}, draw, notes) {
     if (entry.denim) return draw.unit('denim') < .4 ? one('denim color', DENIM) : null;
     if (feet && entry.leather) return entry.special || feet === 'sandals' ? null : one('leather', dressy ? LEATHER.slice(0, 2) : LEATHER);
     if (entry.keepColors) return null;
+    if (entry.leather) return one('leather', LEATHER);
     if (slot === 'suit') return legs === 'trousers' ? null : strength(made) > 60 || draw.unit('suit color') < .4 ? one('suit', gender < .5 ? SUITS_HER : SUITS) : null;
     if (feet === 'flats') return one('flats', [LEATHER[0], '#c4b199', '#4a2f2a']);
     // Prints and plain colours as made are a change from the palette, as long as they are quiet.
@@ -74,15 +75,20 @@ export function paint(shelf, {chosen, ask}, draw, notes) {
 
     // What was asked for goes over what the role suggests.
     for (const w of [...wishes.filter(x => x.soft), ...wishes.filter(x => !x.soft)]) {
-      if (w.made.includes('patterned') && !w.colors.length && !entry.patterned && !entry.keepColors) set(areas[0], one(`vivid ${slot}`, VIVID));
+      const dull = w.made.includes('patterned') && !entry.patterned || w.made.includes('colourful') && !has(entry, 'floral');
+      if (dull && !w.colors.length && !entry.keepColors) set(areas[0], one(`vivid ${slot}`, VIVID));
       if (!w.colors.length || w.soft && asMade && slot === 'full') continue;
       if (w.soft && colors.length && BODY_SLOTS.has(slot) && slot !== 'shoes') continue; // "a bride in red"
-      const own = areas.filter(r => w.slots.includes(shelf.slotOf(r.name)) || shelf.garment(r.name) === w.garment);
+      // The sweater that comes with a vest, not the vest.
+      const named = areas.filter(r => shelf.garment(r.name) === w.garment), own = named.length ? named : areas.filter(r => w.slots.includes(shelf.slotOf(r.name)));
       const others = regions.filter(r => !own.includes(r)).sort((a, b) => areas.includes(b) - areas.includes(a));
       const piece = WHOLE.has(slot) && !w.slots.includes(slot), usable = piece ? own : [...own, ...others];
       if (!usable.length && !w.soft) notes.push({level: 'info', text: `The colour of “${piece ? w.word : item.name}” cannot be changed.`});
       w.colors.forEach((color, i) => tint(usable[i], color));
     }
+    // Green cuffs belong to a black hoodie, not to a red one.
+    const trim = regions.find(r => r.name === 'trim'), main = out[areas[0]?.name];
+    if (trim && !out.trim && main && !entry.special && Math.min(strength(main), strength(trim.color)) > 45) out.trim = mix(main, '#101014', .4);
     return {id: item.id, colors: out};
   });
 }

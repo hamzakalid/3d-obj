@@ -7,7 +7,7 @@ const REGIONS = {
   southeast_asian: {mix: {asian: .9, black: .1}, tone: [4.1, 1.2]},
   central_asian: {mix: {asian: .55, middle_eastern: .25, white: .2}, tone: [2.9, 1]},
   south_asian: {mix: {middle_eastern: .5, asian: .35, black: .15}, tone: [5, 1.5]},
-  himalayan: {mix: {asian: .55, middle_eastern: .4, black: .05}, tone: [4.1, 1]},
+  himalayan: {mix: {asian: .6, middle_eastern: .4}, tone: [3.9, .9]},
   middle_eastern: {mix: {middle_eastern: 1}, tone: [3.4, 1.2]},
   gulf: {mix: {middle_eastern: 1}, tone: [4, 1.3]},
   west_asian: {mix: {middle_eastern: .7, white: .3}, tone: [2.8, 1]},
@@ -61,7 +61,7 @@ const NAMES = {
   caribbean: 'Caribbean|carribean|west indian; Jamaican|jamaica|kingston; Haitian|haiti; Trinidadian|trinidad; Barbadian|barbados|bajan; Bahamian|bahamas',
   pacific: 'Pacific Islander|pacific island|polynesian|polynesia; Hawaiian|hawaii; Samoan|samoa; Maori; Tongan|tonga; Fijian|fiji|melanesian; Papuan|papua|papua new guinea|new guinean; Micronesian|tahitian|tahiti',
   aboriginal: 'Aboriginal|aboriginal australian|aborigine|indigenous australian',
-  american: 'American|america|usa|united states|north american|north america|us american|new york|nyc|los angeles|california|texas|chicago|miami; Canadian|canada; Australian|australia|aussie; New Zealander|new zealand',
+  american: 'American|america|usa|united states|north american|north america|us american|new york|nyc|los angeles|california|texas|texan|californian|new yorker|chicago|miami; Canadian|canada; Australian|australia|aussie; New Zealander|new zealand',
   british: 'British|britain|uk|united kingdom|great britain|england|london',
   french: 'French|france|parisian|paris', brazilian: 'Brazilian|brazil|brasil|rio|rio de janeiro|sao paulo',
   south_african: 'South African|south africa|johannesburg|cape town', singaporean: 'Singaporean|singapore', malaysian: 'Malaysian|malaysia|kuala lumpur'

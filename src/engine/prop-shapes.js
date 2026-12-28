@@ -4,6 +4,7 @@
 // faces +z. Sizes are metres.
 import * as THREE from 'three/webgpu';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {TessellateModifier} from 'three/addons/modifiers/TessellateModifier.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {rise} from './grip.js';
 
@@ -107,10 +108,14 @@ function assemble(parts) {
 
 /** Bends a slab around the vertical axis so that its sides come forward by `by`. */
 function curl(geometry, half, by) {
-  const {position} = geometry.attributes;
-  for (let i = 0; i < position.count; i++) position.setZ(i, position.getZ(i) + by * (position.getX(i) / half) ** 2);
-  geometry.computeVertexNormals();
-  return geometry;
+  const fine = new TessellateModifier(half / 3, 8).modify(geometry), {position, normal} = fine.attributes, n = V();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i) / half;
+    position.setZ(i, position.getZ(i) + by * x ** 2);
+    n.fromBufferAttribute(normal, i);
+    normal.setXYZ(i, ...n.setX(n.x - 2 * by * x / half * n.z).normalize());
+  }
+  return fine;
 }
 
 const blade = (length, wide, thick) => {
@@ -165,7 +170,7 @@ export const SHAPES = {
     soft.push(lay(box(width, .045, depth, .021, 3), .0225));
     const top = back + .04, half = backWidth(width) / 2, post = (x, y) => [x * (half - .035), on(-d) - .04 + y, -d - .009 - Math.sin(lean) * y];
     for (const x of [-1, 1]) wood.push(rod(post(x, 0), post(x, top - .02), .013, .0105));
-    soft.push(curl(box(2 * half, back * .52, .03, .014, 4), half, BACK.curl).rotateX(-lean).translate(0, on(-d) + top - back * .27, -d + .004 - Math.sin(lean) * (top - back * .27)));
+    soft.push(curl(box(2 * half, back * .52, .03, .014, 3), half, BACK.curl).rotateX(-lean).translate(0, on(-d) + top - back * .27, -d + .004 - Math.sin(lean) * (top - back * .27)));
     return seated(assemble({oak: wood, cloth: soft}), seat, width, depth, fall);
   },
   stool({seat = .45, width = .36}) {

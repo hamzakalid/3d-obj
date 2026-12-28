@@ -6,6 +6,7 @@ trims    (edge, width, region): bands of another region along the neckline, slee
 weave    jersey, cotton, crepe, satin (HumanForge), rib, knit, felt or metal; weaves and fabrics: one per region
 print    (stripes | stars, ...) in the colour of region `print_region`; tile: metres until the cloth repeats
 gap      least distance from the skin
+opacity  of the regions made of glass
 """
 ITEMS = []
 
@@ -100,7 +101,7 @@ add('shorts_gym', 'Gym shorts', 'bottom', 2, 'gym shorts, running shorts, footba
     'jersey', 'crepe', trims=[('seam', .016, 1)])
 
 # --- capes, costumes, hats ---
-add('hero_suit', 'Hero suit', 'suit', 1.3, 'superhero, hero suit, super hero, hero costume, comic hero, red suit, spandex', 'fantasy',
+add('hero_suit', 'Hero suit', 'suit', 1.3, 'superhero, hero suit, super hero, hero costume, comic hero, spandex', 'fantasy',
     {'suit': '#a81c22', 'trim': '#1d2c5c', 'belt': '#d3a436'}, dict(shape='bodysuit', hem=.035), 'jersey', 'spandex',
     trims=[('sleeve', .13, 1), ('briefs', 0, 1), ('belt', .018, 2)], gap=.002)
 add('cape', 'Cape', 'outer', 6, 'cape, cloak, red cape, hero cape, royal cape, king cape, vampire cape', 'fantasy',
@@ -139,4 +140,4 @@ add('space_suit', 'Space suit', 'suit', 2.5, 'space suit, astronaut, cosmonaut, 
 add('neon_suit', 'Neon bodysuit', 'suit', 1.3, 'neon suit, cyber suit, cyberpunk, futuristic, rave, glowing suit, hacker, sci-fi', 'fantasy',
     {'suit': '#14161c', 'light': '#22d3ee'}, dict(shape='neon', hem=.035), fabrics=['spandex', 'plastic'], trims=[('light', 0, 1)], tile=.03)
 add('sunglasses_round', 'Round sunglasses', 'face', 6.5, 'round glasses, round sunglasses, hippie glasses, gold glasses, tinted glasses', 'casual',
-    {'frame': '#c9a24b', 'lenses': '#3b2a12'}, dict(shape='round_glasses'), 'metal', fabrics=['metal', 'plastic'], trims=[('lenses', 0, 1)], rigid=True)
+    {'frame': '#c9a24b', 'lenses': '#3b2a12'}, dict(shape='round_glasses'), 'metal', fabrics=['metal', 'glass'], opacity=.3, trims=[('lenses', 0, 1)], rigid=True)

@@ -50,6 +50,19 @@ test('hair that hangs over the ears still does under a hat', async () => {
   }
 });
 
+test('an afro stands up all round above a headband', async () => {
+  const shape = ({position, index}) => new BufferGeometry().setAttribute('position', new BufferAttribute(position.slice(), 3)).setIndex(new BufferAttribute(index, 1));
+  const model = new BodyModel(await pak('../body')), item = await pak('afro'), geometry = shape(item.arrays);
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(item.arrays.position.length), 3));
+  const worn = {userData: {wear: {pak: await pak('../wear/headband')}}, geometry: shape((await pak('../wear/headband')).arrays)};
+  const wearer = Object.assign(Object.create(Hair.prototype), {human: {model, group: {children: [worn]}}, item: {pak: item}, geometry});
+  wearer.clearHead(model.a.position, true);
+  const P = geometry.attributes.position.array;
+  let left = 0, right = 0;
+  for (let i = 0; i < P.length; i += 3) if (P[i + 1] > 1.74) { left = Math.min(left, P[i]); right = Math.max(right, P[i]); }
+  assert.ok(right > .08 && left < -.08, `${left.toFixed(3)} to ${right.toFixed(3)} wide above the band`);
+});
+
 test('braids, locs, twists and curls have bumps, swing, and stay light', async () => {
   const ropes = hair.filter(({id}) => /braids|locs|twists|cornrows|curls/.test(id));
   assert.ok(ropes.length >= 15);

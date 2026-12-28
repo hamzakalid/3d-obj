@@ -198,7 +198,14 @@ export function baseLexicon() {
   for (const name of WOMENS_NAMES.split(/\s+/)) l.add(name, {k: 'person', label: 'woman', gender: 0, weak: true, name: true});
   for (const {phrase, means, gender} of ARABIC) {
     const sense = l.meaning(means);
-    if (sense) l.add(phrase, {...sense, arabic: true, hint: gender, size: /^كبيره?$/.test(phrase) ? 'big' : /^صغيره?$/.test(phrase) ? 'small' : sense.size, decade: DECADES[means]});
+    if (!sense) continue;
+    l.add(phrase, {...sense, ...sense.k === 'role' && sense.gender !== undefined && gender !== undefined ? {gender} : {}, arabic: true, hint: gender,
+      size: /^كبيره?$/.test(phrase) ? 'big' : /^صغيره?$/.test(phrase) ? 'small' : sense.size, decade: DECADES[means]});
+  }
+  // "استاذ" is a man; the woman of the same trade is an "استاذه".
+  for (const {phrase, means, gender} of ARABIC) {
+    const sense = gender === 1 && l.meaning(means);
+    if (sense?.k === 'role') l.add(phrase.replace(/ |$/, 'ه$&'), {...sense, gender: sense.gender === undefined ? undefined : 0, arabic: true, hint: 0});
   }
   for (const word of Object.keys(NUMBERS)) l.add(word, {k: 'skip'});
   return l;
