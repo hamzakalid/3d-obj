@@ -1,4 +1,5 @@
 // The menu and its pages.
+import {shell} from '../../core/shell.js';
 import {choice, h, icon, iconButton, slider, tick} from '../parts.js';
 import {WEATHER} from '../settings.js';
 import {clockText, CONTROLS, LANGS, lang, PAD, rtl, t, TOUCH} from '../words.js';
@@ -37,7 +38,7 @@ export function menuPanel(ui, {page = null} = {}) {
     h('button.button.enamel', {type: 'button', onclick: frame.close}, t('goOn')),
     h('div.entries',
       entry('person', t('change'), () => { frame.close(); ui.change(); }), entry('map', t('map'), () => ui.open('map'), 'M'), entry('photo', t('photo'), () => { frame.close(); ui.photo(); }, 'P'), entry('wave', t('gestures'), () => ui.open('gestures'), 'Q'),
-      entry('people', t('whoHere'), () => ui.open('who')), entry('link', t('invite'), () => ui.open('invite')),
+      entry('people', t('whoHere'), () => ui.open('who')), !shell && entry('link', t('invite'), () => ui.open('invite')), // the app has no address to pass on
       entry('sliders', t('settings'), () => show('settings')), entry('keys', t('controls'), () => show('controls')),
       city.play.free && entry('here', t('stuck'), () => { frame.close(); city.play.free(); }), entry('thanks', t('credits'), () => show('credits')),
       SOURCE && h('a.entry', {href: SOURCE, target: '_blank', rel: 'noopener'}, icon('link'), h('span', t('source'))))

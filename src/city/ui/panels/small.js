@@ -1,4 +1,5 @@
 // Gestures, and who else is here.
+import {shell} from '../../core/shell.js';
 import {GESTURES} from '../../play/gestures.js';
 import {h, iconButton} from '../parts.js';
 import {said, t} from '../words.js';
@@ -33,7 +34,7 @@ export function whoPanel(ui) {
     }));
     if (key) list.querySelector(`[data-key='${CSS.escape(key)}']`)?.focus();
   };
-  body.append(line, list, h('button.button.wide', {type: 'button', onclick: () => ui.open('invite')}, t('invite'))); fill();
+  body.append(line, list, shell ? '' : h('button.button.wide', {type: 'button', onclick: () => ui.open('invite')}, t('invite'))); fill();
   const stops = ['join', 'leave', 'line'].map(name => party?.on(name, fill));
   return {node, gone: () => stops.forEach(stop => stop?.())};
 }

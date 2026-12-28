@@ -1,4 +1,4 @@
-// The game of the town: `npm run city` to work on it, `npm run city:build` for the finished page in dist-city/.
+// The game of the town: `npm run city` to work on it, `npm run city:build` for the finished page in dist-city/, `npm run app:build` for the files of the Android app in dist-app/ (android/).
 import {readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gunzipSync, gzipSync} from 'node:zlib';
@@ -6,11 +6,13 @@ import {defineConfig} from 'vite';
 import {Brain} from './server/brain.mjs';
 import app, {fewerFiles} from './vite.config.js';
 
+const APP = process.env.FOR_APP === '1'; // everything comes along and nothing is fetched: no file is made smaller
+
 export default defineConfig({
   ...app,
   cacheDir: process.env.CITY_CACHE ?? 'node_modules/.vite-city', // several can work at once, each with its own
   plugins: [{name: 'city-page', apply: 'build', writeBundle: ({dir}) => finish(dir)}, {name: 'boss-brain', apply: 'serve', configureServer: ({middlewares}) => { const brain = Brain.fromEnv(); middlewares.use((request, response, next) => brain.handle(request, response).then(done => done || next(), next)); }}],
-  build: {...app.build, outDir: 'dist-city', emptyOutDir: true, rollupOptions: {input: 'city.html'}}
+  build: {...app.build, outDir: APP ? 'dist-app' : 'dist-city', emptyOutDir: true, rollupOptions: {input: 'city.html'}}
 });
 
 /** The page is index.html; what only the studio shows stays out. */
@@ -18,7 +20,7 @@ function finish(dir) {
   renameSync(join(dir, 'city.html'), join(dir, 'index.html'));
   for (const name of ['data/thumbs', 'lineup']) rmSync(join(dir, name), {recursive: true, force: true});
   fewerFiles(join(dir, 'data'));
-  coarser(join(dir, 'data/body.pak'), {body: 2e-5, faceA: 5e-6});
+  if (!APP) coarser(join(dir, 'data/body.pak'), {body: 2e-5, faceA: 5e-6});
   const count = at => readdirSync(at, {withFileTypes: true}).reduce((sum, e) => { const path = join(at, e.name); if (!e.isDirectory()) return [sum[0] + 1, sum[1] + statSync(path).size]; const [n, size] = count(path); return [sum[0] + n, sum[1] + size]; }, [0, 0]);
   const [files, bytes] = count(dir);
   console.log(`${files} files, ${(bytes / 1e6).toFixed(1)} MB`);

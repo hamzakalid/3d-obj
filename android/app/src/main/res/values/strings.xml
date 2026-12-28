@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Anytown</string>
+    <string name="again">Press Back once more to leave</string>
+    <string name="old_title">Android System WebView is too old</string>
+    <string name="old">The game is drawn by the app “Android System WebView” of your phone. Please update it, then start the game again.</string>
+    <string name="update">Update</string>
+    <string name="anyway">Try it like this</string>
+    <string name="lighter">The phone ran out of memory. The game starts again with a simpler picture.</string>
+</resources>

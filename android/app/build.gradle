@@ -1,0 +1,31 @@
+// The game as an app for Android: `npm run app:build` first, then `gradle -p android assembleRelease`.
+// Signed with the key in ANYTOWN_KEY (a keystore; password in ANYTOWN_KEY_PASSWORD, alias "anytown"); without one, with the debug key of this computer.
+// Phones take an update only when it carries the same key as the app that is already there.
+plugins { id 'com.android.application' }
+
+def key = System.getenv('ANYTOWN_KEY'), files = rootProject.file('../dist-app')
+
+android {
+    namespace = 'city.anytown'
+    compileSdk = 36
+    buildToolsVersion = '36.1.0'
+    defaultConfig {
+        applicationId = 'city.anytown.game'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+    }
+    signingConfigs {
+        own { if (key) { storeFile = file(key); storePassword = System.getenv('ANYTOWN_KEY_PASSWORD'); keyAlias = 'anytown'; keyPassword = System.getenv('ANYTOWN_KEY_PASSWORD') } }
+    }
+    buildTypes { release { minifyEnabled = false; signingConfig = key ? signingConfigs.own : signingConfigs.debug } }
+    sourceSets { main { assets.srcDirs = [files] } }
+    // The finished page as it is, file by file. What is packed already is not packed again: it opens faster.
+    androidResources { noCompress += ['pak', 'paks', 'webp', 'woff2']; ignoreAssetsPattern = '' }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+}
+
+tasks.named('preBuild') { doFirst { if (!new File(files, 'index.html').exists()) throw new GradleException('No dist-app/: run "npm run app:build" first.') } }
+
+dependencies { testImplementation 'junit:junit:4.13.2' }

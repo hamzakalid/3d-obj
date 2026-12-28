@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أيّ مدينة</string>
+    <string name="again">اضغط رجوع مرة أخرى للخروج</string>
+    <string name="old_title">تطبيق Android System WebView قديم</string>
+    <string name="old">يرسم اللعبةَ تطبيقُ «Android System WebView» في هاتفك. حدّثه من فضلك ثم شغّل اللعبة من جديد.</string>
+    <string name="update">تحديث</string>
+    <string name="anyway">جرّبها هكذا</string>
+    <string name="lighter">نفدت ذاكرة الهاتف. تبدأ اللعبة من جديد بصورة أبسط.</string>
+</resources>

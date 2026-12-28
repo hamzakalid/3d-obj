@@ -127,6 +127,22 @@ nothing and still understands offers. As a page of claude.ai the game cannot rea
 His life is kept in the browser in which the game runs. He lives while the city is open in a window that can be seen; the admin's page shows him live from another window
 of the same browser, and keeps calls for him while he is away. Other players do not see him: everybody has their own.
 
+## Anytown as an app for Android
+
+`android/` puts the finished game into an APK: all files as they are, no permission, no internet needed. It takes the Android SDK (platform 36, build tools 36.1.0; `ANDROID_HOME` says where) and Gradle 8.14 or newer.
+
+```bash
+npm run app:build
+```
+
+```bash
+gradle -p android testReleaseUnitTest assembleRelease
+```
+
+The APK is then in `android/app/build/outputs/apk/release/`. It is signed with the key in `ANYTOWN_KEY` (a keystore with the alias `anytown`, its password in `ANYTOWN_KEY_PASSWORD`), or with the debug key of the computer when there is none. Keep that key, and keep it out of the repository: phones take an update only with the same one.
+
+In the app the picture has every pixel of the screen (up to 4.5 million), photos go to the gallery, and the phone's Back button closes what is open. There are no other players in it: that needs a server. Android 8 or newer, with an up-to-date Android System WebView.
+
 ## How it is built
 
 ```

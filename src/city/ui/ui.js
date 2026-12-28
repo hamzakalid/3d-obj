@@ -115,6 +115,12 @@ export class Ui {
     this.begin({who: i >= 0 ? {i} : code ? {code} : null, inside: true});
   }
 
+  /** The Back button of a phone, asked by the app: closes what is open and says whether there was anything. */
+  back() {
+    if (this.panel) this.panel.node.close(); else if (this.chat.open) this.chat.close(); else if (this.inside && this.city.play.state === 'photo') this.photo(); else return false;
+    return true;
+  }
+
   // Windows
 
   open(name, detail) {

@@ -2,17 +2,17 @@
 import * as THREE from 'three/webgpu';
 import {Clock} from './core/clock.js';
 import {Events} from './core/events.js';
-import {below, cardName, guessLevel, LEAST, LEVELS, Pace, ratioFor} from './core/level.js';
+import {below, cardName, guessLevel, LEAST, LEVELS, Pace, ratioFor, sharp} from './core/level.js';
 import {Seats} from './core/seats.js';
 import {Solids} from './core/solids.js';
 import {Wardrobe} from './core/wardrobe.js';
 import {makePlan} from './plan/plan.js';
 
 export class City extends Events {
-  /** data, files: where the people's and the city's own files are. gl: 'webgpu' to try WebGPU; WebGL 2 is what everything was tested with. level: 'low' | 'middle' | 'high' | null for a guess. */
-  constructor(canvas, {data = './data/', files = './city/', gl = null, level = null, hour = null} = {}) {
+  /** data, files: where the people's and the city's own files are. gl: 'webgpu' to try WebGPU; WebGL 2 is what everything was tested with. level: 'low' | 'middle' | 'high' | null for a guess. app: inside the app for phones. */
+  constructor(canvas, {data = './data/', files = './city/', gl = null, level = null, hour = null, app = false} = {}) {
     super();
-    Object.assign(this, {canvas, data: new URL(data, document.baseURI).href, files: new URL(files, document.baseURI).href, gl, parts: [], running: false, chosen: Boolean(level), broken: new Set(), fine: 1, steps: []}); // steps: what coarser() took away
+    Object.assign(this, {canvas, app, data: new URL(data, document.baseURI).href, files: new URL(files, document.baseURI).href, gl, parts: [], running: false, chosen: Boolean(level), broken: new Set(), fine: 1, steps: []}); // steps: what coarser() took away
     this.plan = makePlan(1);
     this.clock = new Clock();
     this.clock.fixed = hour;
@@ -29,7 +29,7 @@ export class City extends Events {
     const {canvas} = this, renderer = this.renderer = new THREE.WebGPURenderer({canvas, antialias: false, forceWebGL: this.gl !== 'webgpu', powerPreference: 'high-performance'});
     await renderer.init();
     this.webgpu = Boolean(renderer.backend.isWebGPUBackend);
-    this.level = LEVELS[this.wanted ?? guessLevel({card: this.webgpu ? '' : cardName(renderer.backend.gl)})];
+    this.level = LEVELS[this.wanted ?? guessLevel({app: this.app, card: this.webgpu ? '' : cardName(renderer.backend.gl)})];
     this.library.suit(this.level);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -42,7 +42,7 @@ export class City extends Events {
 
   fit() {
     const {canvas, renderer, camera, level} = this, w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
-    renderer.setPixelRatio(ratioFor(level, w, h, devicePixelRatio) * this.fine);
+    renderer.setPixelRatio(ratioFor(this.app ? sharp(level) : level, w, h, devicePixelRatio) * this.fine);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();

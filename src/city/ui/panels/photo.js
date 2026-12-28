@@ -1,4 +1,5 @@
 // The camera: a bar with the few things that matter, and the finished print with a way to keep it.
+import {shell, toBase64} from '../../core/shell.js';
 import {GESTURES} from '../../play/gestures.js';
 import {h, icon, iconButton, slider, tick} from '../parts.js';
 import {clockText, said, t} from '../words.js';
@@ -29,7 +30,9 @@ export function photoBar(ui) {
 export function printPanel(ui, {blob, place, name}) {
   const url = URL.createObjectURL(blob), at = place && said({en: place.name, ar: place.arabic}), {node, body, close} = sheet({title: at ? t('photoOf', at) : t('yourPhoto'), kind: 'print'}), told = h('p.small', {role: 'status'});
   const save = h('button.button.enamel', {type: 'button', onclick: async () => {
-    const own = await keeping(), filename = name ?? 'anytown.png';
+    const filename = name ?? 'anytown.png';
+    if (shell) { told.textContent = t(shell.save(filename, await toBase64(blob)) ? 'savedGallery' : 'savedNowhere'); return; }
+    const own = await keeping();
     if (own) {
       try { await own.save({filename, data: blob}); told.textContent = t('savedPhoto'); } catch (error) { console.warn(error); told.textContent = t(error?.code === 'declined' ? 'saveNot' : 'savePress'); }
       return;

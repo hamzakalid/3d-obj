@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The three houses of the page's own icon (city.html), in the middle that no phone cuts off. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="2.4" android:scaleY="2.4" android:translateX="15.6" android:translateY="15.6">
+        <path android:fillColor="#FFFFFF" android:pathData="M7,25V13l5,-3v15zM13.5,25V7L19,9.5V25zM20.5,25V14l4.5,2v9z" />
+    </group>
+</vector>

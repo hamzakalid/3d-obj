@@ -18,15 +18,22 @@ export function cardName(gl) { const info = gl?.getExtension('WEBGL_debug_render
 const WEAK = /swiftshader|llvmpipe|softpipe|software|basic render|\bU?HD Graphics|Iris(\(\w+\))? (Plus|Pro|Graphics)|\bGT \d{3}\b|GeForce (8|9)\d{3}\b|\bG?T?X?9[1-4]0M|\bMX[1-3]\d\d\b|\bR[2-7] Graphics|Radeon HD|Adreno|Mali|PowerVR/i;
 const STRONG = /\bRTX (A[2-9]\d{3}|[2-9]0[6-9]0)|\bGTX 10[78]0|\bRX (5[67]|[6-9][6-9]|[6-9]0[6-9])\d{1,2}\b|Apple M\d+ (Pro|Max|Ultra)/i;
 
-/** A first guess, before anything was drawn. Browsers that do not tell the memory have enough. */
-export function guessLevel({card = '', touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8} = {}) {
+/**
+ * A first guess, before anything was drawn. Browsers that do not tell the memory have enough.
+ * app: inside the app for phones, which brings all files along: phones with enough memory start with the full pictures, and go down by themselves when they are too slow.
+ */
+export function guessLevel({card = '', app = false, touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8} = {}) {
   const strong = STRONG.test(card);
+  if (app) return memory >= 8 ? 'middle' : 'low';
   if (touch || memory <= 4 || cores <= 4 && !strong || WEAK.test(card)) return 'low';
   return strong && cores >= 8 && memory >= 8 ? 'high' : 'middle';
 }
 
 /** Pixels of the finished picture for one of the page, on a page of w x h. A phone with three gets nearly all of them, a wall of four thousand does not. */
 export const ratioFor = ({ratio, pixels}, w, h, screen = 1) => Math.min(screen, ratio, Math.sqrt(pixels / (w * h)));
+
+/** A level for a small screen with many pixels, looked at from near: it gets them all, up to 4.5 million. The simplest level stays as it is. */
+export const sharp = level => (level.id === 'low' ? level : {...level, ratio: 4, pixels: Math.max(level.pixels, 4.5e6)});
 
 const FAIR = 40, LEAST = 27; // pictures a second below which fewer pixels are tried, and below which everything is made simpler
 
