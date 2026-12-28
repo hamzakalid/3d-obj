@@ -58,7 +58,7 @@ export class Effects {
   /** Smoke out of a bonnet that has had too much. */
   fume(car, dt) {
     const bad = car.harm.all, m = car.matrix.elements, f = car.long / 2 - .5, a = any(-.4, .4);
-    if (Math.random() < (3 + bad * 9) * this.most.much * dt) this.puffs.add({x: m[0] * a + m[8] * f + m[12], y: m[13] + car.high * .62, z: m[2] * a + m[10] * f + m[14], vx: car.dx * car.speed * .5, vy: any(.7, 1.2), vz: car.dz * car.speed * .5, size: any(.22, .4), grows: any(.7, 1.2), life: any(1.5, 2.8), dense: .22 + bad * .2, rises: .5, color: bad > .8 ? SOOT : GREY});
+    if (Math.random() < (4 + bad * 12) * Math.max(.6, this.most.much) * dt) this.puffs.add({x: m[0] * a + m[8] * f + m[12], y: m[13] + car.high * .62, z: m[2] * a + m[10] * f + m[14], vx: car.dx * car.speed * .5, vy: any(.7, 1.2), vz: car.dz * car.speed * .5, size: any(.3, .5), grows: any(.8, 1.3), life: any(1.6, 2.8), dense: .34 + bad * .28, rises: .5, color: bad > .8 ? SOOT : GREY});
   }
 
   /** Brake lights, indicators, lamps for reversing and head lights, as they shine into the eye. */
