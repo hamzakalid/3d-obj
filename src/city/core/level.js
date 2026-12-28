@@ -9,10 +9,13 @@ export const LEVELS = {
 };
 const ORDER = ['low', 'middle', 'high'];
 
+/** What the graphics card calls itself; some browsers do not tell. */
+export function cardName(gl) { const info = gl?.getExtension('WEBGL_debug_renderer_info'); return String(gl?.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''); }
+
 /** A first guess, before anything was drawn. */
-export function guessLevel({webgpu, touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8} = {}) {
-  if (touch || memory <= 4 || cores <= 4) return 'low';
-  return webgpu && cores >= 10 && memory >= 8 ? 'high' : 'middle';
+export function guessLevel({card = '', touch = matchMedia('(pointer: coarse)').matches, cores = navigator.hardwareConcurrency ?? 4, memory = navigator.deviceMemory ?? 8} = {}) {
+  if (touch || memory <= 4 || cores <= 4 || /swiftshader|llvmpipe|software|basic render|\bU?HD Graphics/i.test(card)) return 'low';
+  return cores >= 8 && memory >= 8 && /\bRTX\b|\bRX [5-9]\d{3}|Apple M\d+ (Pro|Max|Ultra)/i.test(card) ? 'high' : 'middle';
 }
 
 /** Watches how long pictures take. tell(change): 'finer' | 'coarser', at most every few seconds. */

@@ -3,13 +3,13 @@ import * as THREE from 'three/webgpu';
 import {Library} from '../engine/library.js';
 import {Clock} from './core/clock.js';
 import {Events} from './core/events.js';
-import {below, guessLevel, LEVELS, Pace} from './core/level.js';
+import {below, cardName, guessLevel, LEVELS, Pace} from './core/level.js';
 import {Seats} from './core/seats.js';
 import {Solids} from './core/solids.js';
 import {makePlan} from './plan/plan.js';
 
 export class City extends Events {
-  /** data, files: where the people's and the city's own files are. gl: 'webgl' to go without WebGPU. level: 'low' | 'middle' | 'high' | null for a guess. */
+  /** data, files: where the people's and the city's own files are. gl: 'webgpu' to try WebGPU; WebGL 2 is what everything was tested with. level: 'low' | 'middle' | 'high' | null for a guess. */
   constructor(canvas, {data = './data/', files = './city/', gl = null, level = null, hour = null} = {}) {
     super();
     Object.assign(this, {canvas, data: new URL(data, document.baseURI).href, files: new URL(files, document.baseURI).href, gl, parts: [], running: false, chosen: Boolean(level), broken: new Set()});
@@ -24,12 +24,12 @@ export class City extends Events {
     this.wanted = level;
   }
 
-  /** Starts the graphics. Throws when the browser has neither WebGPU nor WebGL 2. */
+  /** Starts the graphics. Throws when the browser has no WebGL 2. */
   async open() {
-    const {canvas} = this, renderer = this.renderer = new THREE.WebGPURenderer({canvas, antialias: false, forceWebGL: this.gl === 'webgl', powerPreference: 'high-performance'});
+    const {canvas} = this, renderer = this.renderer = new THREE.WebGPURenderer({canvas, antialias: false, forceWebGL: this.gl !== 'webgpu', powerPreference: 'high-performance'});
     await renderer.init();
     this.webgpu = Boolean(renderer.backend.isWebGPUBackend);
-    this.level = LEVELS[this.wanted ?? guessLevel(this)];
+    this.level = LEVELS[this.wanted ?? guessLevel({card: this.webgpu ? '' : cardName(renderer.backend.gl)})];
     this.library.skinSize = this.level.skins;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;

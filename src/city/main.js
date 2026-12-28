@@ -1,5 +1,5 @@
 // The page of the game: brings the parts up in the order in which somebody needs them.
-//   ?level=low|middle|high  ?gl=webgl  ?hour=14  ?server=ws://...  ?parts=play,people,world (only these)  ?walk (straight into the town)  ?who=words  ?at=x,z,heading
+//   ?level=low|middle|high  ?gl=webgpu  ?hour=14  ?server=ws://...  ?parts=play,people,world (only these)  ?walk (straight into the town)  ?who=words  ?at=x,z,heading
 import {City} from './city.js';
 import {Settings} from './ui/settings.js';
 
