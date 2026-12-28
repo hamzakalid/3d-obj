@@ -8,7 +8,7 @@ const KINDS = ['near', 'far', 'eyes'], AWAY = {near: 1, far: 1.8, eyes: 1}, EYES
 const WHISKERS = [[.2, .7], [-.2, .7], [.45, .35], [-.45, .35]]; // directions beside the camera that already count a little: it comes nearer before a corner is in the way
 const SOON = .16; // seconds: where the hand will have turned the camera by then counts, too
 const BODY = [[.55, .55], [1.5, .7]], CAR = [[.8, 1.5]]; // round things that stand for them: height and radius
-const THICK = .19, UNSEEN = 5; // the camera is a ball of that radius, a little wider than what it shows right before it; the layer of things that only throw a shadow
+const THICK = .19, THIN = .125, UNSEEN = 5; // the camera is a ball of that radius, and at the very least of that one, as wide as what it shows right before it; the layer of things that only throw a shadow
 const LEAST = .06, WALL = .9, POLE = .36, HIDDEN = .5; // metres: how near it comes with the back to a wall, and across: walls stop the camera at once, trunks when they hide somebody for that many seconds, poles never
 const IN = 16, OUT = 3.2, HOLD = .22; // how quickly it comes nearer and goes back, and for how many seconds the way has to be free before that
 const ROPE = .04, TRAIL = 18, LEAD = .2, FALL = 1.2; // metres somebody moves before the camera does; how closely it follows; seconds it sees ahead of whoever walks across the picture; metres it may be above whoever falls
@@ -69,12 +69,12 @@ export class View {
     const c = Math.cos(this.around), n = Math.sin(this.around), mid = this.trail(at, frame, dt, first), chest = {x: at.x, y: this.y + .9, z: at.z}, high = f.high + AIM.high * aim, lid = high > 1 ? solids.ray(chest, {...chest, y: this.y + high + .25}) : 1;
     const under = lid < 1 ? .65 + (high - .65) * lid : high, over = {x: at.x, y: this.y + Math.min(under + .12, go('tall', under)), z: at.z};
     // Over the shoulder, softly behind them and a little ahead of where they go, unless a wall is there.
-    const aside = (f.side + AIM.side * aim * (f.side > .02 ? 1 : 0)) * hand, beside = {x: mid.x - c * aside, y: over.y, z: mid.z + n * aside}, room = Math.hypot(beside.x - over.x, beside.z - over.z) > .02 ? sweep(solids, over, beside, THICK + .03, walls) : 1;
-    this.side = Math.min(room, go('room', room, room < s.room.value ? 14 : 4));
+    const aside = (f.side + AIM.side * aim * (f.side > .02 ? 1 : 0)) * hand, beside = {x: mid.x - c * aside, y: over.y, z: mid.z + n * aside}, out = Math.hypot(beside.x - over.x, beside.z - over.z) > .02, room = out ? sweep(solids, over, beside, THICK + .05, walls) : 1;
+    this.side = Math.min(room < 1 ? sweep(solids, over, beside, THIN, walls) : 1, go('room', room, room < s.room.value ? 14 : 4));
     eye.x = mix(over.x, beside.x, this.side); eye.y = over.y; eye.z = mix(over.z, beside.z, this.side);
 
     const far = f.far * go('near', this.near) * mix(1, AIM.far, aim), sea = Math.max(plan.sea, plan.land.toLake(at.x, at.z) > -9 ? plan.land.lakeLevel : -Infinity) + .3, sinks = Math.sin(this.up) < 0 ? Math.max(0, (eye.y - sea) / (-Math.sin(this.up) * far)) : 1;
-    const hard = Math.max(LEAST, Math.min(1, sinks, sweep(solids, eye, this.to(far, 0, 0), THICK, walls)) * far), soon = clamp(this.rate * SOON, -.9, .9);
+    const to = this.to(far, 0, 0), free = sweep(solids, eye, to, THICK, walls), hard = Math.max(LEAST, Math.min(1, sinks, free * far < .4 ? Math.max(free, sweep(solids, eye, to, THIN, walls)) : free) * far), soon = clamp(this.rate * SOON, -.9, .9);
     let goal = hard; // nearer already for corners beside the way, and for leaves and people in it
     for (const [a, w] of WHISKERS) goal = Math.min(goal, mix(far, this.ray(far, a, 0) * far, w));
     if (Math.abs(soon) > .05) goal = Math.min(goal, this.ray(far, soon, 0) * far);
@@ -95,13 +95,13 @@ export class View {
     const v = wrap(heading - was) / dt, off = (wrap(this.around - was) + v / k) * Math.exp(-k * dt) - v / k, by = wrap(heading + off - this.around);
     this.around += clamp(by, -most * dt, most * dt);
   }
-  /** The point the camera goes with: on a short rope, then softly after them, and ahead of them when they cross the picture. */
+  /** The point the camera goes with: on a short rope, then softly after them, and ahead of them when they cross the picture. Without `lag` it is with them all the time, but a car that hits something does not stop the camera as hard as itself. */
   trail(at, {lag = 0, speed = null}, dt, first) {
     const {springs: s, rope} = this, dx = at.x - rope.x, dz = at.z - rope.z, far = Math.hypot(dx, dz);
     if (first || far > 2.5) { Object.assign(rope, {x: at.x, z: at.z}); for (const n of ['x', 'z']) s[n].set(at[n]); s.aheadX.set(0); s.aheadZ.set(0); return at; }
     if (far > ROPE) { rope.x += dx * (1 - ROPE / far); rope.z += dz * (1 - ROPE / far); }
-    const much = s.lag.to(lag, dt), x = s.x.to(rope.x, dt), z = s.z.to(rope.z, dt), c = Math.cos(this.around), n = Math.sin(this.around), side = speed ? clamp((speed.x * -c + speed.z * n) * LEAD, -.8, .8) * lag : 0;
-    return {x: mix(at.x, x, much) + s.aheadX.to(-c * side, dt), z: mix(at.z, z, much) + s.aheadZ.to(n * side, dt)};
+    const much = s.lag.to(lag, dt), carry = (1 - much) * 2 / TRAIL, x = s.x.to(mix(at.x, rope.x, much), dt) + s.x.speed * carry, z = s.z.to(mix(at.z, rope.z, much), dt) + s.z.speed * carry, c = Math.cos(this.around), n = Math.sin(this.around), side = speed ? clamp((speed.x * -c + speed.z * n) * LEAD, -.8, .8) * lag : 0;
+    return {x: x + s.aheadX.to(-c * side, dt), z: z + s.aheadZ.to(n * side, dt)};
   }
   /** How many metres nearer than it would like to be: at once when something comes between, back slowly once the way has been free for a moment. */
   pull(goal, dt, first) {
