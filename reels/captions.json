@@ -1,37 +1,55 @@
-[
-  {
-    "day": 1,
-    "film": "ep1.mp4",
-    "caption": "This person was typed. A few words in, a 3D person out. Day 1 of 7: one feature of Anybody a day. Open source. #characterdesign #gamedev #opensource"
-  },
-  {
-    "day": 2,
-    "film": "ep2.mp4",
-    "caption": "Same words, six people. Ask again for six new ones. Day 2 of 7 of Anybody, the open source 3D person maker. #3d #characterdesign #gamedev #opensource"
-  },
-  {
-    "day": 3,
-    "film": "ep3.mp4",
-    "caption": "One face, 66 sliders, 39 feelings. Day 3 of 7 of Anybody, the open source 3D person maker. #3d #characterdesign #facerig #gamedev #opensource"
-  },
-  {
-    "day": 4,
-    "film": "ep4.mp4",
-    "caption": "133 movements, zero keyframes. Pick one and your person does it. Day 4 of 7 of Anybody. Open source. #3d #animation #gamedev #opensource"
-  },
-  {
-    "day": 5,
-    "film": "ep5.mp4",
-    "caption": "15 papers, 6 lights, one studio in your browser. Day 5 of 7 of Anybody, the open source 3D person maker. #3d #lighting #characterdesign #opensource"
-  },
-  {
-    "day": 6,
-    "film": "ep6.mp4",
-    "caption": "Make once, use anywhere: files for Unity, Unreal, Godot, Blender, the web, VRM and USDZ. Day 6 of 7 of Anybody. Open source. #gamedev #3d #opensource"
-  },
-  {
-    "day": 7,
-    "film": "ep7.mp4",
-    "caption": "اكتبها بالعربية. Write it in Arabic, mix languages, even misspell it. Day 7 of 7 of Anybody. Open source. #3d #عربي #characterdesign #opensource"
-  }
-]
+{
+  "repo": "github.com/hamzakalid/3d-obj",
+  "time": "17:00 UTC every day: 8 PM in Riyadh, 6 PM in Berlin, noon in New York, 9 AM in Los Angeles",
+  "films": [
+    {
+      "day": 1,
+      "film": "ep1.mp4",
+      "when": "2026-12-30T17:00Z",
+      "title": "This 3D character was typed, not modelled. Day 1 of 7 of Anybody, open source: github.com/hamzakalid/3d-obj #3dcharacter #gamedev #opensource",
+      "description": "This 3D character was typed, not modelled. Anybody is a text to 3D character maker: write a few words and a dressed, moving person stands in a photo studio, in one web page with nothing to install. Day 1 of 7, one feature a day.\nOpen source: github.com/hamzakalid/3d-obj\n#3dcharacter #charactercreator #gamedev #opensource"
+    },
+    {
+      "day": 2,
+      "film": "ep2.mp4",
+      "when": "2026-12-31T17:00Z",
+      "title": "Same words, six different 3D characters. Ask again for six more. Open source: github.com/hamzakalid/3d-obj #3dcharacter #gamedev #opensource",
+      "description": "Same words, six different 3D characters. Type a description once and Anybody gives you six people to choose from. Ask again and you get six new ones. Day 2 of 7.\nOpen source: github.com/hamzakalid/3d-obj\n#3dcharacter #characterdesign #gamedev #opensource"
+    },
+    {
+      "day": 3,
+      "film": "ep3.mp4",
+      "when": "2027-01-01T17:00Z",
+      "title": "One 3D face, 66 sliders, 39 feelings. Day 3 of 7 of Anybody, open source: github.com/hamzakalid/3d-obj #3dcharacter #characterdesign #opensource",
+      "description": "One 3D face, 66 sliders and 39 feelings. Shape the nose, jaw, eyes and lips, then make your character happy, surprised, shy or proud. Day 3 of 7 of Anybody.\nOpen source: github.com/hamzakalid/3d-obj\n#3dcharacter #facerig #characterdesign #opensource"
+    },
+    {
+      "day": 4,
+      "film": "ep4.mp4",
+      "when": "2027-01-02T17:00Z",
+      "title": "133 movements, zero keyframes. Pick one and your 3D character does it. Open source: github.com/hamzakalid/3d-obj #3danimation #gamedev #opensource",
+      "description": "133 movements and zero keyframes. Pick a backflip, a dance or a sword combo and your 3D character does it, at any speed from quarter speed to double. Day 4 of 7 of Anybody.\nOpen source: github.com/hamzakalid/3d-obj\n#3danimation #3dcharacter #gamedev #opensource"
+    },
+    {
+      "day": 5,
+      "film": "ep5.mp4",
+      "when": "2027-01-03T17:00Z",
+      "title": "15 paper backdrops and 6 lights for your 3D character, in the browser. Open source: github.com/hamzakalid/3d-obj #3dcharacter #lighting #opensource",
+      "description": "A photo studio for your 3D character, in the browser: 15 paper backdrops and 6 lights, from soft and window light to sunset, moonlight, a spotlight and a party. Day 5 of 7 of Anybody.\nOpen source: github.com/hamzakalid/3d-obj\n#3dcharacter #lighting #characterdesign #opensource"
+    },
+    {
+      "day": 6,
+      "film": "ep6.mp4",
+      "when": "2027-01-04T17:00Z",
+      "title": "Make a 3D character once: files made for Unity, Unreal, Godot, Blender, VRM, USDZ. Open source: github.com/hamzakalid/3d-obj #gamedev #unity #blender",
+      "description": "Make a 3D character once, use it anywhere. Anybody writes files made for Unity and Unreal (FBX), Godot, Blender and the web (GLB), avatar apps (VRM), iPhone and iPad (USDZ), or a plain picture (PNG). Day 6 of 7.\nOpen source: github.com/hamzakalid/3d-obj\n#gamedev #unity #unrealengine #blender #opensource"
+    },
+    {
+      "day": 7,
+      "film": "ep7.mp4",
+      "when": "2027-01-05T17:00Z",
+      "title": "اكتبها بالعربية. Type a 3D character in Arabic, mix languages, even misspell it. Open source: github.com/hamzakalid/3d-obj #3d #عربي #opensource",
+      "description": "اكتبها بالعربية: صف شخصًا بكلمات قليلة واحصل على شخصية ثلاثية الأبعاد.\nDescribe your 3D character in Arabic, mix Arabic and English in one sentence, or misspell it: Anybody still understands. Day 7 of 7.\nمفتوح المصدر / Open source: github.com/hamzakalid/3d-obj\n#3dcharacter #عربي #gamedev #opensource"
+    }
+  ]
+}

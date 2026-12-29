@@ -84,6 +84,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0c0d0e; }
 .facts { position: absolute; display: grid; gap: 14px; font: 700 54px/1.1 var(--display); font-variation-settings: 'wdth' 100, 'wght' 700; }
 .facts div { display: flex; align-items: center; gap: 22px; white-space: nowrap; }
 .tick { position: relative; width: 46px; height: 46px; flex: none; }
+.link { position: absolute; margin: 0; font: 700 42px/1.15 var(--text); white-space: nowrap; }
+.rule { position: absolute; height: 6px; border-radius: 3px; background: var(--pencil); transform-origin: 0 50%; }
 .band { left: 0; right: 0; height: 236px; padding: 0; }
 .band .small { position: absolute; left: 64px; top: 50px; font: 700 26px/1 var(--text); letter-spacing: .09em; text-transform: uppercase; color: #ff7a66; }
 .band .big { position: absolute; left: 64px; top: 92px; font: 800 74px/1 var(--display); font-variation-settings: 'wdth' 92, 'wght' 800; white-space: nowrap; }

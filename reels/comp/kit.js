@@ -168,7 +168,10 @@ export function film(on, {y, height, x = 0, width = W}) {
  * The last card, the same in every reel: the name, what it is, three facts, what comes tomorrow, and some of the
  * people of the app's first visit. Returns the second it ends.
  */
-export function endCard(reel, {at, day, of = 7, next, nextLabel = `Tomorrow · Day ${day + 1}`, follow = 'Follow for one feature a day', people = ['chef', 'reader', 'dancer', 'grandma'], beats = 7}) {
+/** Where the code lives. The last card of every film shows it, because a link in a TikTok caption cannot be pressed. */
+export const REPO = 'github.com/hamzakalid/3d-obj';
+
+export function endCard(reel, {at, day, of = 7, next, nextLabel = `Tomorrow · Day ${day + 1}`, follow = 'Follow for one feature a day', people = ['chef', 'reader', 'dancer', 'grandma'], link = REPO, beats = 8}) {
   const on = paper(reel, {color: '#efefeb', at});
   slate(reel, on, {day, of});
   const t = at + .3;
@@ -185,13 +188,20 @@ export function endCard(reel, {at, day, of = 7, next, nextLabel = `Tomorrow · D
     reel.show(row, when).from(row, {x: -50, o: 0}, when, .3, E.expo).cue('tick', when);
     pencil(reel, row.firstChild, {x: 0, y: 0, w: 46, h: 46}, {at: when + .08, dur: .22, kind: 'tick', pad: [0, 0], width: 8, sound: null});
   });
-  const band = film(on, {y: 830, height: 236});
+  const where = h('p.link', {style: {left: '132px', top: '808px'}}, link);
+  on.append(where);
+  reel.show(where, at + b(4.5)).from(where, {x: -50, o: 0}, at + b(4.5), .3, E.expo);
+  const under = boxOf(where, on);
+  const rule = h('b.rule', {style: {left: `${under.x}px`, top: `${under.y + under.h + 2}px`, width: `${under.w}px`}});
+  on.append(rule);
+  reel.show(rule, at + b(4.5) + .12).from(rule, {sx: 0}, at + b(4.5) + .12, .35, E.expo).cue('pencil', at + b(4.5) + .12, {dur: .35});
+  const band = film(on, {y: 892, height: 236});
   band.classList.add('band');
   band.append(h('div.small', nextLabel), h('div.big', next), h('div.follow', follow));
-  reel.from(band, {x: W}, at + b(4.5), .5, E.expo).show(band, at + b(4.5)).cue('whoosh', at + b(4.5), {dur: .4});
+  reel.from(band, {x: W}, at + b(5.5), .5, E.expo).show(band, at + b(5.5)).cue('whoosh', at + b(5.5), {dur: .4});
   const line = h('div.lineup.layer');
   on.append(line);
-  const metre = 296, feet = 1650;
+  const metre = 264, feet = 1650;
   people.forEach((id, i) => {
     const p = LINEUP.find(l => l.id === id), k = metre / p.metre, x = 150 + i * (W - 300) / (people.length - 1);
     const img = h('img', {src: `/${p.file}`, style: {left: `${x - p.foot[0] * k}px`, top: `${feet - p.foot[1] * k}px`, width: `${p.width * k}px`, height: `${p.height * k}px`}});

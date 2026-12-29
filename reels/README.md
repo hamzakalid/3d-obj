@@ -1,6 +1,6 @@
 # Reels
 
-Seven short films (1080 × 1920, 30 pictures a second, about 17 seconds each), one for every day of a week.
+Seven short films (1080 × 1920, 30 pictures a second, about 18 seconds each), one for every day of a week.
 Each shows one thing Anybody can do. The people in them are not drawn for the films: they are filmed in the
 app's own engine, from words read by the app's own reader, so a film cannot promise what the app does not do.
 
@@ -14,7 +14,9 @@ app's own engine, from words read by the app's own reader, so a film cannot prom
 | 6 | `ep6` | Take them anywhere: the files a person can leave as |
 | 7 | `ep7` | Write it in Arabic, in two languages at once, or spelt wrong |
 
-`captions.json` has the words to post with each film, each short enough for a TikTok caption (150 letters).
+`captions.json` has, for each film, the day and hour it goes out, a title short enough for TikTok's 150 letters,
+and a longer description. Each names the address of the code, as does the last card of every film (`REPO` in
+`comp/kit.js`): a link in a TikTok caption cannot be pressed, so people have to be able to read it.
 
 ## Making them
 
