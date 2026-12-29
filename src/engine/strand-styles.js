@@ -40,7 +40,7 @@ export const strandStyle = id => STRAND_STYLES.find(s => s.id === id);
 /** Whether this stage can draw strands: {ok, why}. `why` is ready to show to people. */
 export function supported(stage) {
   return stage?.webgpu ? {ok: true, why: null}
-    : {ok: false, why: 'These styles need WebGPU, which this browser does not offer. Recent versions of Chrome, Edge and Safari do.'};
+    : {ok: false, why: 'These styles need WebGPU, and WebGL is drawing here. Under Backdrop, Picture says why.'};
 }
 
 /**

@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {Gestures} from './gestures.js';
 import {SETUPS} from './lights.js';
-import {Pace} from './pace.js';
+import {fullRatio, Pace} from './pace.js';
 import {DEPTH, ROOM_DEPTH, StudioSet} from './set.js';
 import {ContactShadow, studioEnvironment} from './studio.js';
 import {FOV, SLOPE, View} from './view.js';
@@ -36,13 +36,14 @@ export function extentOf(points, pivot) {
 }
 
 export class Stage {
-  /** `transparent` leaves the background to the page behind the canvas. */
-  constructor(canvas, {forceWebGL = false, transparent = false} = {}) {
+  /** `transparent` leaves the background to the page behind the canvas. `fine`: as fullRatio() takes it. */
+  constructor(canvas, {forceWebGL = false, transparent = false, fine = false} = {}) {
     this.renderer = new THREE.WebGPURenderer({canvas, antialias: true, forceWebGL, alpha: transparent});
     this.renderer.shadowMap.enabled = true;
     // Keeps hues as chosen, so a picked skin tone or shirt colour is the one you see.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.transparent = transparent;
+    this.fine = fine;
     this.scene = new THREE.Scene();
     stages.set(this.scene, this);
     this.aloft = new Set(); // objects that never come near the floor
@@ -232,7 +233,7 @@ export class Stage {
     this.shut = !w || !h; // squeezed out of the window: nothing to see, and no size to work with
     if (this.shut) return;
     this.view.box = {w, h};
-    this.pace.full = Math.min(2, globalThis.devicePixelRatio || 1);
+    this.pace.full = fullRatio(w, h, globalThis.devicePixelRatio || 1, this.fine);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
     this.fit(w, h);
@@ -241,6 +242,18 @@ export class Stage {
 
   /** Pixels drawn per point of the screen. */
   get ratio() { return this.sharp ? this.pace.steps[0] : this.pace.ratio; }
+
+  /** Draws a fine picture from now on, or the usual one. */
+  refine(fine) {
+    this.fine = Boolean(fine);
+    this.resize();
+  }
+
+  /** The picture once it stands still: {width, height} in pixels, and whether a fine one would have more of them. */
+  get pixels() {
+    const {w, h} = this.view.box ?? {w: 0, h: 0}, device = globalThis.devicePixelRatio || 1, ratio = fullRatio(w, h, device, this.fine);
+    return {width: Math.floor(w * ratio), height: Math.floor(h * ratio), more: fullRatio(w, h, device, true) > fullRatio(w, h, device, false) + .01};
+  }
 
   /**
    * Draws what changed. `lively`: more will follow at once, so a slow machine draws fewer pixels;

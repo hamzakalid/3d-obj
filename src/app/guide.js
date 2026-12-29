@@ -11,7 +11,7 @@ export const STEPS = [
   {panel: 'hair', title: 'Choose the hair', text: 'Pick a style and give it a colour. Eyebrows, moustache and beard come further down.'},
   {panel: 'clothes', title: 'Dress them', text: 'Choose pieces by kind and give each a colour. A tap on the person opens what they wear. Under Yours you cut clothes of your own: shape, cloth, pockets, buttons, words.'},
   {panel: 'moves', title: 'Let them move', text: 'Choose a movement and watch it on the film. Under “Yours” you can bring one from a file, or make one with a camera.'},
-  {panel: 'backdrop', title: 'Set the scene', text: 'Hang a paper and choose the light. Then “Keep” them, or “Export” a picture, a character sheet or a 3D file.'}
+  {panel: 'backdrop', title: 'Set the scene', text: 'Hang a paper and choose the light; under “Picture” the same panel draws them finer. Then “Keep” them, or “Export” a picture, a character sheet or a 3D file.'}
 ];
 /** Where `panel` is on the way, or -1. */
 export const stepOf = panel => STEPS.findIndex(s => s.panel === panel);

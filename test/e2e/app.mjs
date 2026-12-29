@@ -458,6 +458,56 @@ try {
     await picture(page, '09-backdrop');
   });
 
+  await step('backdrop: a fine picture has more pixels, also after a reload, and the panel says what draws it', async () => {
+    const own = await open(1280, 800, {hash: `#p-${await packLink({text: 'a man', seed: 3, choices: {}, spec: {seed: 3, gender: 1}})}`});
+    inner.push(own.context());
+    await ready(own);
+    const backdrop = own.locator('.panel.backdrop'), drawn = backdrop.locator('.drawn');
+    const fine = drawn.getByRole('radio', {name: 'Fine'}), usual = drawn.getByRole('radio', {name: 'Usual'}), newer = drawn.getByRole('radio', {name: 'WebGPU'}), older = drawn.getByRole('radio', {name: 'WebGL'});
+    const wide = times => own.waitForFunction(k => { const c = document.querySelector('#person'); return Math.abs(c.width - Math.floor(c.clientWidth * k)) < 2; }, times, {timeout: PATIENCE});
+    await panel(own, 'Backdrop');
+    assert.ok(await usual.isChecked());
+    await wide(1);
+    await drawn.getByText(/^\d+ × \d+ pixels once it stands still\. Fine draws more of them/).waitFor();
+    await fine.check({force: true});
+    await wide(2);
+    const said = await drawn.locator('.note').first().textContent(), [, across] = said.match(/^(\d+) × \d+ pixels/);
+    assert.equal(Number(across), await own.evaluate(() => document.querySelector('#person').width), said);
+    assert.match(said, /asks more of the device/);
+    assert.deepEqual(await tooWide(own), []);
+    await picture(own, '09-picture');
+    // What draws: the newer way where this browser has it, and the older one for whoever asks; that takes a new start.
+    const again = drawn.getByRole('button', {name: 'Load again'});
+    assert.ok(await again.isHidden());
+    if (webgpu) {
+      assert.ok(await newer.isChecked());
+      await drawn.getByText(/^WebGPU is drawing/).waitFor();
+      await older.check({force: true});
+      await drawn.getByText('WebGL draws once the page has loaded again.').waitFor();
+      await Promise.all([own.waitForEvent('load', {timeout: PATIENCE}), again.click()]);
+      await ready(own);
+      await panel(own, 'Backdrop');
+      await drawn.getByText('WebGL is drawing, as you chose.').waitFor();
+      assert.ok(await older.isChecked());
+      await newer.check({force: true});
+      await Promise.all([own.waitForEvent('load', {timeout: PATIENCE}), again.click()]);
+      await ready(own);
+      await panel(own, 'Backdrop');
+      await drawn.getByText(/^WebGPU is drawing/).waitFor();
+    } else {
+      assert.ok(await older.isChecked());
+      assert.ok(await newer.isDisabled());
+      await drawn.getByText(/^WebGL is drawing/).waitFor();
+      await own.reload();
+      await ready(own);
+      await panel(own, 'Backdrop');
+    }
+    assert.ok(await fine.isChecked(), 'the choice is kept on this device');
+    await wide(2);
+    await usual.check({force: true});
+    await wide(1);
+  });
+
   if (webgpu) await step('hair: grows it strand by strand, and cuts it off again', async () => {
     await start();
     await panel(page, 'Hair');

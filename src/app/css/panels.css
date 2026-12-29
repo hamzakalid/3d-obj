@@ -97,6 +97,11 @@
 /* Backdrop: rolls of paper on two rods, and the person in every light */
 .backdrop legend { display: flex; justify-content: space-between; width: 100%; padding-bottom: 6px; }
 .backdrop legend .soft { font-weight: 400; }
+.drawn { gap: 6px; }
+.drawn .note { margin: -4px 0 6px; font-size: var(--t14); line-height: 1.4; text-wrap: pretty; }
+.drawn .button { align-self: flex-start; }
+.opt.off .mark { opacity: .45; }
+.opt.off input { cursor: default; }
 .rack { position: relative; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding-top: 8px; }
 .rack::before { content: ''; position: absolute; left: -6px; right: -6px; top: 12px; height: 4px; border-radius: 2px; background: var(--stand); }
 .rack .roll { position: relative; height: 82px; }

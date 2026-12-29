@@ -12,6 +12,7 @@ import {carryOver, findCode, isAmendment, taken} from './character.js';
 import {still} from './dom.js';
 import {frame} from './frame.js';
 import {Likeness} from './likeness.js';
+import {Picture} from './picture.js';
 import {newSeed, PersonReader} from './reader.js';
 import {codeWindow, remember} from './share.js';
 import {Store} from './store.js';
@@ -35,16 +36,18 @@ const loadBody = (library, tell) => load(`${library.base}body.pak`, async respon
 /**
  * Loads everything and resolves with the app. tell(share): how far it is, 0 .. 1.
  * first: a promise for whom to show first, {packed} or {text}, so that their things can be loaded meanwhile.
- * lost(): called when the graphics card stops answering, which happens on small devices while things are still coming in, too.
+ * lost(spared): called when the graphics card stops answering, which happens on small devices while things are still coming in, too.
+ * spared: a fine picture was being drawn, and will not be after the next start.
  * page: what the page has already: {say, theme, kept, people, credits, photo, home}.
  */
 export async function studio({canvas, first, lost, tell, page}) {
   const support = await graphicsSupport();
   if (!support) throw new Error('no 3D');
   const library = new Library(), viewer = new Viewer(canvas, library), store = new Store();
+  const picture = new Picture(support, {held: new URLSearchParams(location.search).get('gl') === 'webgl'});
   const body = library.once('body.pak', () => loadBody(library, tell));
-  const engine = viewer.init({forceWebGL: support === 'webgl' || new URLSearchParams(location.search).get('gl') === 'webgl'})
-    .then(() => { viewer.stage.renderer.onDeviceLost = lost; });
+  const engine = viewer.init({forceWebGL: picture.plain, fine: picture.fine})
+    .then(() => { picture.stage = viewer.stage; viewer.stage.renderer.onDeviceLost = () => lost(picture.spare()); });
   const lists = Promise.all([...['wear', 'hair', 'anim'].map(name => library.index(name)), ownMoves(), ownClothes()])
     .then(([wear, hair, anim, own, made]) => new PersonReader({wear, hair, anim}, LIGHTS.map(l => l.id), own, made));
   first.then(async who => {
@@ -57,7 +60,7 @@ export async function studio({canvas, first, lost, tell, page}) {
   reader.expressions = (await library.body()).meta.expressions;
   for (const about of reader.moves) if (about.picture) thumb.add('anim', about.id, about.picture);
   for (const item of reader.clothes) if (item.picture) thumb.add('wear', item.id, item.picture);
-  return new App({library, viewer, store, reader, thumb, ...page});
+  return new App({library, viewer, store, reader, thumb, picture, ...page});
 }
 
 class App {

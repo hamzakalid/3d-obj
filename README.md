@@ -49,6 +49,9 @@ behind it: a small reader turns your words into numbers, and your own computer d
   lag behind, swing and fold as they move, and silk does so more than denim. What you keep hangs under *Yours* on your device, fits
   every body, goes along in links and is saved in files like anything else in the wardrobe.
 - **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
+- **Choose how fine the picture is.** Under *Backdrop*, *Picture*, *Fine* draws every pixel the screen has, up to four for each point,
+  and twice as many as a plain screen shows, so that edges, hair and cloth come out sharper. *Drawn by* says whether WebGPU or WebGL draws,
+  and lets you choose; WebGPU is used wherever the browser offers it. Both choices are kept on the device.
 - **Keep them.** *Keep* hangs a print in *My people*, in your browser. *Copy link* puts everything about a person into a link;
   whoever opens it sees exactly the same person.
 - **Hand them on as a character sheet.** *Export*, *A picture*, *Character sheet* draws the person from the front, three-quarter, side and
@@ -133,6 +136,9 @@ spelling mistakes are repaired.
   the device, so they can look a little different on another one.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
+- Whether there is WebGPU is up to the browser: recent versions of Chrome, Edge and Safari have it, Chrome on Android from Android 12 on
+  and with most graphics chips. A page inside another app may not get it; the same page in the browser itself usually does. A fine picture
+  is limited to 4096 pixels along its longer side and 9 million in all, and while something moves a slow device still draws fewer.
 - The first visit loads about 14 MB, each new person about 1 to 2 MB more, and the first photo 20 to 30 MB once. All data together is about 100 MB.
 
 ## Export
