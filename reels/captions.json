@@ -1,0 +1,37 @@
+[
+  {
+    "day": 1,
+    "film": "ep1.mp4",
+    "caption": "This person was typed. A few words in, a 3D person out. Day 1 of 7: one feature of Anybody a day. Open source. #characterdesign #gamedev #opensource"
+  },
+  {
+    "day": 2,
+    "film": "ep2.mp4",
+    "caption": "Same words, six people. Ask again for six new ones. Day 2 of 7 of Anybody, the open source 3D person maker. #3d #characterdesign #gamedev #opensource"
+  },
+  {
+    "day": 3,
+    "film": "ep3.mp4",
+    "caption": "One face, 66 sliders, 39 feelings. Day 3 of 7 of Anybody, the open source 3D person maker. #3d #characterdesign #facerig #gamedev #opensource"
+  },
+  {
+    "day": 4,
+    "film": "ep4.mp4",
+    "caption": "133 movements, zero keyframes. Pick one and your person does it. Day 4 of 7 of Anybody. Open source. #3d #animation #gamedev #opensource"
+  },
+  {
+    "day": 5,
+    "film": "ep5.mp4",
+    "caption": "15 papers, 6 lights, one studio in your browser. Day 5 of 7 of Anybody, the open source 3D person maker. #3d #lighting #characterdesign #opensource"
+  },
+  {
+    "day": 6,
+    "film": "ep6.mp4",
+    "caption": "Make once, use anywhere: files for Unity, Unreal, Godot, Blender, the web, VRM and USDZ. Day 6 of 7 of Anybody. Open source. #gamedev #3d #opensource"
+  },
+  {
+    "day": 7,
+    "film": "ep7.mp4",
+    "caption": "اكتبها بالعربية. Write it in Arabic, mix languages, even misspell it. Day 7 of 7 of Anybody. Open source. #3d #عربي #characterdesign #opensource"
+  }
+]
