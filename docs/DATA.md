@@ -131,7 +131,7 @@ cloth is cut again wherever it is worn. `makeGarment` (`src/tailor/make.js`) giv
   print: 'flowers', size: .04,   // none, stripes, bars, checks, dots, flowers, stars; metres from one to the next
   neckEdge: 0, sleeveEdge: 0, hemEdge: 0, stripe: 0,   // metres of edging, and of a stripe down sleeves or legs
   seams: true, pockets: 'none', buttons: 0, belt: true,
-  words: 'Hello', wordsAt: 'chest',     // up to 16 letters, on the chest or the back
+  words: 'Hello', wordsAt: 'chest',     // up to 24 letters, on the chest or the back, as large as fits there
   tucked: false                  // a top worn inside trousers and skirts (layer 1 in place of 2.5)
 }
 ```

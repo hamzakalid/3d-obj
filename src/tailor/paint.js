@@ -8,6 +8,7 @@ import {shade} from './weaves.js';
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const rand = (x, y, seed) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const frac = x => x - Math.floor(x);
+const CHEST = .24; // metres that words may be wide
 const METAL = [214, 208, 196];
 
 /** How far inside a star (negative) or outside it a point is; r: to its tips. */
@@ -104,7 +105,9 @@ export function paint(cloth, design, size = 1024, {letters = null} = {}) {
   let words = null;
   const spot = design.wordsAt === 'back' ? 'back' : 'front';
   if (design.words && letters && sheet.pieces[spot] && (kind === 'top' || kind === 'dress')) {
-    const high = clamp(.3 / (.6 * design.words.length), .028, .075), drawnWords = letters(design.words, Math.max(8, Math.round(high * 1.4 / dot)));
+    const high = clamp(.3 / (.6 * design.words.length), .028, .075), dots = Math.max(8, Math.round(high * 1.4 / dot));
+    let drawnWords = letters(design.words, dots);
+    if (drawnWords && drawnWords.width * dot > CHEST) drawnWords = letters(design.words, Math.max(8, Math.floor(dots * CHEST / (drawnWords.width * dot)))); // smaller, so that all of it is on the chest
     if (drawnWords) words = {...drawnWords, id: PIECES.indexOf(spot) + 1, left: -drawnWords.width * dot / 2, top: -.075 - drawnWords.height * dot / 2 - (design.buttons && spot === 'front' ? .0 : 0)};
   }
 

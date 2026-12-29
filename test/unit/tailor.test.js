@@ -7,7 +7,7 @@ import {PersonReader} from '../../src/app/reader.js';
 import {entryOf, forgetClothes, idOf, isOwnWear, keepClothes, ownClothes, sketchOf} from '../../src/lib/clothes.js';
 import {parsePak} from '../../src/lib/pak.js';
 import {HEMS, KINDS, LIMITS, START, flowOf, nameOf, regionsOf, tidy} from '../../src/tailor/design.js';
-import {makeGarment} from '../../src/tailor/make.js';
+import {cutOut, makeGarment} from '../../src/tailor/make.js';
 import {FAR, split, weld} from '../../src/tailor/mesh.js';
 
 globalThis.self ??= globalThis; // three.js expects a browser
@@ -41,7 +41,7 @@ test('a design is tidied: every measure within its limits and to the millimetre,
   assert.deepEqual([wild.neck, wild.fabric, wild.print, wild.pockets], [START.dress.neck, START.dress.fabric, 'none', 'none']);
   assert.equal(wild.colors.cloth, START.dress.colors.cloth);
   assert.equal(wild.colors.trim, '#abcdef');
-  assert.ok(wild.words.length <= 16 && Number.isInteger(wild.folds) && wild.belt === true);
+  assert.ok(wild.words.length === 24 && Number.isInteger(wild.folds) && wild.belt === true);
   assert.equal(tidy({kind: 'cape'}).kind, 'top');
   assert.deepEqual(tidy(tidy(wild)), tidy(wild));
   for (const kind of Object.keys(KINDS)) assert.deepEqual(tidy(START[kind]), tidy({...START[kind]}), kind);
@@ -94,6 +94,19 @@ test('the same design gives the same cloth, point for point', () => {
   assert.deepEqual(a.arrays.index, b.arrays.index);
   assert.deepEqual(a.arrays.image0, b.arrays.image0);
   assert.deepEqual(a.meta, b.meta);
+  // Another colour, print or name is painted on the cut that is there, and leaves it as it was.
+  const cut = cutOut(model, START.skirt), dotted = {...START.skirt, print: 'dots', name: 'Dots', colors: {...START.skirt.colors, cloth: '#802020'}};
+  assert.equal(cutOut(model, dotted), cut, 'one cut for both');
+  assert.notEqual(cutOut(model, {...START.skirt, hem: START.skirt.hem + .05}), cut, 'another length is another cut');
+  const other = makeGarment(model, dotted, {id: idOf(dotted), size: SIZE, letters: () => null});
+  other.arrays.position.fill(0);
+  other.arrays.cover.fill(255);
+  assert.deepEqual(other.arrays.index, a.arrays.index);
+  assert.notDeepEqual(other.arrays.image0, a.arrays.image0);
+  const again = makeGarment(model, START.skirt, {id: idOf(START.skirt), size: SIZE, letters: () => null});
+  assert.deepEqual(again.arrays.position, a.arrays.position);
+  assert.deepEqual(again.arrays.cover, a.arrays.cover);
+  assert.deepEqual(again.arrays.image0, a.arrays.image0);
 });
 
 test('measures change the cut: hem, sleeves, flare and ease', () => {

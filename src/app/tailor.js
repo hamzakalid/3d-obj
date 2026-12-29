@@ -75,7 +75,7 @@ export function tailorRoom(app, {back}) {
     colour('cloth', 'Colour'),
     add(ui.slider({label: 'How it moves', min: 0, max: 1, step: .05, ends: ['Stiff', 'Flowing'], get: d => flowOf(d), set: (d, v) => { d.flow = v; }, say: v => (v < .25 ? 'Stiff' : v < .5 ? 'Firm' : v < .75 ? 'Soft' : 'Flowing')}))
   ]);
-  const words = h('input', {type: 'text', maxLength: 16, placeholder: 'A word or two', 'aria-label': 'Words on it', autocomplete: 'off', spellcheck: false, oninput: () => draft.edit(d => { d.words = words.value; }, {live: true})});
+  const words = h('input', {type: 'text', maxLength: 24, placeholder: 'A word or two', 'aria-label': 'Words on it', autocomplete: 'off', spellcheck: false, oninput: () => draft.edit(d => { d.words = words.value; }, {live: true})});
   const wordsRow = h('label.field.words', h('span', 'Words on it'), words);
   parts.push({node: wordsRow, sync: d => { if (document.activeElement !== words) words.value = d.words; }, shows: upper});
   const details = ui.fold('Details', [

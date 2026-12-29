@@ -51,7 +51,7 @@ export function tidy(design = {}) {
   out.seams = design.seams !== false;
   out.belt = Boolean(design.belt) && kind !== 'top';
   out.tucked = Boolean(design.tucked) && kind === 'top';
-  out.words = typeof design.words === 'string' ? design.words.replace(/\s+/g, ' ').trim().slice(0, 16) : '';
+  out.words = typeof design.words === 'string' ? design.words.replace(/\s+/g, ' ').trim().slice(0, 24) : '';
   out.wordsAt = design.wordsAt === 'back' ? 'back' : 'chest';
   out.flow = Number.isFinite(design.flow) ? Math.round(Math.max(0, Math.min(1, design.flow)) * 100) / 100 : null;
   if (kind === 'skirt' || kind === 'trousers') Object.assign(out, {buttons: 0, words: '', sleeve: 0, neckEdge: 0, sleeveEdge: 0});

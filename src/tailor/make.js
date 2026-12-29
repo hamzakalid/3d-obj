@@ -34,9 +34,22 @@ function roomOf(body, P) {
   return out;
 }
 
-/** The cloth of a design, cut, tied and laid out, before any colour: what takes long. */
+// The last few cuts, for each body model: another colour, print or name needs no new cut.
+const CUTS = new WeakMap(), KEPT = 4, PAINTED = ['name', 'colors', 'print', 'size', 'words', 'wordsAt', 'seams', 'pockets', 'buttons', 'stripe', 'flow'];
+const shapeOf = d => JSON.stringify(Object.entries(d).filter(([key]) => !PAINTED.includes(key)));
+
+/** The cloth of a design, cut, tied and laid out, before any colour: what takes long. Nothing of it may be altered. */
 export function cutOut(model, design) {
-  const d = tidy(design), body = bodyOf(model), [which, m, ties] = measures(d);
+  const d = tidy(design), key = shapeOf(d), known = CUTS.get(model) ?? CUTS.set(model, new Map()).get(model);
+  if (known.has(key)) return known.get(key);
+  const cut = cutAnew(model, d);
+  known.set(key, cut);
+  for (const old of [...known.keys()].slice(0, -KEPT)) known.delete(old);
+  return cut;
+}
+
+function cutAnew(model, d) {
+  const body = bodyOf(model), [which, m, ties] = measures(d);
   const cloth = which === 'shirt' ? shirt(body, neckline(body, m.neck, m.deep, m.wide), m) : which === 'skirt' ? skirt(body, m) : trousers(body, m);
   if (which !== 'skirt') cloth.P = clear(body, cloth.P);
   const laid = layOut(body, cloth, {legs: Boolean(ties.legs)}), sewn = laid.cloth, n = sewn.P.length / 3, {values} = sewn;
@@ -57,9 +70,9 @@ export function makeGarment(model, design, {id = 'own-draft', size = 1024, lette
   const patch = links.bindIndex.shape[1], flow = flowOf(d);
   const {image, mask, half} = paint(laid, d, size, {letters});
   const arrays = {
-    position: Object.assign(laid.P, {shape: [n, 3]}), uv: Object.assign(laid.uv, {shape: [n, 2]}), index: n < 65536 ? Uint16Array.from(laid.F) : laid.F,
+    position: Object.assign(laid.P.slice(), {shape: [n, 3]}), uv: Object.assign(laid.uv.slice(), {shape: [n, 2]}), index: n < 65536 ? Uint16Array.from(laid.F) : laid.F.slice(),
     bindIndex: spread(links.bindIndex, patch, Uint16Array), bindWeight: spread(links.bindWeight, patch, Uint16Array), skinIndex: spread(links.skinIndex, 4, Uint8Array), skinWeight: spread(links.skinWeight, 4, Uint16Array),
-    cover: made.cover, loose: spread(Uint8Array.from(made.loose, x => Math.round(clamp(x, 0, 1) * 255)), 1, Uint8Array), room: spread(made.room, 1, Uint8Array),
+    cover: made.cover.slice(), loose: spread(Uint8Array.from(made.loose, x => Math.round(clamp(x, 0, 1) * 255)), 1, Uint8Array), room: spread(made.room, 1, Uint8Array),
     image0: new Uint8Array(image.buffer), image1: new Uint8Array(mask.buffer), image2: new Uint8Array(relief(fabric.weave).buffer)
   };
   const meta = {
