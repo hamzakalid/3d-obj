@@ -86,6 +86,15 @@ class App {
     return all;
   }
 
+  /** Keeps a movement that was made of what a camera saw (src/capture), and lets the person do it. Resolves with its entry in the catalogue. */
+  async keepCapture(move) {
+    const {about} = await keepMove(move);
+    this.reader.bring(about);
+    this.thumb.add('anim', about.id, about.picture);
+    this.store.edit(spec => { spec.animation = about.id; });
+    return about;
+  }
+
   /** Takes a movement that somebody brought off this device. Whoever did it stands again. */
   async dropMove(id) {
     await forgetMove(id);

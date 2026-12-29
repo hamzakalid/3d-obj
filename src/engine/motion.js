@@ -15,6 +15,8 @@ export class Clip {
     this.feet = arrays.feet;
     this.hands = arrays.hands; // only where they carry weight
     this.seat = arrays.seat; // only where seat, knees or back come near the ground
+    this.face = arrays.face; // only of movements that were seen on somebody: what the face does, frames x channels, 0 .. 255
+    this.channels = meta.face ?? null; // their names, see mimic.js
     this.duration = (meta.frames - (meta.loop ? 0 : 1)) / meta.fps;
     this.slots = meta.joints.map(name => model.jointIndex.get(name));
     this.n = meta.joints.length;
@@ -39,6 +41,15 @@ export class Clip {
     }
     pose.seat = this.seat ? this.seat[a] * (1 - u) + this.seat[b] * u : 1;
   }
+
+  /** What the face does at `time`: fills `out`, 0 .. 1 for each of this.channels. */
+  faceAt(time, out) {
+    const {frames, fps, loop} = this.meta, n = this.channels.length;
+    const t = loop ? ((time % this.duration) + this.duration) % this.duration : Math.min(Math.max(time, 0), this.duration);
+    const f = Math.min(t * fps, loop ? frames : frames - 1), i = Math.floor(f), u = f - i, a = i % frames, b = loop ? (i + 1) % frames : Math.min(i + 1, frames - 1);
+    for (let k = 0; k < n; k++) out[k] = (this.face[a * n + k] * (1 - u) + this.face[b * n + k] * u) / 255;
+    return out;
+  }
 }
 
 const emptyPose = () => {
@@ -60,6 +71,8 @@ export class Player {
     this.life = null; // small movements on top of the played ones, see life.js
     this.look = null; // [[joint, quaternion]]: how head and eyes are held besides, see face.js
     this.contact = null; // fits movements to the person's own shape, see contact.js
+    this.live = null; // {rot, root, feet}: a pose from outside that is shown instead of what plays, as long as it is there (src/capture)
+    this.face = null; // {names, values, amount}: what the face does in the movement that plays, if it knows
   }
 
   /** fade: seconds the change takes; by itself longer from a chair to a dance than from a walk to a run. */
@@ -93,12 +106,29 @@ export class Player {
       }
     }
     this.tracks = this.tracks.filter(t => t.weight > 0 || t.goal);
+    if (this.live) return this.hold(this.live, dt);
     if (!this.tracks.length) return;
     this.apply(this.tracks, dt, this.life);
   }
 
+  /** Shows a pose that comes from outside: 64 turns against the joints they hang on, and where the hips are in parts of their height. */
+  hold({rot, root, feet = [0, 0]}, dt) {
+    const {rig, pose} = this, h = rig.restHips.y;
+    pose.rot.set(rot);
+    this.life?.pose(pose.rot, rig.at, h); // they breathe as ever
+    for (let j = 0; j < 64; j++) rig.bones[j].quaternion.fromArray(pose.rot, j * 4).normalize();
+    for (const [joint, turn] of this.look ?? []) rig.byName.get(joint).quaternion.multiply(turn);
+    rig.root.position.set(rig.restHips.x + root[0] * h, rig.restHips.y + root[1] * h, rig.restHips.z + root[2] * h);
+    rig.updateTwist();
+    this.face = null;
+    this.contact?.fit(0, feet, [1, 1], dt, 1);
+  }
+
   /** The pose of the last update() once more, after others were tried. */
-  again() { if (this.tracks.length) this.apply(this.tracks, null, this.life); }
+  again() {
+    if (this.live) this.hold(this.live, null);
+    else if (this.tracks.length) this.apply(this.tracks, null, this.life);
+  }
 
   /** Poses the body as `clip` has it at `time`, whatever is playing; the next update() or again() undoes it. */
   still(clip, time) { this.apply([{clip, time, weight: 1}], 0); }
@@ -133,6 +163,9 @@ export class Player {
         pose.hands[k] += w * scratch.hands[k];
       }
     }
+    // Faces are not mixed: the newest movement that has one shows it, as much as it counts itself.
+    const faced = tracks.findLast(t => t.clip.channels);
+    this.face = faced ? {names: faced.clip.channels, values: faced.clip.faceAt(faced.time, faced.faces ??= new Float32Array(faced.clip.channels.length)), amount: faced.weight ?? 1} : null;
     const h = rig.restHips.y / total, aside = life?.pose(pose.rot, rig.at, h * total);
     for (let j = 0; j < 64; j++) rig.bones[j].quaternion.fromArray(pose.rot, j * 4).normalize();
     for (const [joint, turn] of this.look ?? []) rig.byName.get(joint).quaternion.multiply(turn);

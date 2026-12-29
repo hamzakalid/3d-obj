@@ -3,26 +3,27 @@
 // of the limbs, the hinges of elbows and knees, the palms and the feet. Then the legs are bent again, so that the feet are where the source
 // has them although the legs are of another length. No three.js and no DOM here.
 
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], times = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, flat = v => [v[0], 0, v[2]];
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], times = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const unit = v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, flat = v => [v[0], 0, v[2]];
 export const qmul = (a, b) => [
   a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
   a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 export const qinv = q => [-q[0], -q[1], -q[2], q[3]];
-const qunit = q => { const l = Math.hypot(...q) || 1; return q.map(v => v / l); };
+export const qunit = q => { const l = Math.hypot(...q) || 1; return q.map(v => v / l); };
 export const turn = (q, v) => { // v turned by q
   const t = times(cross(q, v), 2);
   return add(add(v, times(t, q[3])), cross(q, t));
 };
-const about = (axis, angle) => [...times(axis, Math.sin(angle / 2)), Math.cos(angle / 2)];
+export const about = (axis, angle) => [...times(axis, Math.sin(angle / 2)), Math.cos(angle / 2)];
 /** The smallest turn that takes direction a to direction b. */
-function between(a, b) {
+export function between(a, b) {
   const [x, y] = [unit(a), unit(b)], q = [...cross(x, y), 1 + dot(x, y)];
   return Math.hypot(...q) < 1e-8 ? [0, 0, 1, 0] : qunit(q);
 }
 /** The turn that takes the axes x, y, z to: along, what is left of side, and what stands on both. */
-function frame(along, side) {
+export function frame(along, side) {
   const x = unit(along), y = unit(sub(side, times(x, dot(side, x)))), z = cross(x, y);
   const m = [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]], trace = m[0] + m[4] + m[8];
   if (trace > 0) { const s = .5 / Math.sqrt(trace + 1); return [(m[7] - m[5]) * s, (m[2] - m[6]) * s, (m[3] - m[1]) * s, .25 / s]; }
@@ -155,25 +156,47 @@ export function retarget(body, source, {loop = null} = {}) {
     for (const n of moved) G[n] = qunit(qmul(Q(f, names[n]), free[n]));
     const mid = times(add(P(f, names.left_leg), P(f, names.right_leg)), .5), pelvis = add([mid[0] * k, (mid[1] - ground) * k, mid[2] * k], turn(G.hips, toHips));
     const side = unit(flat(turn(G.hips, [1, 0, 0])));
-    SIDES.forEach((s, i) => {
-      const [leg, knee, foot] = ['leg', 'knee', 'foot'].map(n => `${s}_${n}`), hip = add(pelvis, turn(G.hips, sub(g(leg), g('hips')))), at = P(f, names[foot]);
-      const ankle = add([at[0] * k, (at[1] - rest[foot][1]) * k + g(foot)[1], at[2] * k], times(side, wider[i] * (i ? -1 : 1)));
-      bend(body, G, [leg, knee, foot], body.hinge[knee], hip, ankle);
+    const ankles = SIDES.map((s, i) => {
+      const foot = `${s}_foot`, at = P(f, names[foot]);
+      return add([at[0] * k, (at[1] - rest[foot][1]) * k + g(foot)[1], at[2] * k], times(side, wider[i] * (i ? -1 : 1)));
     });
-    // The forearm does not roll at the elbow: what a wrist can turn, it turns.
-    for (const s of SIDES) {
-      const [arm, elbow, hand] = ['arm', 'elbow', 'hand'].map(n => `${s}_${n}`), axis = unit(sub(g(hand), g(elbow)));
-      const plain = qmul(G[elbow], about(axis, -twist(qmul(qinv(G[arm]), G[elbow]), axis))), whole = twist(qmul(qinv(plain), G[hand]), axis);
-      G[elbow] = qmul(plain, about(axis, whole - Math.max(-MOST_ROLL, Math.min(MOST_ROLL, whole))));
-    }
-    // Each joint against the one it hangs on.
-    for (let i = 0; i < 64; i++) {
-      const p = body.parents[i], own = G[body.names[i]] ?? (p < 0 ? [0, 0, 0, 1] : W[p]);
-      W[i] = own;
-      rot.set(qunit(p < 0 ? own : qmul(qinv(W[p]), own)), (f * 64 + i) * 4);
-    }
+    settle(body, G, pelvis, ankles, rot, f * 256, W);
     hips.set(pelvis, f * 3);
   }
+  return finish(body, {rot, hips, frames, fps, from: [k * middle[0] + toHips[0], k * middle[2] + toHips[2]]}, {loop});
+}
+
+/**
+ * One picture of a body whose joints are turned in the world: bends the legs so that the ankles come to where they belong, lets the wrists
+ * roll instead of the elbows, and writes how each of the 64 joints is turned against the one it hangs on. G: {joint: turn in the world},
+ * changed; pelvis: where the hips are; ankles: [left, right]; rot: 256 numbers from `o` on; W: 64 places to work in.
+ */
+export function settle(body, G, pelvis, ankles, rot, o = 0, W = Array(64)) {
+  const g = body.p;
+  SIDES.forEach((s, i) => {
+    const [leg, knee, foot] = ['leg', 'knee', 'foot'].map(n => `${s}_${n}`);
+    bend(body, G, [leg, knee, foot], body.hinge[knee], add(pelvis, turn(G.hips, sub(g(leg), g('hips')))), ankles[i]);
+  });
+  // The forearm does not roll at the elbow: what a wrist can turn, it turns.
+  for (const s of SIDES) {
+    const [arm, elbow, hand] = ['arm', 'elbow', 'hand'].map(n => `${s}_${n}`), axis = unit(sub(g(hand), g(elbow)));
+    const plain = qmul(G[elbow], about(axis, -twist(qmul(qinv(G[arm]), G[elbow]), axis))), whole = twist(qmul(qinv(plain), G[hand]), axis);
+    G[elbow] = qmul(plain, about(axis, whole - Math.max(-MOST_ROLL, Math.min(MOST_ROLL, whole))));
+  }
+  // Each joint against the one it hangs on.
+  for (let i = 0; i < 64; i++) {
+    const p = body.parents[i], own = G[body.names[i]] ?? (p < 0 ? [0, 0, 0, 1] : W[p]);
+    W[i] = own;
+    rot.set(qunit(p < 0 ? own : qmul(qinv(W[p]), own)), o + i * 4);
+  }
+}
+
+/**
+ * Makes a movement of ours out of pictures of it. rot: frames x 64 turns, each against the joint it hangs on; hips: frames x 3, where the
+ * hips are, in metres on the average body; from: [x, z] where it begins, or nothing for where it does. Returns {meta, arrays} as retarget().
+ */
+export function finish(body, {rot, hips, frames, fps, from: begins = null}, {loop = null} = {}) {
+  const g = body.p, W = Array(64);
 
   // 3. Whether it comes back to where it began. If it does all but a little, that little is spread over the whole of it.
   const at = (f, i) => [...rot.subarray((f * 64 + i) * 4, (f * 64 + i) * 4 + 4)], last = frames - 1;
@@ -242,7 +265,7 @@ export function retarget(body, source, {loop = null} = {}) {
     travel = stands > count / 2 && Math.hypot(...pace) > .25 * body.hip ? pace : [0, 0]; // a step now and then is no walk
     went.fill(0);
   }
-  const root = new Float32Array(count * 3), from = [k * middle[0] + toHips[0], k * middle[2] + toHips[2]], mean = [0, 0];
+  const root = new Float32Array(count * 3), from = begins ? [...begins] : [hips[0], hips[2]], mean = [0, 0];
   if (!loops && Math.hypot(hips[0] - from[0], hips[2] - from[1]) > .6 * body.hip) from.splice(0, 2, hips[0], hips[2]); // one that begins far from where its skeleton rests begins here
   for (let f = 0; f < count; f++) {
     const steady = loops ? went.map(v => v * f / last) : [0, 0];
@@ -267,7 +290,7 @@ export function retarget(body, source, {loop = null} = {}) {
 }
 
 /** How the body stands in picture f of turns that each joint makes against the one it hangs on: fills W, its turns in the world, and where, its places. */
-function stance(body, rot, f, hips, W, where) {
+export function stance(body, rot, f, hips, W, where) {
   for (let i = 0; i < 64; i++) {
     const p = body.parents[i], own = [...rot.subarray((f * 64 + i) * 4, (f * 64 + i) * 4 + 4)];
     W[i] = p < 0 ? own : qmul(W[p], own);

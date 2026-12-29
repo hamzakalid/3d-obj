@@ -172,7 +172,9 @@ rest pose, in the parent's frame), `root` f32 frames x 3 (hip offset from rest, 
 rest hip height, with steady travel removed; `travel` is that travel per second), `low` f32
 frames (height of the body's lowest point above the floor, in hip heights: 0 while anything
 touches the ground), `feet` f32 frames x 2 (the same for the left and the right foot alone) and,
-only where somebody leans on them, `hands` f32 frames x 2.
+only where somebody leans on them, `hands` f32 frames x 2. A movement that a camera saw on somebody may carry their face: `face` u8
+frames x channels (0 .. 255 for how far each one goes) with `meta.face`, the names of the channels: the 51 of ARKit that MediaPipe
+tells, as `src/motion/face.js` lists them. `src/engine/mimic.js` plays them with GNM's muscles on whatever face the person has.
 Clips made for each sex are `<name>-female` and `<name>-male`.
 
 The clips are made on the average body, where `pipeline/motion.py` also mends what the sources
@@ -200,6 +202,26 @@ the arms are too short), and pushes arms and hands out of a wider body and its c
    (`hands`, `seat`) are not worked out.
 3. `import.js` gives each a name from its file and a small picture drawn with a few strokes, and `src/lib/moves.js` keeps
    `{about, meta, arrays}` in IndexedDB under an id `own-<time>`: `about` is the entry for the catalogue (`category: 'own'`, no keywords).
+
+## Movements from a camera
+`src/capture` makes the same pack of what a camera or a film shows. The trackers are Google's: `capture/pose_landmarker_full.task` and
+`capture/face_landmarker.task` (MediaPipe, Apache 2.0, unchanged), run by `@mediapipe/tasks-vision` in the page. They are fetched when
+somebody first asks for them.
+
+1. `track.js` gives for each picture `{world, image, shapes, head}`: 33 points of the body in metres about the middle of the hips, each
+   with how sure it is; the same points in the picture; what 51 muscles of the face do, 0 .. 1; how the head is turned.
+2. `src/motion/pose.js` makes a pose of the points. Chest and hips come from the lines of shoulders and hips, the head from the face or
+   from ears, eyes and mouth; upper arm, forearm, thigh and shin point where the points say, and turn about themselves so that elbow and
+   knee bend on their hinges; hands follow the knuckles; fingers are held as chosen (`HANDS`), because no tracker of bodies sees them.
+   What is not seen well enough stays calm: arms hang, legs stand. For a whole take (`movementOf`) the points are first steadied forwards
+   and backwards in time; then feet near the ground are levelled, a foot that stands is pinned to where it stands and carries the hips, a
+   jump is read from how high the lowest foot is in the picture, and `retarget.js` bends the legs and writes the pack (`settle`, `finish`).
+   `Following` does the same at once for one picture after the other, a little steadied and a little late.
+3. `src/motion/face.js` counts every muscle from this face's own rest (what it does half of the time, or what it did when the camera was
+   opened), since trackers call a calm face many things; `faceTrack` writes the `face` array of a take, `FaceFollowing` follows at once.
+4. `take.js` joins them: `movementFrom(model, frames, {follow, mirror, hands})` for a movement that is kept like one from a file
+   (`source: 'Seen by a camera'`, `face: true` if it carries one), `Live` for what the person on the stage does meanwhile, through
+   `Player.live` and `Human.seen`. With `follow: 'face'` the body stands and the head turns.
 
 `PersonReader.moves` lists them after the catalogue's, for choosing and for `checkSpec`; words are read with the catalogue alone, so the
 same words give the same person everywhere. `Library.movement` takes such a pack from the device. Elsewhere the id is unknown and the

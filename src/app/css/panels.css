@@ -67,7 +67,25 @@
 .bring .row { flex-wrap: wrap; gap: 0 16px; }
 .bring p { margin-top: 6px; text-wrap: pretty; }
 .bring p:empty { display: none; }
-.bring .wrong { padding-left: 12px; border-left: 3px solid var(--pencil); font-weight: 500; }
+.bring .wrong, .capture .wrong { padding-left: 12px; border-left: 3px solid var(--pencil); font-weight: 500; }
+/* Moves: a movement from what a camera sees */
+.capture { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.capture .back { justify-content: space-between; gap: 12px; }
+.capture .lead { text-wrap: pretty; }
+.capture .scroll { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+.capture .scroll > p:empty { display: none; }
+.capture .screen { position: relative; flex: none; align-self: center; max-width: 100%; overflow: hidden; border-radius: 6px; background: #141516; line-height: 0; }
+.capture video { display: block; max-width: 100%; max-height: min(34vh, 300px); }
+.capture canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.capture .mirror { transform: scaleX(-1); }
+.capture .count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font: 700 64px/1 var(--text); text-shadow: 0 2px 12px rgb(0 0 0 / .6); }
+.capture .cut { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; font-size: var(--t14); }
+.capture .cut label { display: contents; }
+.capture .cut input { width: 100%; min-height: 32px; accent-color: var(--pencil); }
+.capture .cut output { grid-column: 1 / -1; color: var(--soft); font-variant-numeric: tabular-nums; }
+.capture .button.on { border-color: transparent; background: var(--pencil); color: #fff; }
+.capture .field { margin: 0; }
+.capture .seg { font-size: var(--t14); }
 
 /* Body: the numbers and the handle of the chart that is printed on the paper */
 .chart { color: var(--on-paper); }
@@ -127,6 +145,11 @@
   .heads .stack > .field:first-child > .swatches { display: flex; margin: 0 -16px; padding: 0 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .heads .stack > .field:first-child .sw { flex: 0 0 44px; }
   .moving .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 12px 4px 8px; }
+  .capture .lead { display: none; }
+  .capture .acts > .button { flex: 1 1 auto; padding-inline: 10px; }
+  .capture .switch { flex: none; justify-content: space-between; }
+  .capture .scroll { gap: 8px; padding-top: 4px; }
+  .capture video { max-height: 18dvh; }
   .moving .foot .deck { display: flex; flex: none; width: auto; gap: 0; }
   .moving .foot small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .moving .switch { flex: 1 1 min-content; justify-content: flex-end; gap: 8px; font-size: var(--t14); line-height: 1.25; }

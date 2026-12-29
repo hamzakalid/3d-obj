@@ -5,6 +5,7 @@ import {photoOf} from '../lib/photos.js';
 import {Build, LIVE} from './build.js';
 import {together} from './cloth.js';
 import {lidsOf} from './face.js';
+import {Mimic} from './mimic.js';
 import {Life, roomFor} from './life.js';
 import {Player} from './motion.js';
 import {breather} from './pace.js';
@@ -202,16 +203,26 @@ export class Human {
     const {life, player, lively} = this, shut = Math.max(...Object.values(lidsOf(this.spec))) > .4, room = roomFor(player.tracks);
     life.update(dt, {...room, talking: this.talking, still: !lively || shut, asleep: room.asleep && !shut});
     player.life = lively ? life : null;
-    player.look = this.figure.look;
+    // A face that was seen on somebody is shown as it was: now by a camera, or in the movement that plays. Lids and lips of their own rest.
+    const seen = this.plain ? null : this.seen ?? player.face, mimic = seen && this.mimicOf(this.figure), shown = mimic?.apply(seen.names, seen.values, seen.amount ?? 1);
+    if (!shown) this.figure.mimic?.rest();
+    player.look = shown ? [...(this.figure.look ?? []).filter(([joint]) => !joint.endsWith('_eye')), ...shown.look] : this.figure.look;
     this.props.prepare();
     player.update(dt);
     this.props.update();
-    const {face} = life;
-    for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = face[name] * (i ? 1 : this.figure.blink); });
+    const {face} = life, own = 1 - (shown ? seen.amount ?? 1 : 0);
+    for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = i ? face[name] * own : (face[name] * own + (shown?.blink ?? 0)) * this.figure.blink; });
     this.group.updateMatrixWorld(true);
     for (const s of this.figure.skirts) s.update(this.props.seat(), dt);
     for (const h of this.hair) h.update(dt);
     this.strands?.update(dt);
+  }
+
+  /** What moves the face of `figure` as a tracker saw one, once GNM's muscles are known; they are fetched when first asked for. */
+  mimicOf(figure) {
+    if (figure.mimic) return figure.mimic;
+    if (!figure.model.sets?.has('muscles')) return this.library.face('sculpt').catch(() => {}), null;
+    return figure.mimic = new Mimic(figure);
   }
 
   /** Goes back to the pose of the last update(), after others were tried on the body. */

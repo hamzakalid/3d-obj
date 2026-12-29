@@ -404,6 +404,7 @@ export class Build {
    */
   reshape(spec) {
     const {model, rig, body, skeleton} = this, {vmap} = model.a;
+    this.mimic?.rest(); // nothing of a tracked face is left on the skin while it is laid anew
     const bound = [...this.worn, ...this.hair.map(h => ({mesh: h.mesh, pak: h.item.pak}))];
     this.room ??= bound.map(({mesh, pak}) => {
       const P = fitTo(pak, model, this.vertices), now = mesh.geometry.attributes.position.array;
@@ -411,6 +412,7 @@ export class Build {
       return P;
     });
     const {V, J, lids} = shapeOf(model, spec), {position, normal} = body.geometry.attributes;
+    this.mimic?.forget();
     Object.assign(this, {spec, vertices: V, joints: J, look: poseOf(spec), blink: lids / this.lids});
     rig.setJoints(J);
     const N = normalsOf(V, model.triangles);

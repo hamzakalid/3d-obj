@@ -680,6 +680,91 @@ try {
     assert.equal(state.spec.animation, before);
   });
 
+  await step('moves: a film that somebody chose becomes a movement, cut to a part of it', async () => {
+    await start();
+    const before = state.spec.animation, moves = page.locator('.panel.moves'), room = moves.locator('.capture'), told = room.locator('[role=status]'), tiles = moves.locator('.items .item');
+    await panel(page, 'Moves');
+    await moves.getByLabel('Find a move', {exact: true}).fill('');
+    await moves.getByText('Yours', {exact: true}).click();
+    await moves.getByRole('button', {name: 'From a camera'}).click();
+    await room.getByRole('heading', {name: 'A movement from a camera'}).waitFor();
+    assert.ok(await moves.getByRole('button', {name: 'Bring a movement'}).isHidden(), 'the room takes the place of the list');
+    const chooser = room.locator('input[type=file]').first();
+    // What is no film is told in words.
+    await chooser.setInputFiles({name: 'notes.mp4', mimeType: 'video/mp4', buffer: Buffer.from('nothing that moves')});
+    await room.getByText('This film could not be opened here. Record a short one with the camera of the phone, or save it as MP4.').waitFor();
+    await chooser.setInputFiles(join(root, 'test/fixtures/capture/wave.webm'));
+    await room.getByText('Cut it to the part that counts, then make the movement.').waitFor();
+    assert.match(await room.locator('.cut output').textContent(), /^0:00\.0 to 0:03\.0: 3\.0 seconds$/);
+    // The part: from half a second on, with the keyboard as with a finger.
+    await room.getByRole('slider', {name: 'The part begins'}).focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
+    assert.match(await room.locator('.cut output').textContent(), /^0:00\.5 to 0:03\.0: 2\.5 seconds$/);
+    await room.getByText('Body', {exact: true}).click();
+    await room.getByText('Fists', {exact: true}).click();
+    await room.getByRole('button', {name: 'Make the movement'}).click();
+    await room.getByText(/^Looking at the film: \d+ %$/).first().waitFor();
+    assert.ok(await room.getByRole('button', {name: 'Stop'}).isVisible());
+    await room.getByText(/^“Wave” is here: it (repeats|plays once), 2\.[4-6] seconds\. It is with your moves\.$/).waitFor();
+    await picture(page, '15-moves-film');
+    assert.deepEqual(await tooWide(page), []);
+    state = await current(page);
+    assert.match(state.spec.animation, /^own-[0-9a-z]+$/);
+    // Back with the moves, it is one of theirs, and the person does it.
+    await room.getByRole('button', {name: '‹ All moves'}).click();
+    assert.deepEqual(await tiles.locator('.lab').allTextContents(), ['Wave']);
+    assert.ok(await room.isHidden());
+    const gate = page.getByRole('slider', {name: 'Moment in the movement'}), look = async () => (await page.locator('#person').screenshot()).toString('base64');
+    await gate.focus();
+    const poses = [await look()];
+    for (let i = 0; i < 2; i++) { await page.keyboard.press('PageUp'); await page.waitForTimeout(400); poses.push(await look()); }
+    assert.equal(new Set(poses).size, 3, 'the person does not move');
+    await moves.getByRole('button', {name: 'Remove this one'}).click();
+    await moves.getByText('“Wave” is off this device.').waitFor();
+    await moves.getByText('All', {exact: true}).click();
+    await moves.locator(`.items input[value="${before}"]`).check({force: true});
+    state = await current(page);
+    assert.equal(state.spec.animation, before);
+  });
+
+  await step('moves: the camera is followed at once, and what it sees is recorded as a movement with the face', async () => {
+    await start();
+    const before = state.spec.animation, moves = page.locator('.panel.moves'), room = moves.locator('.capture'), tiles = moves.locator('.items .item');
+    await panel(page, 'Moves');
+    await moves.getByLabel('Find a move', {exact: true}).fill('');
+    await moves.getByText('Yours', {exact: true}).click();
+    await moves.getByRole('button', {name: 'From a camera'}).click();
+    // The camera of the test shows a face and nothing else.
+    await room.getByText('Face', {exact: true}).click();
+    assert.ok(await room.getByRole('group', {name: 'Hands'}).isHidden(), 'no hands where only a face is followed');
+    const calm = (await page.locator('#person').screenshot()).toString('base64');
+    await room.getByRole('button', {name: 'Open the camera'}).click();
+    await room.getByText('Move your face: they do the same.').waitFor();
+    assert.ok(await room.locator('video').evaluate(video => video.srcObject?.active && video.classList.contains('mirror')));
+    await page.waitForTimeout(1500);
+    assert.notEqual((await page.locator('#person').screenshot()).toString('base64'), calm, 'the person does not follow');
+    await room.getByRole('button', {name: 'My face is at rest'}).click();
+    await room.getByText('This is the face at rest now.').waitFor();
+    await room.getByRole('button', {name: 'Record'}).click();
+    await room.getByText('Recording. Stop when it is done.').waitFor();
+    await page.waitForTimeout(1500);
+    await picture(page, '15-moves-camera');
+    await room.getByRole('button', {name: 'Stop'}).click();
+    await room.getByText(/^“From the camera 1” is here: it (repeats|plays once), [\d.]+ seconds, with the face\. It is with your moves\.$/).waitFor();
+    // Leaving the room lets go of the camera.
+    await room.getByRole('button', {name: '‹ All moves'}).click();
+    assert.equal(await room.locator('video').evaluate(video => video.srcObject), null);
+    assert.deepEqual(await tiles.locator('.lab').allTextContents(), ['From the camera 1']);
+    state = await current(page);
+    assert.match(state.spec.animation, /^own-[0-9a-z]+$/);
+    await moves.getByRole('button', {name: 'Remove this one'}).click();
+    await moves.getByText('“From the camera 1” is off this device.').waitFor();
+    await moves.getByText('All', {exact: true}).click();
+    await moves.locator(`.items input[value="${before}"]`).check({force: true});
+    state = await current(page);
+    assert.equal(state.spec.animation, before);
+  });
+
   await step('link: brings back exactly the same person', async () => {
     await start();
     const again = await open(768, 1024, {hash: new URL(page.url()).hash});

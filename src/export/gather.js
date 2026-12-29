@@ -205,6 +205,7 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
   now = {clip: spec.animation, time: 1}, root = null, name = 'Character', onStep = () => {}, signal = null} = {}) {
   const human = new Human(library), next = async text => { signal?.throwIfAborted(); if (text) onStep(text); await breath(); };
   human.lively = false; // or loops would not close
+  human.plain = true; // a face that a camera followed stays out of the files: their meshes are read at rest, and they carry face shapes of their own
   try {
     await next('Building the person…');
     const usual = await withoutGrown(library, await withoutStrands(library, spec)), plain = usual.skin?.photo ? {...usual, skin: {...usual.skin, oneSheet: true}} : usual; // see paintSkin()

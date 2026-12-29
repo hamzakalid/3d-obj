@@ -37,6 +37,11 @@ behind it: a small reader turns your words into numbers, and your own computer d
   It is read on your device and fitted to the person on the stage: every limb points where it points in the file, the legs are bent again
   for this body so that the feet stand where they stood, what all but repeats is made to repeat, and a walk on the spot learns how fast
   the ground would pass. A file with several movements brings them all. They stay on your device and can be saved in files like any other.
+- **Move them yourself, with a camera.** Under *Moves*, *Yours*, *From a camera* opens the camera: move your face, your body or both,
+  and the person on the stage does the same at once. *Record* keeps what you did as a movement. Or choose a film, from the phone's own
+  camera or from anywhere, cut it to the part that counts, and they do what is done in it: a punch, a dance, a look. Google's MediaPipe
+  finds 33 points of the body and what 51 muscles of the face do; our own code turns that into a movement of this skeleton, feet on the
+  ground, jumps in the air, and plays the face on every person, whatever their face is like. Pictures never leave the device.
 - **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
 - **Keep them.** *Keep* hangs a print in *My people*, in your browser. *Copy link* puts everything about a person into a link;
   whoever opens it sees exactly the same person.
@@ -108,6 +113,13 @@ spelling mistakes are repaired.
   download it once more with the model (on Mixamo: *With Skin*). Hands that hold or lean on something, sitting and lying are not fitted to
   the body as they are for the movements that come with the app. It stays in the browser it was brought to: a link shows the same person
   standing. Whether you may use a file in what you make is for its own terms to say; nothing of it is sent anywhere.
+- A camera sees a body from one side only. What moves across the picture comes out well; how far a hand or a foot reaches towards the
+  camera is a guess, so a punch straight at the lens is weaker than it was. Film from where the movement is seen from the side, with
+  all of the person in the picture, one person only, and a camera that stands still: cuts and a moving camera in a film of a fight give a
+  movement that jumps. Fingers are not followed: choose loose hands, fists or open hands. Cheeks that are blown up are not seen.
+  A face that was followed plays in the studio and in its pictures; files for other programs get the body's movement without it.
+- The trackers are large: about 25 MB are fetched the first time a body is followed, 20 MB for a face alone. In a browser without a
+  graphics card they are slow, and what is followed at once runs behind; a film is read picture by picture and loses nothing.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
 - The first visit loads about 14 MB, each new person about 1 to 2 MB more, and the first photo 20 to 30 MB once. All data together is about 100 MB.
@@ -176,6 +188,7 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | `src/engine` | Body, face, skin, hair, cloth, movement, the paper and the light, camera, small portraits. Uses three.js on WebGPU, or WebGL where that is missing. Skin and cloth are painted in background workers. |
 | `src/photo` | Reads a photo: finds the face, fits the head, takes over skin, hair and colours. Runs Google's models with LiteRT.js in a worker. |
 | `src/motion` | Reads a movement out of an FBX or GLB file that somebody brings and carries it over to this app's skeleton, feet on the ground. |
+| `src/capture` | A movement from what a camera sees. `track.js` runs Google's MediaPipe trackers for body and face on the device; `take.js` makes a movement of what they saw, with `src/motion/pose.js` for the body and `src/motion/face.js` for the face. |
 | `src/export` | Writes the files for other programs. |
 | `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail, `guide.js` the way through them step by step, `sheet.js` the character sheet. |
 | `pipeline` | Python and Node scripts that made `public/data` from open sources. Only needed to change the data. |
@@ -216,6 +229,7 @@ the full licence texts, which are in `public/credits`.
 | [GNM landmark model](https://huggingface.co/google/glr-v4) | Google | Apache 2.0 |
 | [MediaPipe models](https://ai.google.dev/edge/mediapipe/solutions/guide) | Google | Apache 2.0 |
 | [LiteRT.js](https://github.com/google-ai-edge/LiteRT) | Google | Apache 2.0 |
+| [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) with its Pose Landmarker and Face Landmarker models | Google | Apache 2.0 |
 | [Microsoft Rocketbox avatars](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT |
 | [MakeHuman and MPFB](https://github.com/makehumancommunity/mpfb2) | the MakeHuman community | CC0 1.0 |
 | [HumanForge assets](https://github.com/abdulrehman043/humanforge) | Abdul Rehman and the MakeHuman community | CC0 1.0 |

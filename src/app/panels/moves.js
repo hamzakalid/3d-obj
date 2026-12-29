@@ -38,8 +38,32 @@ export const panel = {
       tell(`“${name}” is off this device.`);
       bringing.focus();
     }}, 'Remove this one');
-    const own = h('div.bring', {hidden: true}, h('div.row', bringing, remove), told,
-      h('p.soft.small', 'An FBX or GLB file with a skeleton that moves, for example from Mixamo. It is fitted to this person, feet on the ground, and stays on this device.'), chooser);
+    // What a camera sees: somebody's face or body, live or in a film, made into a movement. Its room takes the place of the list.
+    let room = null;
+    const capturing = h('button.button', {type: 'button', onclick: () => capture(true)}, icon('camera'), 'From a camera');
+    async function capture(on) {
+      if (on && !room) {
+        capturing.disabled = true;
+        try {
+          const {captureRoom} = await import('../capture.js');
+          room = captureRoom(app, {back: () => capture(false)});
+          node.append(room.node);
+        } finally {
+          capturing.disabled = false;
+        }
+      }
+      if (!room) return;
+      for (const part of [top, scroll, foot]) part.hidden = on;
+      room.node.hidden = !on;
+      if (on) room.open();
+      else {
+        room.close();
+        fill();
+        capturing.focus({preventScroll: true});
+      }
+    }
+    const own = h('div.bring', {hidden: true}, h('div.row', bringing, capturing, remove), told,
+      h('p.soft.small', 'A file: FBX or GLB with a skeleton that moves, for example from Mixamo. A camera: your own face and body, or a part of a film. Either is fitted to this person, feet on the ground, and stays on this device.'), chooser);
     const mine = () => anim.find(i => i.id === store.state.spec.animation && i.category === 'own');
     const tell = (words, wrong = false) => {
       told.textContent = words;
@@ -75,8 +99,8 @@ export const panel = {
     });
     const talk = ui.toggle({label: 'Move lips', hint: 'As if talking, without sound', get: () => viewer.human.talking, set: on => { viewer.human.talking = on; }});
 
-    const scroll = h('div.scroll', grid.node);
-    const node = h('div.moving', h('div.top', find.node, kinds.node, own), scroll, h('div.foot', h('div.deck', playButtons(viewer)), objects.node, talk.node));
+    const scroll = h('div.scroll', grid.node), top = h('div.top', find.node, kinds.node, own), foot = h('div.foot', h('div.deck', playButtons(viewer)), objects.node, talk.node);
+    const node = h('div.moving', top, scroll, foot);
     /** Starts at the top, with the move that is on. */
     const reveal = () => {
       if (!grid.grid.querySelector('input:checked')) {
@@ -98,6 +122,9 @@ export const panel = {
         objects.sync(spec);
         talk.sync(spec);
       },
+      hidden() { if (room && !room.node.hidden) capture(false); },
+      /** Opens the room where a movement is made of what a camera sees. */
+      capture: () => capture(true),
       shown() {
         if (!stage.zoomed) viewer.look('body');
         reveal();
