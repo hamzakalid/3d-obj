@@ -48,6 +48,20 @@ export class Library {
     }
   }
 
+  /**
+   * The pack of a garment: one of the wardrobe's, or, with its `design`, one that is made here (src/tailor). `tailor`, where
+   * there is one, has it made elsewhere: (id, design) -> the pack.
+   */
+  garment({id, design}) {
+    if (!design) return this.pak(`wear/${id}.pak`);
+    return this.once(`wear/${id}.pak`, async () => {
+      const made = this.tailor ? await this.tailor(id, design) : await Promise.all([import('../tailor/make.js'), this.body()]).then(([{makeGarment}, model]) => makeGarment(model, design, {id}));
+      const {arrays: a} = made, n = a.position.length / 3; // what was sent from elsewhere has lost the shapes of its lists
+      for (const [name, each] of [['position', 3], ['uv', 2], ['skinIndex', 4], ['skinWeight', 4], ['bindIndex', a.bindIndex.length / n], ['bindWeight', a.bindWeight.length / n]]) a[name].shape = [n, each];
+      return made;
+    });
+  }
+
   json(path) { return this.once(path, () => load(this.base + path, response => response.json())); }
 
   pak(path) { return this.once(path, () => loadPak(this.base + path)); }

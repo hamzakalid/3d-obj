@@ -63,6 +63,10 @@ export function openBundle(buffer) {
 }
 
 /** An image stored as bytes inside a pack: meta {array, mime} -> ImageBitmap. */
-export function packedImage(pak, {array, mime}, options) {
+export function packedImage(pak, {array, mime, width, height}, options) {
+  if (mime === 'raw') { // dots as they are: red, green, blue and how solid, a byte each
+    const dots = pak.arrays[array];
+    return createImageBitmap(new ImageData(new Uint8ClampedArray(dots.buffer, dots.byteOffset, dots.byteLength), width, height), options);
+  }
   return createImageBitmap(new Blob([pak.arrays[array]], {type: mime}), options);
 }

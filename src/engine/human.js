@@ -83,9 +83,9 @@ export class Human {
       paints.set(key, this.paints.get(key));
       return paints.get(key);
     };
-    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors}) => ({id, colors, pak: await library.pak(`wear/${id}.pak`)}))).then(together);
+    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors, design}) => ({id, colors, design, pak: await library.garment({id, design})}))).then(together);
     const all = Promise.all([
-      clothes.then(list => Promise.all(list.map(async w => ({...w, materials: await paint('wear', {id: w.id, colors: w.colors, open: w.open})})))),
+      clothes.then(list => Promise.all(list.map(async w => ({...w, materials: await paint('wear', {id: w.id, colors: w.colors, open: w.open, ...(w.design && {design: w.design})})})))),
       this.hairOf(spec).then(list => Promise.all(list.map(async ({id, color, grow, own}) => (grow ? {id, color, grow, own} : {id, color, maps: await paint('hair', {id, color}), pak: await library.pak(`hair/${id}.pak`)})))),
       clothes.then(list => paint('skin', spec, [spec.skin, spec.beard, spec.skin?.blemishes && spec.seed, spec.ancestry, spec.gender, spec.age, spec.hair, list.some(w => w.pak.meta.hair === 'hide')])),
       paint('eyes', spec, [spec.eyes, spec.skin?.color]),
@@ -214,6 +214,7 @@ export class Human {
     for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = i ? face[name] * own : (face[name] * own + (shown?.blink ?? 0)) * this.figure.blink; });
     this.group.updateMatrixWorld(true);
     for (const s of this.figure.skirts) s.update(this.props.seat(), dt);
+    if (!this.plain) for (const s of this.figure.sways) s.update(dt);
     for (const h of this.hair) h.update(dt);
     this.strands?.update(dt);
   }

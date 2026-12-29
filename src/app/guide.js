@@ -9,7 +9,7 @@ export const STEPS = [
   {panel: 'body', title: 'Give them a body', text: 'Set woman or man, age, height, weight and muscle. The person changes while you drag.'},
   {panel: 'face', title: 'Shape the face', text: 'Move the main sliders or pick ready-made parts. “Make it all fit” brings skin, lips and eyes in tune.'},
   {panel: 'hair', title: 'Choose the hair', text: 'Pick a style and give it a colour. Eyebrows, moustache and beard come further down.'},
-  {panel: 'clothes', title: 'Dress them', text: 'Choose pieces by kind and give each a colour. A tap on the person opens what they wear.'},
+  {panel: 'clothes', title: 'Dress them', text: 'Choose pieces by kind and give each a colour. A tap on the person opens what they wear. Under Yours you cut clothes of your own: shape, cloth, pockets, buttons, words.'},
   {panel: 'moves', title: 'Let them move', text: 'Choose a movement and watch it on the film. Under “Yours” you can bring one from a file, or make one with a camera.'},
   {panel: 'backdrop', title: 'Set the scene', text: 'Hang a paper and choose the light. Then “Keep” them, or “Export” a picture, a character sheet or a 3D file.'}
 ];

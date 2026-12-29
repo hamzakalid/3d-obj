@@ -82,7 +82,8 @@ export function checkSpec(raw, {wear, hair, anim, expressions, strandStyles = []
     .map(([{id, color}]) => isColor(color) ? {id, color} : {id});
   spec.wear = known(raw.wear, wear).map(([{id, colors}, item]) => {
     const good = (item.regions ?? []).map(r => r.name).filter(name => isObject(colors) && Object.hasOwn(colors, name) && isColor(colors[name]));
-    return good.length ? {id, colors: Object.fromEntries(good.map(name => [name, colors[name]]))} : {id};
+    // something that was made in the studio brings its design along; the wardrobe's entry has it as it was checked
+    return {id, ...(item.design && {design: item.design}), ...(good.length && {colors: Object.fromEntries(good.map(name => [name, colors[name]]))})};
   });
   spec.beard = checkBeard(raw.beard);
   const s = raw.strands, style = isObject(s) && strandStyles.find(i => i.id === s.style);

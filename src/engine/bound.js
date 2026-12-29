@@ -24,7 +24,7 @@ export function fitTo(pak, model, V) {
   return follow(pak, D, new Float32Array(pak.arrays.position));
 }
 
-function weld(P) {
+export function weld(P) {
   const seen = new Map(), out = new Uint32Array(P.length / 3);
   for (let i = 0; i < out.length; i++) {
     const key = `${Math.round(P[i * 3] * 2e4)},${Math.round(P[i * 3 + 1] * 2e4)},${Math.round(P[i * 3 + 2] * 2e4)}`;

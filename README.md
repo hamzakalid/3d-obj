@@ -42,6 +42,12 @@ behind it: a small reader turns your words into numbers, and your own computer d
   camera or from anywhere, cut it to the part that counts, and they do what is done in it: a punch, a dance, a look. Google's MediaPipe
   finds 33 points of the body and what 51 muscles of the face do; our own code turns that into a movement of this skeleton, feet on the
   ground, jumps in the air, and plays the face on every person, whatever their face is like. Pictures never leave the device.
+- **Make clothes of your own.** Under *Clothes*, *Yours*, *Make clothes* cuts a top, a dress, a skirt or trousers to your measures:
+  length, fit, neck, sleeves, flare, folds and pleats. Choose the cloth (jersey, cotton, linen, denim, silk, wool, knit, leather), its
+  colours and how it moves, and what is on it: a print, edges, a stripe down the side, seams with stitches, pockets, buttons, a belt,
+  a word or two. The person on the stage wears every change at once. Loose cloth is real cloth here: hems, wide sleeves and roomy legs
+  lag behind, swing and fold as they move, and silk does so more than denim. What you keep hangs under *Yours* on your device, fits
+  every body, goes along in links and is saved in files like anything else in the wardrobe.
 - **Set the scene.** Fifteen papers and any colour of your own, and six kinds of light.
 - **Keep them.** *Keep* hangs a print in *My people*, in your browser. *Copy link* puts everything about a person into a link;
   whoever opens it sees exactly the same person.
@@ -96,7 +102,7 @@ spelling mistakes are repaired.
 ## Limits
 
 - All people are adults, 18 or older, and they always wear something.
-- Only what is in the wardrobe can be worn. If something is missing, the nearest thing is taken and the page says so.
+- Words only ask for what is in the wardrobe that came with the app. If something is missing, the nearest thing is taken and the page says so; or make it yourself.
 - The face model knows four broad groups of ancestry. Many peoples are blends of these, and for some that is a rough guess.
 - Names of famous people are recognised and left out: nobody is looked up. Whoever is on a photo has to be an adult who agreed to it.
 - From photos comes a likeness, not a measurement. One photo from the front does not show the profile, so the nose and the chin seen from
@@ -120,6 +126,11 @@ spelling mistakes are repaired.
   A face that was followed plays in the studio and in its pictures; files for other programs get the body's movement without it.
 - The trackers are large: about 25 MB are fetched the first time a body is followed, 20 MB for a face alone. In a browser without a
   graphics card they are slow, and what is followed at once runs behind; a film is read picture by picture and loses nothing.
+- Clothes of your own are tops, dresses, skirts and trousers. Collars, lapels, hoods, zips that open, shoes, hats and layers sewn onto
+  each other are not cut here; buttons, pockets and seams are painted onto the cloth and do not stand out from it. Cloth swings within
+  a few centimetres of where the body carries it, more for what hangs and flows; it does not fall off a shoulder, tangle or tear, and it
+  does not push against other clothes. In files for other programs it hangs as it was cut. Words on cloth are drawn with the letters of
+  the device, so they can look a little different on another one.
 - Tattoos, jewellery and pets do not exist here.
 - Hair that is simulated strand by strand needs WebGPU. Elsewhere, hair made of flat strips is used.
 - The first visit loads about 14 MB, each new person about 1 to 2 MB more, and the first photo 20 to 30 MB once. All data together is about 100 MB.
@@ -189,6 +200,7 @@ words -> src/parse -> a character spec (plain JSON) -> src/engine -> the stage, 
 | `src/photo` | Reads a photo: finds the face, fits the head, takes over skin, hair and colours. Runs Google's models with LiteRT.js in a worker. |
 | `src/motion` | Reads a movement out of an FBX or GLB file that somebody brings and carries it over to this app's skeleton, feet on the ground. |
 | `src/capture` | A movement from what a camera sees. `track.js` runs Google's MediaPipe trackers for body and face on the device; `take.js` makes a movement of what they saw, with `src/motion/pose.js` for the body and `src/motion/face.js` for the face. |
+| `src/tailor` | Makes clothes from a design, in plain JavaScript: `cuts.js` cuts the cloth around the body, `pattern.js` lays its pieces flat, `bind.js` ties it to skin and bones, `paint.js` and `weaves.js` paint cloth and details, `make.js` puts it together. `src/engine/sway.js` moves the loose cloth. |
 | `src/export` | Writes the files for other programs. |
 | `src/app` | The page. `main.js` starts it and shows the first visit; `studio.js` is loaded behind that and brings the engine; `frame.js` is everything around the person, `panels/` what opens from the rail, `guide.js` the way through them step by step, `sheet.js` the character sheet. |
 | `pipeline` | Python and Node scripts that made `public/data` from open sources. Only needed to change the data. |

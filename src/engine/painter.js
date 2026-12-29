@@ -4,7 +4,7 @@ import {photoOf} from '../lib/photos.js';
 import {JOBS} from './paint-jobs.js';
 import {unpack} from './parcel.js';
 
-const ROOM = {skin: 0, eyes: 0, wear: 1, hair: 1}; // which of the two workers does what
+const ROOM = {skin: 0, eyes: 0, wear: 1, hair: 1, tailor: 1}; // which of the two workers does what
 
 export class Painter {
   constructor(library) {
@@ -20,6 +20,7 @@ export class Painter {
         worker.postMessage({base});
         return worker;
       });
+      library.tailor = (id, design) => this.paint('tailor', {id, design}); // clothes that somebody designed are cut off the page too
     } catch {
       this.workers = null;
     }
@@ -39,6 +40,8 @@ export class Painter {
   giveUp() {
     this.workers?.forEach(w => w.terminate());
     this.workers = null;
+    this.library.tailor = null;
+    for (const key of [...this.library.cache.keys()]) if (/^wear\/own-/.test(key)) this.library.cache.delete(key); // they came without their pictures
     const waiting = [...this.jobs.values()];
     this.jobs.clear();
     waiting.forEach(job => this.here(job));

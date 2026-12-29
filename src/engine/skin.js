@@ -428,7 +428,7 @@ async function hairOnHead(library, spec) {
     const {kind, scalp = .85} = (await library.pak(`hair/${h.id}.pak`)).meta;
     return {kind, scalp, color: h.color};
   }));
-  const hidden = await Promise.all((spec.wear ?? []).map(async w => (await library.pak(`wear/${w.id}.pak`)).meta.hair === 'hide'));
+  const hidden = await Promise.all((spec.wear ?? []).map(async w => !w.design && (await library.pak(`wear/${w.id}.pak`)).meta.hair === 'hide'));
   return hidden.some(Boolean) ? {} : kinds.find(h => h.kind === 'hair') ?? {};
 }
 

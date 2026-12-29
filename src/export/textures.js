@@ -6,6 +6,7 @@
 // Normal maps are the OpenGL and glTF kind: green points up in the picture. ORM maps hold occlusion, roughness
 // and metalness in red, green and blue; roughness and metalness still want multiplying by the material's numbers.
 
+const LAID = 2048; // dots a side of a weave once it is laid out
 const canvasOf = (width, height) => {
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', {willReadFrequently: true});
   g.imageSmoothingQuality = 'high';
@@ -30,8 +31,9 @@ function seeThrough(data) {
 }
 
 /** Reads a three.js texture. clear: it has clear parts that matter; most: its longest side; change(data): alters the pixels. */
-function read({image}, name, {clear = false, most = Infinity, change = null}) {
+function read({image, repeat}, name, {clear = false, most = Infinity, change = null}) {
   let {width, height} = image;
+  const times = repeat && (repeat.x > 1 || repeat.y > 1) ? [repeat.x, repeat.y] : null; // a weave: a small picture laid many times, which files have laid out once
   if (clear && image.data) {
     let data = new Uint8ClampedArray(image.data);
     while (Math.max(width, height) > most) [data, width, height] = halved(data, width, height);
@@ -45,9 +47,15 @@ function read({image}, name, {clear = false, most = Infinity, change = null}) {
     g.putImageData(new ImageData(new Uint8ClampedArray(image.data), width, height), 0, 0);
     from = whole;
   }
-  const shrink = Math.min(1, most / Math.max(width, height));
-  const [canvas, g] = canvasOf(width = Math.round(width * shrink), height = Math.round(height * shrink));
-  g.drawImage(from, 0, 0, width, height);
+  const shrink = Math.min(1, most / Math.max(width, height)), side = Math.min(most, LAID);
+  const [canvas, g] = times ? canvasOf(side, side) : canvasOf(Math.round(width * shrink), Math.round(height * shrink));
+  if (times) {
+    g.scale(side / (width * times[0]), side / (height * times[1]));
+    g.fillStyle = g.createPattern(from, 'repeat');
+    g.fillRect(0, 0, width * times[0], height * times[1]);
+    g.resetTransform();
+  } else g.drawImage(from, 0, 0, canvas.width, canvas.height);
+  ({width, height} = canvas);
   if (change) {
     const all = g.getImageData(0, 0, width, height);
     change(all.data);

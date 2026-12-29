@@ -111,6 +111,51 @@ lets the strings fall over legs, seat and floor. A pose alone always gives the s
 the legs. Skin under a skirt, down to 6 cm above the hem, is drawn as a lining in the colour of the skirt, and a shirt ends just
 inside the waistband. For a chair or a stool to carry a skirt, its shape in `prop-shapes.js` says where the seat is (`seated`).
 
+### Clothes that are made in the studio
+A garment of one's own has no file. It is a **design**: a few choices and measures (`src/tailor/design.js`), from which the same
+cloth is cut again wherever it is worn. `makeGarment` (`src/tailor/make.js`) gives it the shape of a wear pak, in a worker
+(`tailor` in `src/engine/paint-jobs.js`) or on the page itself:
+
+```js
+{
+  kind: 'dress',                 // top, dress, skirt, trousers
+  name: 'Garden dress',          // up to 40 letters; a name is made from the design where there is none
+  neck: 'scoop', deep: .1, wide: .07,   // crew, v, scoop, square, boat, high; metres below and beside the pit of the neck
+  sleeve: .17, cuff: .012,       // metres down the arm (0: none), and how far the sleeve's end stands off the arm
+  ease: .012,                    // metres of air between cloth and body
+  hem: .46,                      // metres above the floor on the average body
+  flare: .2, folds: 7, pleats: 0, waist: 1.03,   // of what hangs: how much wider at the hem, soft folds, pressed pleats, where the waist is
+  fabric: 'silk',                // jersey, cotton, linen, denim, silk, wool, knit, leather (src/tailor/weaves.js)
+  flow: null,                    // 0 stiff .. 1 flowing; as the fabric is where left out
+  colors: {cloth: '#3567b0', trim: '#f1ede4', print: '#f1ede4'},
+  print: 'flowers', size: .04,   // none, stripes, bars, checks, dots, flowers, stars; metres from one to the next
+  neckEdge: 0, sleeveEdge: 0, hemEdge: 0, stripe: 0,   // metres of edging, and of a stripe down sleeves or legs
+  seams: true, pockets: 'none', buttons: 0, belt: true,
+  words: 'Hello', wordsAt: 'chest',     // up to 16 letters, on the chest or the back
+  tucked: false                  // a top worn inside trousers and skirts (layer 1 in place of 2.5)
+}
+```
+`tidy` puts every design right: each measure within `LIMITS`, to the millimetre, anything unknown as usual. A design's id is
+`own-` and 14 letters and digits from its tidied text (`idOf` in `src/lib/clothes.js`), so the same design has the same id everywhere.
+
+What `makeGarment` adds to a wear pak:
+- images with `mime: 'raw'` and `width`, `height`: plain RGBA bytes, the picture (`image0`), the `mask` of its three regions
+  `cloth`, `trim` and `print` (`image1`), and one tile of the weave as a normal map (`image2`).
+- `groups[].repeat`: how often that tile lies across the picture, 5 cm of cloth each. Files for other programs get the weave laid out once.
+- `bindIndex` and `bindWeight` with k = 12.
+- array `loose` u8 n: how freely each point moves, 0 where it is sewn or lies on the body, 255 at a loose hem;
+  array `room` u8 n: millimetres of air between the point and the skin, up to 120.
+- meta `sway`: `{flow, reach, stiff}`, `reach` being the metres a loose point may be away from where the bones alone carry it;
+  `made`: the tidied design; `sheet`: `{metres, pieces}`, the side of the square its pattern pieces are laid out on, and their names.
+
+The pieces (front, back, sleeves, legs) are cut along the seams and laid flat at one scale, so a print runs evenly and a
+stitch is as long on a sleeve as on the hem. `Sway` (`src/engine/sway.js`) moves the loose points: each lags behind the body,
+keeps its distance to its neighbours, stays within `reach` and out of the body and the legs, and comes back to the shape it was
+cut in. Skirts and dresses also hang on the strings of `Skirt` like any other. In files the cloth is as it was cut.
+
+Designs that are kept lie in the browser's IndexedDB, store `clothes` of database `anybody`: `{design, at, picture}` under the id,
+80 at most. The wardrobe lists them with `own: true` beside the catalogue; no words ask for them.
+
 meta, hair only:
 - `kind`: `hair`, `brows`, `lashes`, `beard`, `moustache`.
 - `followFace: true` for anything that must move with expressions.
@@ -286,7 +331,8 @@ What the text parser produces, the panel edits and `Human.build` draws:
                                  // length, lip_length: millimetres, curl, grey: 0 .. 1, color}; then `hair` has no beard
   strands: null,                 // {style, length: 'short'|'medium'|'long', color}: WebGPU strand hair instead of a
                                  // hair mesh, styles in src/engine/strand-styles.js. `hair` is worn without WebGPU
-  wear: [{id, colors: {region: '#hex'}}],
+  wear: [{id, colors: {region: '#hex'}}],   // what was made in the studio also has `design` (see "Clothes that are made in the studio"),
+                                 // so that a link carries it; its id is then worked out from the design
   expression: {happy: 0.6},      // names in body.pak meta.expressions
   sculpt: {nose_wide: -.3},      // traits of face/sculpt.pak, -1 .. 1; limits in TRAITS of src/app/faces.js
   muscles: {jaw_drop: .4},       // optional: GNM's muscles, 0 .. 1; _l and _r are the person's own left and right

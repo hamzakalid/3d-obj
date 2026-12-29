@@ -1,9 +1,9 @@
-// What stays on this device, in the browser's own store: skins taken from photos, and movements that somebody brought. No three.js here.
-const NAME = 'anybody', STORES = ['photo skins', 'movements'];
+// What stays on this device, in the browser's own store: skins taken from photos, movements that somebody brought, and the designs of clothes that somebody made. No three.js here.
+const NAME = 'anybody', STORES = ['photo skins', 'movements', 'clothes'];
 
 let opening = null;
 const base = () => opening ??= new Promise((done, fail) => {
-  const ask = indexedDB.open(NAME, 2);
+  const ask = indexedDB.open(NAME, 3);
   ask.onupgradeneeded = () => { for (const name of STORES) if (!ask.result.objectStoreNames.contains(name)) ask.result.createObjectStore(name); };
   ask.onsuccess = () => {
     ask.result.onversionchange = () => { ask.result.close(); opening = null; }; // another tab has a newer app and needs the store

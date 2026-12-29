@@ -253,6 +253,81 @@ try {
     await picture(page, '04-clothes');
   });
 
+  await step('clothes: a dress of one’s own is made, kept, and goes along in links and files', async () => {
+    const own = await open(1280, 800, {hash: `#p-${await packLink({text: 'a woman', seed: 7, choices: {}, spec: {seed: 7, gender: 0}})}`});
+    inner.push(own.context());
+    await ready(own);
+    const clothes = own.locator('.panel.clothes'), room = clothes.locator('.tailor'), tiles = clothes.locator('.items .item');
+    await panel(own, 'Clothes');
+    await clothes.locator('.store .opt', {hasText: 'Yours'}).click();
+    await clothes.getByText('Nothing made yet.').waitFor();
+    await clothes.getByRole('button', {name: 'Make clothes'}).click();
+    await room.getByRole('heading', {name: 'Make clothes'}).waitFor();
+    assert.ok(await clothes.getByLabel('Find clothes').isHidden(), 'the room takes the place of the wardrobe');
+    // They put on what is being made, with every change: first a top, then a dress in place of it.
+    assert.equal((await current(own)).spec.wear.find(w => w.design)?.design.kind, 'top');
+    await room.getByText('Dress', {exact: true}).click();
+    await room.getByRole('slider', {name: 'Flare'}).fill('0.3');
+    await room.getByText('Cloth', {exact: true}).click();
+    await room.getByText('Silk', {exact: true}).click();
+    await room.getByText('Details', {exact: true}).click();
+    await room.getByText('Flowers', {exact: true}).click();
+    await room.getByRole('switch', {name: /A belt/}).check();
+    await room.getByLabel('Words on it').fill('Hello');
+    await room.getByLabel('Its name').fill('Garden dress');
+    await own.waitForTimeout(1500);
+    const made = await current(own), worn = made.spec.wear.filter(w => w.design), [{design}] = worn;
+    assert.equal(worn.length, 1, 'one try takes the place of the one before');
+    assert.deepEqual([design.kind, design.flare, design.fabric, design.print, design.belt, design.words, design.name], ['dress', .3, 'silk', 'flowers', true, 'Hello', 'Garden dress']);
+    assert.match(worn[0].id, /^own-[0-9a-z]{14}$/);
+    assert.ok(!made.spec.wear.some(w => ['top', 'bottom'].includes(catalogues.wear.find(i => i.id === w.id)?.slot)), 'a dress takes the place of top and trousers');
+    assert.equal(await room.locator('[role=status]').textContent(), '');
+    assert.deepEqual(await tooWide(own), []);
+    await picture(own, '28-tailor');
+    // Kept: it hangs under Yours with a picture of its own.
+    await room.getByRole('button', {name: 'Keep it'}).click();
+    await room.getByText('“Garden dress” hangs under Yours in Clothes, on this device.').waitFor();
+    assert.ok(await room.getByRole('button', {name: 'Kept'}).isDisabled());
+    await room.getByRole('button', {name: '‹ All clothes'}).click();
+    await tiles.filter({hasText: 'Garden dress'}).waitFor();
+    assert.equal(await tiles.count(), 1, 'what was only tried on is gone');
+    assert.ok(await tiles.first().locator('input').isChecked());
+    assert.match(await tiles.first().locator('.thing').getAttribute('style'), /data:image\/webp/);
+    await own.locator('.worn', {hasText: 'Garden dress'}).waitFor();
+    await picture(own, '29-yours');
+    // The link holds the design: on another device, where nothing is kept, they wear the same dress.
+    const other = await open(1000, 760, {hash: new URL(own.url()).hash});
+    inner.push(other.context());
+    assert.deepEqual((await current(other)).spec.wear.find(w => w.design)?.design, design);
+    await panel(other, 'Clothes');
+    await other.locator('.worn', {hasText: 'Garden dress'}).waitFor();
+    assert.match(await other.locator('.worn .thing').first().getAttribute('style'), /data:image\/svg/);
+    await other.context().close();
+    // A file for another program has the dress in it, under its name.
+    await own.getByRole('button', {name: 'Export', exact: true}).click();
+    await own.getByRole('radio', {name: /Blender/}).check({force: true});
+    const glb = await saved(own, 'Save for Blender', 'dress.glb');
+    assert.equal(glb.toString('latin1', 0, 4), 'glTF');
+    const file = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(file.nodes.some(n => /Garden_dress/.test(n.name ?? '')), 'the dress is in the file');
+    assert.ok(file.materials.some(m => /Garden_dress/.test(m.name ?? '') && m.pbrMetallicRoughness?.baseColorTexture && m.normalTexture), 'with its picture and its weave');
+    await own.keyboard.press('Escape');
+    // It is still there when the page is opened again, can be changed, and goes when it is removed.
+    await own.reload();
+    await ready(own);
+    await panel(own, 'Clothes');
+    await tiles.filter({hasText: 'Garden dress'}).waitFor();
+    await clothes.getByRole('button', {name: 'Change “Garden dress”'}).click();
+    await room.getByRole('heading', {name: 'Make clothes'}).waitFor();
+    assert.equal(await room.getByLabel('Its name').inputValue(), 'Garden dress');
+    assert.ok(await room.getByRole('button', {name: 'Kept'}).isDisabled());
+    await room.getByRole('button', {name: '‹ All clothes'}).click();
+    await clothes.getByRole('button', {name: 'Remove it from Yours'}).click();
+    await clothes.getByText('“Garden dress” is off this device.').waitFor();
+    assert.ok((await current(own)).spec.wear.some(w => w.design?.name === 'Garden dress'), 'they wear it until they change');
+    await own.context().close();
+  });
+
   await step('hair and face: every panel opens with this person in it', async () => {
     await start();
     for (const [i, name] of ['Hair', 'Face'].entries()) {

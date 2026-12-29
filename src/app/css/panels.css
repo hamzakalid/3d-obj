@@ -67,11 +67,11 @@
 .bring .row { flex-wrap: wrap; gap: 0 16px; }
 .bring p { margin-top: 6px; text-wrap: pretty; }
 .bring p:empty { display: none; }
-.bring .wrong, .capture .wrong { padding-left: 12px; border-left: 3px solid var(--pencil); font-weight: 500; }
+.bring .wrong, .capture .wrong, .tailor .wrong { padding-left: 12px; border-left: 3px solid var(--pencil); font-weight: 500; }
 /* Moves: a movement from what a camera sees */
-.capture { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.capture .back { justify-content: space-between; gap: 12px; }
-.capture .lead { text-wrap: pretty; }
+.capture, .tailor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.capture .back, .tailor .back { justify-content: space-between; gap: 12px; }
+.capture .lead, .tailor .lead { text-wrap: pretty; }
 .capture .scroll { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
 .capture .scroll > p:empty { display: none; }
 .capture .screen { position: relative; flex: none; align-self: center; max-width: 100%; overflow: hidden; border-radius: 6px; background: #141516; line-height: 0; }
@@ -122,6 +122,20 @@
 /* Dark clothes would vanish on the dark sheet. */
 [data-theme='dark'] .wardrobe .thing { border-radius: 8px; background-color: color-mix(in oklab, var(--sheet), #fff 26%); }
 
+/* Clothes of one's own, and the room where they are made */
+.made { margin: 0 0 12px; }
+.made .row { gap: 4px 16px; }
+.made p { margin-top: 6px; text-wrap: pretty; }
+.made p:empty, .tailor .foot p:empty { display: none; }
+.tailor .top .field { margin: 10px 0 0; }
+.tailor .scroll { padding-top: 8px; }
+.tailor .scroll > details:first-child { border-top: 0; }
+.tailor .seg { flex-wrap: wrap; font-size: var(--t14); }
+.tailor .words { display: flex; align-items: center; gap: 12px; }
+.tailor .words span { flex: none; font-weight: 500; }
+.tailor .words input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--rim); border-radius: 10px; background: var(--field); }
+.tailor .foot { display: flex; flex-direction: column; gap: 8px; padding: 10px 20px 12px; border-top: 1px solid var(--line); }
+.tailor .foot .acts { align-items: center; gap: 4px 16px; }
 @media (max-width: 1180px) and (min-width: 768px) {
   .store { grid-template-columns: 116px minmax(0, 1fr); }
   .moving .items { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -145,7 +159,15 @@
   .heads .stack > .field:first-child > .swatches { display: flex; margin: 0 -16px; padding: 0 10px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   .heads .stack > .field:first-child .sw { flex: 0 0 44px; }
   .moving .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 12px 4px 8px; }
-  .capture .lead { display: none; }
+  .capture .lead, .tailor .lead { display: none; }
+  .wardrobe.making { overflow: hidden; }
+  .tailor .foot { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px 8px; }
+  .tailor .foot .words { flex: 1 1 120px; min-width: 0; }
+  .tailor .foot .words span { position: absolute; clip-path: inset(50%); }
+  .tailor .foot .acts { flex: none; }
+  .tailor .foot p { flex: 1 0 100%; }
+  .tailor .top .field { margin-top: 4px; }
+  .tailor .scroll { padding-inline: 16px; }
   .capture .acts > .button { flex: 1 1 auto; padding-inline: 10px; }
   .capture .switch { flex: none; justify-content: space-between; }
   .capture .scroll { gap: 8px; padding-top: 4px; }
