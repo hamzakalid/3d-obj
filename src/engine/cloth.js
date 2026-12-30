@@ -165,6 +165,10 @@ export async function garmentMaterials(library, wear) {
     if (g.normal !== undefined) {
       material.normalMap = await once(flat, g.normal, async () =>
         finish(new THREE.Texture(await library.packImage(path, g.normal)), false));
+      if (g.repeat) { // a small piece of weave, laid side by side
+        material.normalMap.repeat.setScalar(g.repeat);
+        material.normalMap.userData.repeat = g.repeat;
+      }
       material.normalScale.set(1, -1); // uvs run down the image
     }
     if (g.opacity !== undefined) Object.assign(material, {transparent: true, opacity: g.opacity, depthWrite: false});

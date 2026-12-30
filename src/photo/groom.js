@@ -1,7 +1,8 @@
 // Reads the hair, the beard and what is worn on the head from a photo. No DOM in here.
 import {toDisplay} from '../lib/hueman.js';
 import {project} from './fit.js';
-import {LINEAR, middleOf} from './bake.js';
+import {BEARD, FIELD as BEARD_FIELD, partsAt} from '../lib/beard-map.js';
+import {blur, LINEAR, middleOf, smooth} from './bake.js';
 import {areaAt} from './look.js';
 
 /** The field around the middle of a head (metres, seen from the front) in which hairstyles are compared. */
@@ -86,33 +87,116 @@ export function matchHair({cover: hair, straight}, shapes, styles, gender) {
   }).sort((a, b) => b.fit - a.fit);
 }
 
-/** {kind: hair of the catalogue or null, shade: 0 .. 1} of the beard, from an unwrapped photo without its light. at(x, y): which zone a texel is. */
-export function readBeard({rgb, view, hair, alpha}, size, isBeard, isPlain) {
-  const parts = {lip: [], chin: [], jaw: []}, plain = [], grow = {lip: [], chin: [], jaw: []};
-  for (let y = 0; y < size; y += 3) for (let x = 0; x < size; x += 3) {
-    const i = y * size + x, light = .3 * rgb[0][i] + .6 * rgb[1][i] + .1 * rgb[2][i];
-    if (view[i] < .5) continue;
-    if (isPlain(x, y) && alpha[i] > .8) plain.push(light);
-    if (!isBeard(x, y)) continue;
-    const u = Math.abs(x / size - .5), v = y / size, part = v < .515 && u < .07 ? 'lip' : v > .555 && u < .07 ? 'chin' : u > .1 ? 'jaw' : null;
-    if (!part) continue;
-    grow[part].push(hair[i]);
-    if (alpha[i] > .5) parts[part].push(light);
+const GROWN = .5; // of the hair that the model sees in a place: from here on it is a beard that hides the skin
+const ROUGH = [1.3, 2]; // how much more uneven than plain skin a place is, from maybe to surely: stubble is dotted, a shadow is not
+const FAINT = .3, LITTLE = .12; // what is less than that, in a place and of a whole part, is the edge of the hair of the head or nothing at all
+const lit = ([r, g, b]) => .3 * r + .6 * g + .1 * b, pure = ([r, g, b]) => (Math.max(r, g, b) - Math.min(r, g, b)) / (Math.max(r, g, b) + 1e-4);
+
+/**
+ * The beard that photos show: {map: how much of each cell of the beard's field (src/lib/beard-map.js) has hair (bytes), lip, chin, jaw, cheeks, neck: the same for each part (0 .. 1),
+ * thick: how much it hides the skin where it grows, 0 .. 1, on the lip and elsewhere, colour (linear) or null, grey: the share of grey hairs}.
+ * sheets: from unwrap(), without their light; all: what merge() made of them; is(x, y): 'plain' for plain skin, 'brows' for brows;
+ * skin: its colour (linear); hair: that of the head, or null.
+ */
+export function readBeard(sheets, {fields, most}, size, is, skin, hair = null) {
+  const n = size * size, light = fields[3], seen = Float32Array.from(most, a => (a > .3 ? 1 : 0)), called = new Float32Array(n), sum = new Float32Array(n);
+  for (const {view, straight, hair: h} of sheets) for (let i = 0; i < n; i++) if (view[i] > .2) {
+    const w = view[i] * Math.max(.05, straight[i]);
+    called[i] += w * h[i];
+    sum[i] += w;
   }
-  const usual = middleOf(plain), mean = list => list.reduce((s, x) => s + x, 0) / (list.length || 1);
-  // Grown hair is told apart by the model; shorter hair only darkens the skin.
-  const of = part => Math.min(1, Math.max(mean(grow[part]), Math.max(0, usual - middleOf(parts[part]) - .12) / 1.1));
-  return {lip: of('lip'), chin: of('chin'), jaw: of('jaw'), grown: mean([...grow.chin, ...grow.jaw])};
+  const soft = blur(light, seen, size, size, 3), rough = Float32Array.from(light, (x, i) => (seen[i] ? Math.abs(x - soft[i]) : 0)), fine = blur(rough, seen, size, size, 5), slow = blur(light, seen, size, size, 6);
+  const usual = [[], []], brows = [];
+  for (let y = 2; y < size; y += 5) for (let x = 2; x < size; x += 5) {
+    const o = y * size + x, kind = most[o] > .8 ? is(x, y) : null;
+    if (kind === 'plain') { usual[0].push(slow[o]); usual[1].push(fine[o]); } else if (kind === 'brows') brows.push(soft[o]);
+  }
+  const bright = middleOf(usual[0]), even = middleOf(usual[1]) || .01, {left, top, wide, high, cols, rows} = BEARD_FIELD, cells = [], parts = [0, 0, 0, 0, 0];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const u = left + (i + .5) / cols * wide, v = top + (j + .5) / rows * high, x0 = Math.round(u * size), y0 = Math.round(v * size), colour = [0, 0, 0];
+    let grown = 0, dark = 0, uneven = 0, count = 0, known = 0;
+    for (let b = -2; b <= 2; b += 2) for (let a = -2; a <= 2; a += 2) {
+      const o = (y0 + b) * size + x0 + a;
+      if (!sum[o]) continue;
+      known++;
+      grown += called[o] / sum[o];
+      if (!seen[o]) continue;
+      count++;
+      dark += bright - slow[o];
+      uneven += fine[o] / even;
+      for (let c = 0; c < 3; c++) colour[c] += Math.exp(fields[c][o]) * skin[c];
+    }
+    partsAt(u, v, parts);
+    const room = parts[0] + parts[1] + parts[2] + parts[3] + parts[4];
+    if (known && room > .02) cells.push({o: j * cols + i, parts: [...parts], room, grown: grown / known, seen: count > 0, dark: dark / (count || 1), uneven: uneven / (count || 1), colour: colour.map(c => c / (count || 1))});
+  }
+  // How dark hair is that hides the skin: the darkest of what is there, of the brows and of the hair of the head.
+  const inside = cells.filter(c => c.seen && c.room > .6).map(c => c.dark).sort((a, b) => a - b), darkest = inside.length ? inside[inside.length * .92 | 0] : 0;
+  const other = hair ? Math.log((lit(skin) + .002) / (lit(hair) + .002)) : brows.length > 20 ? bright - brows.sort((a, b) => a - b)[brows.length >> 2] : 0, whole = Math.max(.35, darkest, .8 * other), own = pure(skin);
+  const map = new Uint8Array(cols * rows), had = [0, 0, 0, 0, 0], space = [0, 0, 0, 0, 0], thick = [0, 0, 0, 0], colours = [];
+  for (const c of cells) {
+    const label = smooth(GROWN - .25, GROWN + .25, c.grown), dotted = c.seen ? smooth(...ROUGH, c.uneven) : 0;
+    // Hair without colour hides skin that has one, however light it is; hair of a colour is as dark as that of the head, and the lip is too narrow to show all of it.
+    const pale = c.seen ? smooth(.3, .6, 1 - pure(c.colour) / own) : 0, hides = c.seen ? Math.min(1, Math.max(c.dark / whole * (1 + .4 * c.parts[0] / c.room), pale)) : 0;
+    const cover = Math.max(label, Math.max(smooth(.08, .3, c.dark), pale) * Math.max(dotted, smooth(.5, .8, hides) * (1 - c.parts[4] / c.room))) * Math.min(1, c.room * 2), opaque = Math.max(label, hides);
+    map[c.o] = cover < FAINT ? 0 : Math.round(255 * cover);
+    for (let k = 0; k < 5; k++) { had[k] += c.parts[k] * cover; space[k] += c.parts[k]; }
+    const on = c.parts[0] > .5 ? 0 : 2;
+    thick[on] += cover * opaque;
+    thick[on + 1] += cover;
+    if (c.seen && cover > .6 && hides > .6) colours.push([lit(c.colour), ...c.colour]);
+  }
+  let colour = null, grey = 0;
+  if (colours.length > 12) {
+    colours.sort(([a], [b]) => a - b);
+    colour = [1, 2, 3].map(k => middleOf(colours.slice(colours.length * .2 | 0, Math.ceil(colours.length * .7)).map(c => c[k])));
+    // Hair without colour that is not dark is white hair among darker ones.
+    if (pure(colour) < .22 && lit(colour) > .05) {
+      grey = smooth(.04, .34, lit(colour));
+      colour = colour.map(c => c * .035 / lit(colour));
+    }
+  }
+  const share = had.map((x, k) => { const part = Math.min(1, x / (space[k] || 1)); return part < LITTLE ? 0 : part; });
+  return {map, lip: share[0], chin: share[1], jaw: share[2], cheeks: share[3], neck: share[4], thick: [thick[1] > .5 ? thick[0] / thick[1] : 0, thick[3] > .5 ? thick[2] / thick[3] : 0], colour, grey};
 }
 
-/** The beard and moustache of the catalogue for what readBeard() saw: ids. */
-export function matchBeard({lip, chin, jaw, grown}) {
-  const full = Math.min(chin, jaw);
-  if (grown > .45 && full > .4) return ['full-beard'];
-  if (full > .5) return ['short-beard'];
-  if (Math.max(chin, jaw) > .3 && lip > .15 && jaw > .15) return ['stubble'];
-  if (chin > .35) return [lip > .35 ? 'circle-beard' : 'goatee'];
-  return lip > .33 ? ['moustache'] : [];
+/**
+ * How far (metres) a beard reaches below a chin in a photo: 0 for none. chin: [x, y] of the vertices of the chin in the picture; isHair(x, y): what
+ * the model calls hair; colour, skin: of the beard and the skin (linear), without light. Only a beard far darker than the skin tells itself from a neck in the shade.
+ */
+export function beardReach({data, width, height}, photo, chin, isHair, colour, skin) {
+  if (!chin.length) return 0;
+  const lowest = chin.reduce((a, b) => (b[1] > a[1] ? b : a)), scale = Math.exp(photo.at[3] - photo.at[2]), found = [], dark = colour && lit(colour) < .3 * lit(skin);
+  // Next to the chin's own colour in the photo, which has the photo's light.
+  const at = (x, y) => { const o = (Math.round(y) * width + Math.round(x)) * 4; return .3 * LINEAR[data[o]] + .6 * LINEAR[data[o + 1]] + .1 * LINEAR[data[o + 2]]; };
+  const from = middleOf(chin.filter(([x, y]) => x > 1 && y > 1 && x < width - 2 && y < height - 2).map(([x, y]) => at(x, y)));
+  for (let k = -3; k <= 3; k++) {
+    const x = Math.round(lowest[0] + k * .004 * scale);
+    if (x < 1 || x >= width - 1) continue;
+    let y = Math.round(lowest[1] - .012 * scale), last = y, gap = 0;
+    for (; y < height - 1 && gap < .004 * scale; y++) if (isHair(x, y) > .5 || dark && at(x, y) < from * 1.7 + .004) { last = y; gap = 0; } else gap++;
+    found.push(Math.max(0, last - lowest[1]) / scale);
+  }
+  return middleOf(found);
+}
+
+const lengthOf = thick => Math.max(.6, 10 * thick - 1.5); // millimetres, of hair that hides so much of the skin
+const SHINE = .3; // of what a beard in a picture shows is its own colour; the rest is light on it
+
+/**
+ * The beard to grow for what readBeard() and beardReach() saw, as in a character's spec, or null for none. reach: metres; hairColour: of the head,
+ * as #rrggbb, for stubble, which is too short to show its own.
+ */
+export function beardOf(seen, reach, gender, hex, hairColour, straight = null) {
+  const {lip, chin, jaw, cheeks, neck, thick, colour, grey} = seen, most = Math.max(lip, chin, jaw);
+  // Long hair falls over the jaw of whoever has it; a beard is also on the chin or the lip, and hides the skin.
+  if (most < .15 || gender < .5 && (Math.max(lip, chin) < .5 || Math.max(...thick) < .5)) return null;
+  const round = (x, to = 100) => Math.round(x * to) / to, reached = Math.max(chin, jaw) > .4 && thick[1] > .6 && reach > .005 ? Math.min(90, reach * 1150) : 0;
+  const length = Math.max(lengthOf(thick[1]), reached), above = lip > .15 ? lengthOf(thick[0]) : length;
+  return {
+    lip: round(lip), chin: round(chin), jaw: round(jaw), cheeks: round(cheeks), neck: round(neck), length: round(length, 10), lip_length: round(Math.min(14, Math.max(above, above > 3 ? .3 * length : 0)), 10),
+    curl: straight === null ? BEARD.curl : round(Math.min(.95, Math.max(.1, 2.6 - 3 * straight))), grey: round(Math.min(.9, grey)), color: colour ? hex(colour.map(c => c * SHINE)) : hairColour ?? BEARD.color
+  };
 }
 
 /** The colour of eyes by name, from the irises and the whites of the eyes beside them (linear), which show the colour of the light. */

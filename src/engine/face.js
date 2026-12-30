@@ -53,7 +53,7 @@ export function learn(model, {meta, arrays}) {
 }
 
 /** Adds {name: weight} of one set to vertices, and to joints where there are any. */
-function add(model, set, weights, V, J) {
+export function add(model, set, weights, V, J) {
   const {verts, joints, at} = model.sets?.get(set) ?? {}, m = verts?.length * 3;
   if (!verts) throw new Error(`The face pack with ${set} is not loaded`);
   for (const [name, w] of Object.entries(weights)) {

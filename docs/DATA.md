@@ -41,19 +41,41 @@ Labels, limits, ready-made parts, feelings and the main sliders, which move seve
 `test/unit/faces.test.js` checks that they fit the packs.
 
 ## photo/
-What reads a photo, loaded when somebody brings one; `pipeline/s04_photo.py` makes all but the last. `src/photo` works with it, in this order:
+What reads photos, loaded when somebody brings one; `pipeline/s04_photo.py` makes all but the last. `src/photo` works with it, in this order:
 1. `look.js` finds the largest face (`faces.tflite`, MediaPipe), marks 729 points of the head with an error for each (`points.tflite`,
-   Google's landmark model for GNM) and tells hair, skin, clothes and things apart (`areas.tflite`, MediaPipe).
-2. `fit.js` finds the camera, the directions of GNM's head and those of the face it makes, that put the points where the photo has them.
-   `points.pak` holds how each point moves with every direction, and `zones`, what each spot of the skin's sheet belongs to.
-   What belongs to the face it makes is left out of the person.
-3. `bake.js` lays the photo on the skin of the fitted head, takes the light out, fills what is hidden from the other side of the face, and
-   keeps the difference to the average colour, as `skin.js` does with the painted skins.
-4. `groom.js` compares the outline of the hair with `hair.json`, all hairstyles from the front as a grid of digits (0 none .. 9 all),
-   which `node tools/hair-shapes.mjs` draws, and names beard and eyes. `words.js` says it all in words, which choose the clothes.
+   Google's landmark model for GNM) and tells hair, skin, clothes and things apart (`areas.tflite`, MediaPipe). `follow()` does only the
+   points, from where the head was in the picture before: that is fast enough to follow a head in a film.
+2. `views.js` names the six views of a scan (front, half and far to each side, chin up) and says which one a picture shows.
+   `poseOf()` in `fit.js` tells which way a head is turned from its points alone, in degrees, against the average head.
+3. `fit.js` finds one head for all views: the camera of each, the directions of GNM's head and, for each view, those of the face it makes,
+   that put the points where the photos have them. `points.pak` holds how each point moves with every direction, and `zones`, what each
+   spot of the skin's sheet belongs to. What belongs to the face a view makes is left out of the person.
+4. `bake.js` lays every view on the skin of the fitted head (`unwrap`), takes its light out (`unlight`) and joins them (`merge`): the slow
+   changes of colour come from all views that show a spot, the fine ones from the one view that looks at it most squarely, so that
+   nothing is blurred by adding up.
+   What no view shows is filled from the other side of the face. `findMarks` finds the small dark marks that are in more than one view or
+   clear in one, so that they are kept as they are and raised a little. What is kept is the difference to the average colour, as `skin.js`
+   does with the painted skins. With more than one view the head's sheet is twice as fine (2048 pixels).
+5. `groom.js` compares the outline of the hair with `hair.json`, all hairstyles from the front as a grid of digits (0 none .. 9 all),
+   which `node tools/hair-shapes.mjs` draws, and names the eyes. `readBeard` reads facial hair from the joined skin: where beards grow
+   (`src/lib/beard-map.js`), how much darker than the plain skin beside it and how uneven each spot is. That gives a map of how densely hair
+   grows, how much of lip, chin, jaw, cheeks and neck it covers, how thick it is and its colour. `beardReach` measures how far a beard hangs
+   below the chin, and `beardOf` makes the `beard` of the spec from both. `words.js` says it all in words, which choose the clothes.
 
-`jobs.js` does the work, in `worker.js` or, where workers are not to be had, on the page. The photo is not kept. The skin is, as `{blob, tone}` in the
-database `anybody` of this browser (`src/lib/photos.js`), at most 40 of them.
+`jobs.js` does the work, in `worker.js` or, where workers are not to be had, on the page: `load`, `stand` (takes the average head, for
+`poseOf`), `look`, `track` (one picture of a film), `fit`, `bake`. `src/app/photo-desk.js` is the room around it: it keeps the best picture
+of each view, by how near it is to the view and how crisp. Photos and films are not kept. The skin is, as
+`{blob, tone, marks: [[u, v, radius, strength]], beard: {map, lip, chin, jaw, cheeks, neck} | null}` in the database `anybody` of this browser
+(`src/lib/photos.js`), at most 40 of them. `map` is one byte for each cell of `FIELD` in `beard-map.js`.
+
+## Beards of single hairs
+`spec.beard` grows a beard on the skin instead of putting a mesh on it. `src/lib/beard-map.js` says where on the head's sheet the parts are
+(`partsAt`), has the beards to start from (`BEARDS`, each with `like`: the usual mesh that looks most like it) and `densityOf(beard, own)`:
+how densely hair grows at a spot, from the sliders and, for somebody from a scan, from their own map. `src/engine/beard.js` (`growBeard`)
+scatters roots over the triangles of the fitted head by that density and makes each hair a narrow strip of a few segments that leaves the
+skin along its slope, bends down, curls, and has its own shade; it is bound to the head like any hair mesh and follows the face.
+`belowBeard` in `skin.js` darkens the skin below, which is all that very short stubble is. Files cannot hold it, see `withoutGrown` in
+`src/export/gather.js`.
 
 ## Bound meshes: wear/<id>.pak and hair/<id>.pak
 Arrays: `position` f32 n x 3, `uv` f32 n x 2, `index`, `bindIndex` u16 n x k (GNM
@@ -88,6 +110,51 @@ around both legs down to the hem. The engine ties what is below the hips to stri
 lets the strings fall over legs, seat and floor. A pose alone always gives the same folds; in a movement the cloth swings after
 the legs. Skin under a skirt, down to 6 cm above the hem, is drawn as a lining in the colour of the skirt, and a shirt ends just
 inside the waistband. For a chair or a stool to carry a skirt, its shape in `prop-shapes.js` says where the seat is (`seated`).
+
+### Clothes that are made in the studio
+A garment of one's own has no file. It is a **design**: a few choices and measures (`src/tailor/design.js`), from which the same
+cloth is cut again wherever it is worn. `makeGarment` (`src/tailor/make.js`) gives it the shape of a wear pak, in a worker
+(`tailor` in `src/engine/paint-jobs.js`) or on the page itself:
+
+```js
+{
+  kind: 'dress',                 // top, dress, skirt, trousers
+  name: 'Garden dress',          // up to 40 letters; a name is made from the design where there is none
+  neck: 'scoop', deep: .1, wide: .07,   // crew, v, scoop, square, boat, high; metres below and beside the pit of the neck
+  sleeve: .17, cuff: .012,       // metres down the arm (0: none), and how far the sleeve's end stands off the arm
+  ease: .012,                    // metres of air between cloth and body
+  hem: .46,                      // metres above the floor on the average body
+  flare: .2, folds: 7, pleats: 0, waist: 1.03,   // of what hangs: how much wider at the hem, soft folds, pressed pleats, where the waist is
+  fabric: 'silk',                // jersey, cotton, linen, denim, silk, wool, knit, leather (src/tailor/weaves.js)
+  flow: null,                    // 0 stiff .. 1 flowing; as the fabric is where left out
+  colors: {cloth: '#3567b0', trim: '#f1ede4', print: '#f1ede4'},
+  print: 'flowers', size: .04,   // none, stripes, bars, checks, dots, flowers, stars; metres from one to the next
+  neckEdge: 0, sleeveEdge: 0, hemEdge: 0, stripe: 0,   // metres of edging, and of a stripe down sleeves or legs
+  seams: true, pockets: 'none', buttons: 0, belt: true,
+  words: 'Hello', wordsAt: 'chest',     // up to 24 letters, on the chest or the back, as large as fits there
+  tucked: false                  // a top worn inside trousers and skirts (layer 1 in place of 2.5)
+}
+```
+`tidy` puts every design right: each measure within `LIMITS`, to the millimetre, anything unknown as usual. A design's id is
+`own-` and 14 letters and digits from its tidied text (`idOf` in `src/lib/clothes.js`), so the same design has the same id everywhere.
+
+What `makeGarment` adds to a wear pak:
+- images with `mime: 'raw'` and `width`, `height`: plain RGBA bytes, the picture (`image0`), the `mask` of its three regions
+  `cloth`, `trim` and `print` (`image1`), and one tile of the weave as a normal map (`image2`).
+- `groups[].repeat`: how often that tile lies across the picture, 5 cm of cloth each. Files for other programs get the weave laid out once.
+- `bindIndex` and `bindWeight` with k = 12.
+- array `loose` u8 n: how freely each point moves, 0 where it is sewn or lies on the body, 255 at a loose hem;
+  array `room` u8 n: millimetres of air between the point and the skin, up to 120.
+- meta `sway`: `{flow, reach, stiff}`, `reach` being the metres a loose point may be away from where the bones alone carry it;
+  `made`: the tidied design; `sheet`: `{metres, pieces}`, the side of the square its pattern pieces are laid out on, and their names.
+
+The pieces (front, back, sleeves, legs) are cut along the seams and laid flat at one scale, so a print runs evenly and a
+stitch is as long on a sleeve as on the hem. `Sway` (`src/engine/sway.js`) moves the loose points: each lags behind the body,
+keeps its distance to its neighbours, stays within `reach` and out of the body and the legs, and comes back to the shape it was
+cut in. Skirts and dresses also hang on the strings of `Skirt` like any other. In files the cloth is as it was cut.
+
+Designs that are kept lie in the browser's IndexedDB, store `clothes` of database `anybody`: `{design, at, picture}` under the id,
+80 at most. The wardrobe lists them with `own: true` beside the catalogue; no words ask for them.
 
 meta, hair only:
 - `kind`: `hair`, `brows`, `lashes`, `beard`, `moustache`.
@@ -150,7 +217,9 @@ rest pose, in the parent's frame), `root` f32 frames x 3 (hip offset from rest, 
 rest hip height, with steady travel removed; `travel` is that travel per second), `low` f32
 frames (height of the body's lowest point above the floor, in hip heights: 0 while anything
 touches the ground), `feet` f32 frames x 2 (the same for the left and the right foot alone) and,
-only where somebody leans on them, `hands` f32 frames x 2.
+only where somebody leans on them, `hands` f32 frames x 2. A movement that a camera saw on somebody may carry their face: `face` u8
+frames x channels (0 .. 255 for how far each one goes) with `meta.face`, the names of the channels: the 51 of ARKit that MediaPipe
+tells, as `src/motion/face.js` lists them. `src/engine/mimic.js` plays them with GNM's muscles on whatever face the person has.
 Clips made for each sex are `<name>-female` and `<name>-male`.
 
 The clips are made on the average body, where `pipeline/motion.py` also mends what the sources
@@ -159,6 +228,49 @@ should hang. `src/engine/contact.js` fits each pose to the person at hand: it mo
 the lowest point of this body and these shoes is at `low`, bends the legs until feet near the
 ground are as high as `feet` says, brings hands that carry weight to the ground (the back bends if
 the arms are too short), and pushes arms and hands out of a wider body and its clothes.
+
+## Movements that somebody brings
+`src/motion` makes the same pack in the browser from an FBX or GLB file, in three steps:
+
+1. `read.js` opens the file with three.js, with a loader that fetches nothing the file names. It finds the joints by the names that Mixamo,
+   Unity, Unreal Engine, VRM and this app's own files give them (`namesFor`), takes how the skeleton rests (for FBX what its skin was bound
+   to, otherwise how the nodes stand before anything moves) and writes down where every joint is and how it is turned, 30 times a second, for
+   every movement in the file.
+2. `retarget.js` carries one movement over to GNM's joints the way `pipeline/motion.py` does for the movements that come with the app. The
+   skeleton is turned to look our way. Each of our joints gets the turn that the source's joint made since it rested, after the rest poses
+   were lined up: limbs by their direction and the hinge of elbow and knee, hands by the palm, fingers by the line of the knuckles, feet by
+   where they point; the trunk as it is. So a T-pose and an A-pose both do, and bones may lie any way about themselves. The hips follow the
+   source's, scaled by the length of the legs, and the legs are bent again so that the ankles are where the source has them. A forearm does
+   not roll at the elbow: the wrist takes it. If the last picture is all but the first, the difference is spread over the whole and the
+   movement repeats (`loop`); steady travel is taken out, and a walk on the spot gets its `travel` from how fast the standing foot slides.
+   `feet` come from the points under our own soles, `low` also from the joints that may touch the ground. Hands that carry weight and seats
+   (`hands`, `seat`) are not worked out.
+3. `import.js` gives each a name from its file and a small picture drawn with a few strokes, and `src/lib/moves.js` keeps
+   `{about, meta, arrays}` in IndexedDB under an id `own-<time>`: `about` is the entry for the catalogue (`category: 'own'`, no keywords).
+
+## Movements from a camera
+`src/capture` makes the same pack of what a camera or a film shows. The trackers are Google's: `capture/pose_landmarker_full.task` and
+`capture/face_landmarker.task` (MediaPipe, Apache 2.0, unchanged), run by `@mediapipe/tasks-vision` in the page. They are fetched when
+somebody first asks for them.
+
+1. `track.js` gives for each picture `{world, image, shapes, head}`: 33 points of the body in metres about the middle of the hips, each
+   with how sure it is; the same points in the picture; what 51 muscles of the face do, 0 .. 1; how the head is turned.
+2. `src/motion/pose.js` makes a pose of the points. Chest and hips come from the lines of shoulders and hips, the head from the face or
+   from ears, eyes and mouth; upper arm, forearm, thigh and shin point where the points say, and turn about themselves so that elbow and
+   knee bend on their hinges; hands follow the knuckles; fingers are held as chosen (`HANDS`), because no tracker of bodies sees them.
+   What is not seen well enough stays calm: arms hang, legs stand. For a whole take (`movementOf`) the points are first steadied forwards
+   and backwards in time; then feet near the ground are levelled, a foot that stands is pinned to where it stands and carries the hips, a
+   jump is read from how high the lowest foot is in the picture, and `retarget.js` bends the legs and writes the pack (`settle`, `finish`).
+   `Following` does the same at once for one picture after the other, a little steadied and a little late.
+3. `src/motion/face.js` counts every muscle from this face's own rest (what it does half of the time, or what it did when the camera was
+   opened), since trackers call a calm face many things; `faceTrack` writes the `face` array of a take, `FaceFollowing` follows at once.
+4. `take.js` joins them: `movementFrom(model, frames, {follow, mirror, hands})` for a movement that is kept like one from a file
+   (`source: 'Seen by a camera'`, `face: true` if it carries one), `Live` for what the person on the stage does meanwhile, through
+   `Player.live` and `Human.seen`. With `follow: 'face'` the body stands and the head turns.
+
+`PersonReader.moves` lists them after the catalogue's, for choosing and for `checkSpec`; words are read with the catalogue alone, so the
+same words give the same person everywhere. `Library.movement` takes such a pack from the device. Elsewhere the id is unknown and the
+person stands.
 
 ## skin/
 See `pipeline/s10_skin.py` and `src/engine/skin.js`. `sites` in its `index.json` are the places where moles and
@@ -215,16 +327,19 @@ What the text parser produces, the panel edits and `Human.build` draws:
                                  // photo: id of a skin from a photo on this device, painted instead where it is missing or `painted: true`
   eyes: {color: 'brown'},        // brown hazel amber green blue grey, or a '#hex' tint; white: -1 tired .. 1 bright
   hair: [{id, color}],           // hair, brows, lashes, beard, each from hair/index.json
+  beard: null,                   // or a beard of single hairs: {lip, chin, jaw, cheeks, neck: 0 .. 1 (how much of each part),
+                                 // length, lip_length: millimetres, curl, grey: 0 .. 1, color}; then `hair` has no beard
   strands: null,                 // {style, length: 'short'|'medium'|'long', color}: WebGPU strand hair instead of a
                                  // hair mesh, styles in src/engine/strand-styles.js. `hair` is worn without WebGPU
-  wear: [{id, colors: {region: '#hex'}}],
+  wear: [{id, colors: {region: '#hex'}}],   // what was made in the studio also has `design` (see "Clothes that are made in the studio"),
+                                 // so that a link carries it; its id is then worked out from the design
   expression: {happy: 0.6},      // names in body.pak meta.expressions
   sculpt: {nose_wide: -.3},      // traits of face/sculpt.pak, -1 .. 1; limits in TRAITS of src/app/faces.js
   muscles: {jaw_drop: .4},       // optional: GNM's muscles, 0 .. 1; _l and _r are the person's own left and right
   look: {eyes_up: .5},           // optional: eyes_side, eyes_up, head_turn, head_nod, head_tilt, -1 .. 1, on top of any movement;
                                  // positive is right (as seen from the front) or up
   google: {head_012: 1.5},       // optional: any of GNM's 636 directions, -3 .. 3
-  animation: 'idle',             // id in anim/index.json
+  animation: 'idle',             // id in anim/index.json, or of a movement that somebody brought (own-...), which only their device has
   props: false                   // only to hide the things a movement needs (chair, phone, tool); shown otherwise
 }
 ```

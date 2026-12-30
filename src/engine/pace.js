@@ -3,6 +3,20 @@ const SLOW = .037, FAST = .019, CRAWL = .085; // seconds per frame; blurry pictu
 const SETTLE = 20; // frames to watch before judging again
 const AT_ONCE = 7, SHARE = .5; // milliseconds of work between two pauses, or this much of what the last pause took
 
+const USUAL = 2, FINE = 4; // pixels drawn for each point of the screen at most: usually, and for a fine picture
+const LONGEST = 4096, IN_ALL = 9e6; // pixels a fine picture may have along its longer side and in all: what small graphics cards still hold
+
+/**
+ * Pixels for each point of a canvas of `w` by `h` points when every one is drawn. device: how many the screen has.
+ * fine: all that the screen has, and two where it has fewer, so that edges and hair are smoothed from more than is shown.
+ */
+export function fullRatio(w, h, device = 1, fine = false) {
+  const usual = Math.min(USUAL, device);
+  if (!fine) return usual;
+  const wish = Math.min(FINE, Math.max(USUAL, device));
+  return Math.max(usual, Math.min(wish, LONGEST / Math.max(w, h, 1), Math.sqrt(IN_ALL / Math.max(1, w * h))));
+}
+
 /** Chooses how many pixels to draw, from how long the last frames took. */
 export class Pace {
   /** full: pixels per point of this screen. */
@@ -14,7 +28,7 @@ export class Pace {
   }
 
   set full(full) {
-    this.steps = [full, ...[1.5, 1.2, 1].filter(r => r < full), .75];
+    this.steps = [full, ...[2, 1.5, 1.2, 1].filter(r => r < full), .75];
     this.at = Math.min(this.at, this.steps.length - 1);
   }
 

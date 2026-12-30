@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import {Gestures} from './gestures.js';
 import {SETUPS} from './lights.js';
-import {Pace} from './pace.js';
+import {fullRatio, Pace} from './pace.js';
 import {DEPTH, ROOM_DEPTH, StudioSet} from './set.js';
 import {ContactShadow, studioEnvironment} from './studio.js';
 import {FOV, SLOPE, View} from './view.js';
@@ -36,13 +36,14 @@ export function extentOf(points, pivot) {
 }
 
 export class Stage {
-  /** `transparent` leaves the background to the page behind the canvas. */
-  constructor(canvas, {forceWebGL = false, transparent = false} = {}) {
+  /** `transparent` leaves the background to the page behind the canvas. `fine`: as fullRatio() takes it. */
+  constructor(canvas, {forceWebGL = false, transparent = false, fine = false} = {}) {
     this.renderer = new THREE.WebGPURenderer({canvas, antialias: true, forceWebGL, alpha: transparent});
     this.renderer.shadowMap.enabled = true;
     // Keeps hues as chosen, so a picked skin tone or shirt colour is the one you see.
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.transparent = transparent;
+    this.fine = fine;
     this.scene = new THREE.Scene();
     stages.set(this.scene, this);
     this.aloft = new Set(); // objects that never come near the floor
@@ -232,7 +233,7 @@ export class Stage {
     this.shut = !w || !h; // squeezed out of the window: nothing to see, and no size to work with
     if (this.shut) return;
     this.view.box = {w, h};
-    this.pace.full = Math.min(2, globalThis.devicePixelRatio || 1);
+    this.pace.full = fullRatio(w, h, globalThis.devicePixelRatio || 1, this.fine);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
     this.fit(w, h);
@@ -241,6 +242,18 @@ export class Stage {
 
   /** Pixels drawn per point of the screen. */
   get ratio() { return this.sharp ? this.pace.steps[0] : this.pace.ratio; }
+
+  /** Draws a fine picture from now on, or the usual one. */
+  refine(fine) {
+    this.fine = Boolean(fine);
+    this.resize();
+  }
+
+  /** The picture once it stands still: {width, height} in pixels, and whether a fine one would have more of them. */
+  get pixels() {
+    const {w, h} = this.view.box ?? {w: 0, h: 0}, device = globalThis.devicePixelRatio || 1, ratio = fullRatio(w, h, device, this.fine);
+    return {width: Math.floor(w * ratio), height: Math.floor(h * ratio), more: fullRatio(w, h, device, true) > fullRatio(w, h, device, false) + .01};
+  }
 
   /**
    * Draws what changed. `lively`: more will follow at once, so a slow machine draws fewer pixels;
@@ -391,19 +404,22 @@ export class Stage {
   /**
    * A picture as a 2D canvas, showing what the screen shows; if that is all of the person, the picture does so in its own shape.
    * paper: '#hex', null for a see-through picture; left out, as on the stage. stands: with the ends of the paper and what it hangs on.
+   * side: seen from this far to the person's left, in radians, at the height of the eyes, and all of what `frame` names ('body', 'bust' or
+   * 'face'), whatever the screen shows; left out, as on the screen.
    */
-  snapshot({width, height, paper, stands = false}) {
+  snapshot({width, height, paper, stands = false, side = null, frame = this.frameName}) {
     const {renderer, camera, view} = this, ratio = renderer.getPixelRatio(), {width: w, height: h} = renderer.getSize(new THREE.Vector2()), {top, bottom} = view.insets;
     const {zoom} = camera, place = camera.position.clone(), target = view.target.clone(), pivot = this.set && view.whole?.target;
     const copy = Object.assign(document.createElement('canvas'), {width, height}), pen = copy.getContext('2d');
     if (!pen) throw new Error('Out of memory');
     camera.clearViewOffset();
     camera.aspect = width / height;
-    if (this.zoomed) camera.zoom = h / Math.max(1, h - top - bottom);
+    if (this.zoomed && side === null) camera.zoom = h / Math.max(1, h - top - bottom);
     else {
-      const high = SLOPE * .9, goal = view.frameOf(this.frameName, {azimuth: view.theta, polar: view.phi, room: {high, wide: high * width / height}});
+      const [azimuth, polar] = side === null ? [view.theta, view.phi] : [side, Math.PI / 2 - .03];
+      const high = SLOPE * .9, goal = view.frameOf(frame, {azimuth, polar, room: {high, wide: high * width / height}});
       target.copy(goal.target);
-      camera.position.setFromSphericalCoords(goal.distance, view.phi, view.theta).add(target);
+      camera.position.setFromSphericalCoords(goal.distance, polar, azimuth).add(target);
     }
     camera.updateProjectionMatrix();
     camera.lookAt(target);

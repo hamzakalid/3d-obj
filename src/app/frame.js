@@ -2,6 +2,7 @@
 import './css/panels.css';
 import {coarse, h, icon, iconButton, isArabic, phone, still} from './dom.js';
 import {filmStrip} from './film.js';
+import {guide} from './guide.js';
 import {copyOf} from './likeness.js';
 import {panel as backdrop} from './panels/backdrop.js';
 import {panel as body} from './panels/body.js';
@@ -48,7 +49,10 @@ export function frame(app) {
   const tabs = new Map(PANELS.map(({id, tab, name}) => [id, h('button.tab', {
     type: 'button', 'aria-expanded': 'false', 'aria-controls': `panel-${id}`, onclick: e => { if (e.detail < 2) (opened === id ? close() : open(id)); } // a double click does not close it again
   }, h('span.mark', {'aria-hidden': 'true'}, pics.get(id)), h('span', tab ?? name))]));
-  const rail = h('nav.rail', {'aria-label': 'Change this person'}, [...tabs.values()], h('button.link.credits', {type: 'button', onclick: () => app.room('credits')}, 'Credits'));
+  // Step by step, for whoever is new to this
+  const begin = h('button.link.steps', {type: 'button', onclick: () => steps.start(opened)}, 'Step by step');
+  const steps = guide({open: id => { open(id); seat(); }, names: Object.fromEntries(PANELS.map(({id, tab, name}) => [id, tab ?? name])), say, changed: on => { begin.hidden = on; root.toggleAttribute('data-guide', on); }});
+  const rail = h('nav.rail', {'aria-label': 'Change this person'}, [...tabs.values()], begin, h('button.link.credits', {type: 'button', onclick: () => app.room('credits')}, 'Credits'));
 
   // The stage with its tools
   const board = h('div.board'), stageBox = canvas.parentElement, overlay = app.overlay = h('div.overlay');
@@ -98,7 +102,14 @@ export function frame(app) {
       entry.own.shown?.();
       mark(id, true);
     }
+    seat();
     layout(still.matches ? 0 : .35);
+  }
+  /** The guide lies in the panel that is open, above what is in it. */
+  function seat() {
+    const entry = made.get(opened);
+    if (!entry || !steps.follow(opened)) steps.node.remove();
+    else if (steps.node.nextSibling !== entry.own.node) entry.node.insertBefore(steps.node, entry.own.node);
   }
   /** Opens a panel; detail: what to show in it, such as {part: 'wear', id}. */
   function open(id, detail) {

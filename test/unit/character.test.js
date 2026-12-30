@@ -13,7 +13,7 @@ const known = {
 };
 const spec = {
   seed: 7, gender: .2, age: 40, heightCm: 170, weight: .5, muscle: .1, ancestry: {asian: 1}, features: 1, uneven: .3, skin: {color: '#d8a582'},
-  eyes: {color: 'brown'}, hair: [{id: 'bob', color: '#111111'}, {id: 'brows', color: '#111111'}], strands: null,
+  eyes: {color: 'brown'}, hair: [{id: 'bob', color: '#111111'}, {id: 'brows', color: '#111111'}], strands: null, beard: null,
   wear: [{id: 'shirt', colors: {body: '#ffffff'}}, {id: 'jeans'}], expression: {happy: .5}, animation: 'idle'
 };
 
@@ -84,7 +84,7 @@ test('a link cannot smuggle in wrong types, foreign keys or floods', async () =>
     "wear": [{"id": "shirt", "colors": {"__proto__": "#ffffff", "sleeve": "#ffffff", "trim": "#123456"}}, {"id": "jeans", "colors": {"body": "#ffffff"}}]}`);
   const out = checkSpec(hostile, known);
   assert.deepEqual(out, {
-    seed: 1, gender: 0, ancestry: {}, expression: {}, skin: {}, eyes: {}, hair: [], animation: 'idle',
+    seed: 1, gender: 0, ancestry: {}, expression: {}, skin: {}, eyes: {}, hair: [], animation: 'idle', beard: null,
     strands: {style: 'locs', length: 'short'}, wear: [{id: 'shirt', colors: {trim: '#123456'}}, {id: 'jeans'}]
   });
   assert.equal(Object.getPrototypeOf(out.skin), Object.prototype);

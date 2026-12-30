@@ -1,23 +1,13 @@
 // Skins taken from photos: {id: {blob, tone}}. They stay on this device: a link or a code carries only the id, and
 // whoever opens it elsewhere sees the same person with a painted skin. No three.js here.
-const NAME = 'anybody', STORE = 'photo skins', MOST = 40;
-const near = new Map(); // where the browser keeps nothing, at least until the page is closed
+import {newId, run as within} from './local.js';
 
-let opening = null;
-const base = () => opening ??= new Promise((done, fail) => {
-  const ask = indexedDB.open(NAME, 1);
-  ask.onupgradeneeded = () => ask.result.createObjectStore(STORE);
-  ask.onsuccess = () => done(ask.result);
-  ask.onerror = ask.onblocked = () => fail(ask.error ?? new Error('blocked'));
-});
-const run = async (mode, work) => {
-  const store = (await base()).transaction(STORE, mode).objectStore(STORE);
-  return new Promise((done, fail) => { const ask = work(store); ask.onsuccess = () => done(ask.result); ask.onerror = () => fail(ask.error); });
-};
+const STORE = 'photo skins', MOST = 40;
+const near = new Map(); // where the browser keeps nothing, at least until the page is closed
+const run = (mode, work) => within(STORE, mode, work);
 
 /** Ids are the time they were made at, so that the oldest come first. */
 export const isPhotoId = id => typeof id === 'string' && /^[0-9a-z]{8,16}$/.test(id);
-const newId = () => Date.now().toString(36).padStart(9, '0') + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
 
 /** Keeps a sheet and resolves with its id; the oldest go when there are too many. */
 export async function keepSheet(sheet) {

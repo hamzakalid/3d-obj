@@ -40,7 +40,7 @@ const DAMAGED = 'That link or code is damaged or incomplete.';
 let app = null, coming = null, tell = () => {}, share = 0, choose, visit = null, roll = null, asked = 0, desk = null;
 const first = new Promise(done => { choose = done; });
 const load = () => coming ??= import('./studio.js').then(async m => {
-  const lost = () => blocked('The 3D view has stopped', 'The graphics card stopped answering. Loading again brings back the same person.', true);
+  const lost = spared => blocked('The 3D view has stopped', `The graphics card stopped answering. Loading again brings back the same person${spared ? ', drawn with the usual picture: the fine one may have been too much for this device' : ''}.`, true);
   return app = await m.studio({canvas, first, lost, tell: part => { share = part; tell(part); }, page: {say, theme, kept, people, credits, photo, home: welcome}});
 });
 

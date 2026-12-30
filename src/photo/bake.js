@@ -64,12 +64,13 @@ export function blur(values, share, w, h, r) {
 const LIGHT = (x, y, z) => [1, x, y, z, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y];
 
 /**
- * What one photo shows of the head, on a sheet of size x size texels: {rgb (linear), alpha, normal, view (alpha as if all were skin), hair}.
+ * Where a photo shows the head: {picture, corners, uv, vmap, X: vertex -> {x, y, far, n, facing}, hidden(x, y, far): 0 .. 1, sharp: pixels
+ * of the photo for each texel of a sheet of 1024, the middle one}.
  * geometry: {uv, vmap, index}; V, normals: all vertices as they are in the photo; photo: from fitHead();
- * below: 1 for each texel that is looked at from the front only; picture: {data (RGBA), width, height}; points: [{vertex, x, y, sure}] in its pixels; skin(x, y), hair(x, y): how much there is skin of the face and hair, 0 .. 1.
+ * picture: {data (RGBA), width, height}; points: [{vertex, x, y, sure}] in its pixels.
  */
-export function unwrap(geometry, V, normals, photo, {picture, points, skin, hair, below}, size) {
-  const {corners, vmap, uv} = headOf(geometry), {data, width: w, height: h} = picture, used = new Set(corners.map(c => vmap[c])), X = new Map();
+export function place(geometry, V, normals, photo, picture, points) {
+  const {corners, vmap, uv} = headOf(geometry), {width: w, height: h} = picture, used = new Set(corners.map(c => vmap[c])), X = new Map();
   const shown = points.map(({vertex, x, y, sure}) => { const [px, py] = project(photo, V, vertex); return {vertex, dx: x - w / 2 - px, dy: y - h / 2 - py, sure}; });
   const eye = [0, 1, 2].map(k => { const {R, at, middle} = photo, far = Math.exp(at[2]), T = [at[0] * far, at[1] * far, far]; return middle[k] - (R[k] * T[0] + R[3 + k] * T[1] + R[6 + k] * T[2]); });
   for (const v of used) {
@@ -87,36 +88,78 @@ export function unwrap(geometry, V, normals, photo, {picture, points, skin, hair
     X.set(v, {x: px + w / 2 + dx / sum, y: py + h / 2 + dy / sum, far, n, facing: (to[0] * n[0] + to[1] * n[1] + to[2] * n[2]) / l});
   }
   // How near the nearest part of the head is, for each pixel of a smaller picture.
-  const small = Math.min(1, 400 / Math.max(w, h)), dw = Math.ceil(w * small), dh = Math.ceil(h * small), near = new Float32Array(dw * dh).fill(1e9);
+  const small = Math.min(1, 400 / Math.max(w, h)), dw = Math.ceil(w * small), dh = Math.ceil(h * small), near = new Float32Array(dw * dh).fill(1e9), sizes = [];
   for (let i = 0; i < corners.length; i += 3) {
     const [a, b, c] = [X.get(vmap[corners[i]]), X.get(vmap[corners[i + 1]]), X.get(vmap[corners[i + 2]])];
     fill(a.x * small, a.y * small, b.x * small, b.y * small, c.x * small, c.y * small, dw, dh, (x, y, p, q, r) => {
       const far = p * a.far + q * b.far + r * c.far, o = y * dw + x;
       if (far < near[o]) near[o] = far;
     });
+    if (i % 21 || Math.min(a.facing, b.facing, c.facing) < .7) continue;
+    const [d, e, f] = [0, 1, 2].map(k => [uv[corners[i + k] * 2], uv[corners[i + k] * 2 + 1]]), drawn = Math.abs((e[0] - d[0]) * (f[1] - d[1]) - (f[0] - d[0]) * (e[1] - d[1])) * (1024 / PART / 65535) ** 2;
+    if (drawn > .01) sizes.push(Math.sqrt(Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / drawn));
   }
-  const n = size * size, rgb = [0, 1, 2].map(() => new Float32Array(n)), alpha = new Float32Array(n), view = new Float32Array(n), hairy = new Float32Array(n), normal = [0, 1, 2].map(() => new Float32Array(n)), scale = size / PART / 65535;
+  const hidden = (x, y, far) => smooth(.006, .014, far - near[Math.min(dh - 1, Math.max(0, (y + .5) * small | 0)) * dw + Math.min(dw - 1, Math.max(0, (x + .5) * small | 0))]);
+  return {picture, corners, uv, vmap, X, hidden, sharp: middleOf(sizes)};
+}
+
+/** Calls put(o, x, y, share of the corners, corners) for all texels of a sheet of size x size whose place in the photo is inside of it. */
+function lay({picture: {width: w, height: h}, corners, uv, vmap, X}, size, put) {
+  const scale = size / PART / 65535;
   for (let i = 0; i < corners.length; i += 3) {
-    const t = [0, 1, 2].map(k => corners[i + k]), [a, b, c] = t.map(d => X.get(vmap[d]));
+    const t = [corners[i], corners[i + 1], corners[i + 2]], [a, b, c] = t.map(d => X.get(vmap[d]));
     if (Math.max(a.facing, b.facing, c.facing) < BELOW[0]) continue;
-    const at = t.flatMap(d => [uv[d * 2] * scale, uv[d * 2 + 1] * scale]);
-    fill(...at, size, size, (x, y, p, q, r) => {
-      const o = y * size + x, px = p * a.x + q * b.x + r * c.x - .5, py = p * a.y + q * b.y + r * c.y - .5;
-      if (px < 1 || py < 1 || px > w - 3 || py > h - 3) return;
-      const far = p * a.far + q * b.far + r * c.far, nx = Math.min(dw - 1, (px + .5) * small | 0), ny = Math.min(dh - 1, (py + .5) * small | 0);
-      const seen = smooth(...(below[o] ? BELOW : FACING), p * a.facing + q * b.facing + r * c.facing) * (1 - smooth(.006, .014, far - near[ny * dw + nx]));
-      const x0 = px | 0, y0 = py | 0, fx = px - x0, fy = py - y0, j = (y0 * w + x0) * 4, k = j + w * 4;
-      if (!seen) return;
-      view[o] = seen;
-      alpha[o] = seen * skin(px, py);
-      hairy[o] = hair(px, py);
-      for (let m = 0; m < 3; m++) {
-        rgb[m][o] = (LINEAR[data[j + m]] * (1 - fx) + LINEAR[data[j + 4 + m]] * fx) * (1 - fy) + (LINEAR[data[k + m]] * (1 - fx) + LINEAR[data[k + 4 + m]] * fx) * fy;
-        normal[m][o] = p * a.n[m] + q * b.n[m] + r * c.n[m];
-      }
+    fill(uv[t[0] * 2] * scale, uv[t[0] * 2 + 1] * scale, uv[t[1] * 2] * scale, uv[t[1] * 2 + 1] * scale, uv[t[2] * 2] * scale, uv[t[2] * 2 + 1] * scale, size, size, (x, y, p, q, r) => {
+      const px = p * a.x + q * b.x + r * c.x - .5, py = p * a.y + q * b.y + r * c.y - .5;
+      if (px >= 1 && py >= 1 && px <= w - 3 && py <= h - 3) put(y * size + x, px, py, p, q, r, a, b, c);
     });
   }
-  return {rgb, alpha, normal, view, hair: hairy};
+}
+
+/**
+ * What one photo shows of the head, on a sheet of size x size texels: {rgb (linear), alpha, straight: how squarely it is looked at, normal,
+ * view (alpha as if all were skin), hair}. placed: from place(); below: 1 for each texel that is looked at from the front only;
+ * skin(x, y, texel), hair(x, y): how much there is skin of the head and hair, 0 .. 1.
+ */
+export function unwrap(placed, {skin, hair, below}, size) {
+  const {data, width: w} = placed.picture, n = size * size, [alpha, straight, view, hairy] = Array.from({length: 4}, () => new Float32Array(n)), [rgb, normal] = [0, 1].map(() => [0, 1, 2].map(() => new Float32Array(n)));
+  lay(placed, size, (o, px, py, p, q, r, a, b, c) => {
+    const facing = p * a.facing + q * b.facing + r * c.facing, seen = smooth(...(below[o] ? BELOW : FACING), facing) * (1 - placed.hidden(px, py, p * a.far + q * b.far + r * c.far));
+    if (!seen) return;
+    const x0 = px | 0, y0 = py | 0, fx = px - x0, fy = py - y0, j = (y0 * w + x0) * 4, k = j + w * 4;
+    view[o] = seen;
+    alpha[o] = seen * skin(px, py, o);
+    straight[o] = facing;
+    hairy[o] = hair(px, py);
+    for (let m = 0; m < 3; m++) {
+      rgb[m][o] = (LINEAR[data[j + m]] * (1 - fx) + LINEAR[data[j + 4 + m]] * fx) * (1 - fy) + (LINEAR[data[k + m]] * (1 - fx) + LINEAR[data[k + 4 + m]] * fx) * fy;
+      normal[m][o] = p * a.n[m] + q * b.n[m] + r * c.n[m];
+    }
+  });
+  return {rgb, alpha, straight, normal, view, hair: hairy};
+}
+
+/** Adds to `out` (2 size x 2 size) what a photo shows between two sizes of a sheet: brightness (as logarithms) that is too fine for size x size. mine(texel of the smaller one): whether it is this photo's turn there. */
+export function finer(placed, size, mine, out) {
+  const {data, width: w} = placed.picture, wide = size * 2, Y = new Float32Array(wide * wide), half = new Float32Array(size * size);
+  lay(placed, wide, (o, px, py) => {
+    const x0 = px | 0, y0 = py | 0, fx = px - x0, fy = py - y0, j = (y0 * w + x0) * 4, k = j + w * 4, at = i => .3 * LINEAR[data[i]] + .6 * LINEAR[data[i + 1]] + .1 * LINEAR[data[i + 2]];
+    Y[o] = Math.log((at(j) * (1 - fx) + at(j + 4) * fx) * (1 - fy) + (at(k) * (1 - fx) + at(k + 4) * fx) * fy + .002);
+  });
+  for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
+    const o = y * 2 * wide + x * 2, [a, b, c, d] = [Y[o], Y[o + 1], Y[o + wide], Y[o + wide + 1]];
+    half[i] = a && b && c && d ? (a + b + c + d) / 4 : 0; // 0: not wholly in sight
+  }
+  for (let y = 1; y < size - 1; y++) for (let x = 1; x < size - 1; x++) {
+    const i = y * size + x;
+    if (!mine(i)) continue;
+    let whole = 1;
+    for (let b = -size; b <= size; b += size) for (let a = -1; a <= 1; a++) if (!half[i + a + b]) whole = 0;
+    if (whole) for (let k = 0; k < 4; k++) {
+      const dx = k & 1 ? 1 : -1, dy = k > 1 ? size : -size, o = (y * 2 + (k >> 1)) * wide + x * 2 + (k & 1);
+      out[o] = Y[o] - (9 * half[i] + 3 * half[i + dx] + 3 * half[i + dy] + half[i + dx + dy]) / 16;
+    }
+  }
 }
 
 /**
@@ -177,27 +220,97 @@ function slowly(fields, share, size, reach) {
 }
 
 const SHADE = .12, DEEP = .22; // how much darker than the other side of the face a spot may be, and from where on it is a shadow
+const FINE = 7; // texels: what is smaller than that comes from one photo alone, or it would blur
 
 /**
- * Puts several sheets together, each where it sees the skin best, and writes them as bytes: RGBA, see toByte().
- * keep: how much each texel differs by itself and not by its light, 0 .. 1: lips, brows, eyes, beard.
+ * Puts several sheets together: slow changes from all of them, fine ones from the one that looks at a place most squarely.
+ * Returns {rgb and brightness (4 fields), most: how well each texel is seen, best: number of the sheet that shows it best, or 255}.
+ */
+export function merge(sheets, size) {
+  const n = size * size, out = [0, 1, 2, 3].map(() => new Float32Array(n)), most = new Float32Array(n), first = new Float32Array(n), best = new Uint8Array(n).fill(255), sum = new Float32Array(n), fine = new Float32Array(n);
+  sheets.forEach(({alpha, straight}, s) => { for (let i = 0; i < n; i++) if (alpha[i]) {
+    const w = alpha[i] * straight[i];
+    most[i] = Math.max(most[i], alpha[i]);
+    if (w > first[i]) { first[i] = w; best[i] = s; }
+  } });
+  const lows = sheets.length > 1 ? [0, 1, 2].map(() => new Float32Array(n)) : null;
+  for (const {rgb, alpha, straight} of sheets) {
+    const slow = lows && slowly(rgb, alpha, size, FINE);
+    for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
+      if (!alpha[i]) continue;
+      const w = alpha[i] * straight[i], wide = w ** 3, sharp = (w / first[i]) ** 24;
+      sum[i] += wide;
+      fine[i] += sharp;
+      for (let c = 0; c < 3; c++) {
+        const low = lows ? slow[c](x, y) : 0;
+        if (lows) lows[c][i] += wide * low;
+        out[c][i] += sharp * (rgb[c][i] - low);
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) if (sum[i]) {
+    for (let c = 0; c < 3; c++) out[c][i] = out[c][i] / fine[i] + (lows ? lows[c][i] / sum[i] : 0);
+    out[3][i] = .3 * out[0][i] + .6 * out[1][i] + .1 * out[2][i];
+  }
+  return {fields: out, most, best};
+}
+
+const SIZES = [1.3, 2.1, 3.4, 5.4]; // texels of 1024: how wide moles, freckles and spots are, as the spread of a bell
+
+/**
+ * Finds the small dark or red spots of a skin: places that are darker than what is around them on all sides, which a crease or a hair is not.
+ * Returns [{x, y (texels), r, much: how much darker (as logarithms)}], the clearest first. where(texel): 0 .. 1, how likely there are any.
+ */
+export function findMarks(green, most, size, where, {least = .045, count = 400} = {}) {
+  const n = size * size, seen = most.map(a => (a > .3 ? 1 : 0)), found = [];
+  for (const s of SIZES) {
+    const r = Math.max(1, Math.round(s * .72)), g = blur(green, seen, size, size, r), e = Math.max(1, Math.round(s)), much = new Float32Array(n), all = [];
+    const k = s * s / e / e, edge = Math.ceil(3 * e);
+    for (let y = edge; y < size - edge; y++) for (let x = edge; x < size - edge; x++) {
+      const i = y * size + x;
+      if (!seen[i] || !seen[i - edge] || !seen[i + edge] || !seen[i - edge * size] || !seen[i + edge * size]) continue;
+      const xx = g[i - e] + g[i + e] - 2 * g[i], yy = g[i - e * size] + g[i + e * size] - 2 * g[i];
+      if (xx <= 0 || yy <= 0) continue;
+      const xy = (g[i - e - e * size] + g[i + e + e * size] - g[i - e + e * size] - g[i + e - e * size]) / 4, half = (xx + yy) / 2, d = Math.hypot((xx - yy) / 2, xy);
+      much[i] = Math.max(0, half - 1.6 * d) * k; // round ones only
+      if (i % 7 === 0 && where(i) > .5) all.push(much[i]);
+    }
+    const usual = Math.max(least, 4.5 * all.sort((a, b) => a - b)[all.length * .8 | 0] || 0);
+    for (let y = edge; y < size - edge; y++) for (let x = edge; x < size - edge; x++) {
+      const i = y * size + x, m = much[i] * where(i);
+      if (m < usual) continue;
+      let top = true;
+      for (let b = -e; b <= e && top; b++) for (let a = -e; a <= e; a++) if (much[i + b * size + a] > much[i]) { top = false; break; }
+      if (top) found.push({x: x + .5, y: y + .5, r: 1.6 * s, much: m});
+    }
+  }
+  const apart = [];
+  for (const f of found.sort((a, b) => b.much - a.much)) if (apart.length < count && !apart.some(a => Math.hypot(a.x - f.x, a.y - f.y) < a.r + f.r * .5)) apart.push(f);
+  return apart;
+}
+
+/** 0 .. 1: how much each texel belongs to one of the marks. */
+export function markedBy(marks, size) {
+  const out = new Float32Array(size * size);
+  for (const {x, y, r} of marks) {
+    const wide = Math.ceil(r * 2.2);
+    for (let b = Math.max(0, Math.floor(y - wide)); b < Math.min(size, y + wide); b++) for (let a = Math.max(0, Math.floor(x - wide)); a < Math.min(size, x + wide); a++) {
+      const i = b * size + a;
+      out[i] = Math.max(out[i], 1 - smooth(1.2, 2.1, Math.hypot(a + .5 - x, b + .5 - y) / r));
+    }
+  }
+  return out;
+}
+
+/**
+ * Cleans what merge() put together and writes it as bytes: RGBA, see toByte(); twice as large if there is `extra` (from finer()).
+ * keep: how much each texel differs by itself and not by its light, 0 .. 1: lips, brows, eyes, beard; marked: the same for small marks, which end sharply.
  * even, colour: how much of the slow changes of brightness and of colour goes, which are shadows more often than skin.
  * soft: how much stays of the fine ones in brightness, which are creases in the light of the photo as much as marks.
  * What lies in a deep shadow or out of sight is taken from the other side of the face.
  */
-export function join(sheets, size, keep, {even = .75, colour = .8, soft = .55} = {}) {
-  const n = size * size, sum = new Float32Array(n), out = [0, 1, 2, 3].map(() => new Float32Array(n)), most = new Float32Array(n);
-  for (const {rgb, alpha} of sheets) for (let i = 0; i < n; i++) {
-    const w = alpha[i] ** 3;
-    if (!w) continue;
-    sum[i] += w;
-    most[i] = Math.max(most[i], alpha[i]);
-    for (let c = 0; c < 3; c++) out[c][i] += w * rgb[c][i];
-  }
-  for (let i = 0; i < n; i++) if (sum[i]) {
-    for (let c = 0; c < 3; c++) out[c][i] /= sum[i];
-    out[3][i] = .3 * out[0][i] + .6 * out[1][i] + .1 * out[2][i];
-  }
+export function finish({fields: out, most}, size, keep, {even = .75, colour = .8, soft = .55, marked = null, extra = null} = {}) {
+  const n = size * size;
   const [bright] = slowly([out[3]], most, size, size * .012), lit = new Float32Array(n), mirrored = i => i - i % size + size - 1 - i % size;
   for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) if (most[i]) {
     const other = mirrored(i), darker = most[other] > .3 ? bright(size - 1 - x, y) - bright(x, y) - SHADE : 0;
@@ -206,11 +319,27 @@ export function join(sheets, size, keep, {even = .75, colour = .8, soft = .55} =
   const both = out.map(f => { const g = new Float32Array(n); for (let i = 0; i < n; i++) { const m = mirrored(i), a = lit[i], b = (1 - a) * lit[m]; g[i] = a + b > .001 ? (a * f[i] + b * f[m]) / (a + b) : f[i]; } return g; });
   const seen = most.map((a, i) => Math.max(a, lit[mirrored(i)]));
   const slow = slowly(both, seen.map((a, i) => a * (1 - .97 * keep[i])), size, size * .016), all = new Float32Array(n).fill(1);
-  const [own] = slowly([keep], all, size, 6), [edge] = slowly([seen], all, size, size * .008), bytes = new Uint8ClampedArray(n * 4);
+  const [own] = slowly([keep], all, size, 6), [edge] = slowly([seen], all, size, size * .008), clear = new Float32Array(n), much = new Float32Array(n);
   for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) if (seen[i]) {
-    const calm = 1 - own(x, y), light = slow[3](x, y), crease = (1 - soft) * (both[3][i] - light), mild = 1 - .15 * calm;
-    for (let c = 0; c < 3; c++) bytes[i * 4 + c] = toByte((both[c][i] - calm * (even * light + colour * (slow[c](x, y) - light) + crease)) * mild);
-    bytes[i * 4 + 3] = 255 * Math.min(seen[i], smooth(.5, 1, edge(x, y))); // fades out over some texels, into what is painted
+    const calm = 1 - own(x, y), light = slow[3](x, y), crease = (1 - soft) * (both[3][i] - light) * (1 - (marked?.[i] ?? 0));
+    much[i] = 1 - (1 - soft) * calm * (1 - (marked?.[i] ?? 0));
+    for (let c = 0; c < 3; c++) both[c][i] -= calm * (even * light + colour * (slow[c](x, y) - light) + crease);
+    clear[i] = Math.min(seen[i], smooth(.5, 1, edge(x, y))); // fades out over some texels, into what is painted
+  }
+  if (!extra) {
+    const bytes = new Uint8ClampedArray(n * 4);
+    for (let i = 0; i < n; i++) if (clear[i]) { for (let c = 0; c < 3; c++) bytes[i * 4 + c] = toByte(both[c][i]); bytes[i * 4 + 3] = 255 * clear[i]; }
+    return bytes;
+  }
+  const wide = size * 2, bytes = new Uint8ClampedArray(wide * wide * 4), table = Float32Array.from({length: 6145}, (_, i) => toByte((i - 3072) / 1024));
+  for (let y = 0, o = 0; y < wide; y++) for (let x = 0; x < wide; x++, o++) {
+    const i = (y >> 1) * size + (x >> 1);
+    if (!clear[i]) continue;
+    // Between the middles of four texels, of which the unseen ones do not count.
+    const j = Math.min(n - 1, Math.max(0, i + (x & 1 ? 1 : -1))), k = Math.min(n - 1, Math.max(0, i + (y & 1 ? size : -size))), l = Math.min(n - 1, Math.max(0, k + j - i));
+    const p = 9 * clear[i], q = 3 * clear[j], r = 3 * clear[k], s = clear[l], sum = p + q + r + s, more = extra[o] * much[i];
+    for (let c = 0; c < 3; c++) bytes[o * 4 + c] = table[Math.min(6144, Math.max(0, Math.round((((p * both[c][i] + q * both[c][j] + r * both[c][k] + s * both[c][l]) / sum) + more) * 1024) + 3072))];
+    bytes[o * 4 + 3] = 255 * sum / 16;
   }
   return bytes;
 }

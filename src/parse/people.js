@@ -165,7 +165,8 @@ export const BEARDS = [
   {words: 'short beard, scruffy beard, light beard, small beard', label: 'short beard', find: ['short beard', 'jawline', 'short', 'beard'], kind: 'beard'},
   {words: 'stubble, five o clock shadow, 5 o clock shadow, unshaven, stubbly, scruff, scruffy, stubble beard', label: 'stubble', find: ['stubble'], kind: 'beard'},
   {words: 'goatee, goatie, chin beard, pointed beard, pointy beard, van dyke, soul patch', label: 'goatee', find: ['goatee', 'beard'], kind: 'beard'},
-  {words: 'moustache, mustache, moustaches, mustaches, tash, handlebar moustache, handlebar mustache', label: 'moustache', find: ['moustache', 'mustache'], kind: 'moustache'},
+  {words: 'moustache, mustache, moustaches, mustaches, tash', label: 'moustache', find: ['moustache', 'mustache'], kind: 'moustache'},
+  {words: 'long moustache, long mustache, handlebar moustache, handlebar mustache, walrus moustache, walrus mustache, viking moustache', label: 'long moustache', find: ['long moustache', 'handlebar moustache', 'moustache'], kind: 'moustache'},
   {words: 'sideburns, side burns, mutton chops', label: 'sideburns', find: ['sideburns', 'short beard', 'jawline', 'beard'], kind: 'beard'},
   {words: 'clean shaven, cleanshaven, clean shaved, shaved face, beardless, shaved, shaven', label: 'none', none: true}
 ];

@@ -1,6 +1,7 @@
 // Turns words, links and codes into people that the catalogues can dress.
 import {STRAND_STYLES} from '../engine/strand-styles.js';
 import {fitting} from '../parse/compose.js';
+import {entryOf} from '../lib/clothes.js';
 import {understand} from '../parse/index.js';
 import {checkScene, checkSpec, packLink, taken, unpackLink} from './character.js';
 import {dressed, fits} from './wardrobe.js';
@@ -35,12 +36,41 @@ export function movesFor(anim, {gender, animation}) {
 
 export class PersonReader {
   /** expressions: the names there are; known once the body model is there. */
-  constructor(catalogues, lights) {
+  constructor(catalogues, lights, own = [], made = []) {
     Object.assign(this, {catalogues, lights, expressions: []});
+    // All clothes there are here: the wardrobe's, and after them those that somebody made (src/tailor), which no words ask for either.
+    this.clothes = [...catalogues.wear, ...made];
+    // All movements there are here: the catalogue's, and after them those that somebody brought, which no words ask for.
+    this.moves = [...catalogues.anim, ...own];
+  }
+
+  /** Lists a movement that somebody brought, or takes it off the list. */
+  bring(about) { this.moves.push(about); }
+
+  drop(id) { this.moves.splice(0, Infinity, ...this.moves.filter(i => i.id !== id)); }
+
+  /** Lists a garment that somebody made, by its entry (lib/clothes.js), and gives back the entry that is listed for it. */
+  sew(entry) {
+    const at = this.clothes.findIndex(i => i.id === entry.id);
+    if (at < 0) this.clothes.push(entry);
+    else if (entry.picture) this.clothes[at] = {...this.clothes[at], ...entry};
+    return this.clothes.find(i => i.id === entry.id);
+  }
+
+  /** Takes it off the list. */
+  unpick(id) { this.clothes.splice(0, Infinity, ...this.clothes.filter(i => i.id !== id)); }
+
+  /** A spec whose clothes are all listed: what comes with a design of its own (in a link, say) is listed under the name of that design. */
+  listed(raw) {
+    if (!Array.isArray(raw?.wear)) return raw;
+    return {...raw, wear: raw.wear.slice(0, 64).map(w => {
+      if (!w || typeof w.design !== 'object' || !w.design) return w;
+      try { return {...w, id: this.sew(entryOf(w.design)).id}; } catch { return w; }
+    })};
   }
 
   check(raw) {
-    const {wear} = this.catalogues, spec = checkSpec(raw, {...this.catalogues, expressions: this.expressions, strandStyles: STRAND_STYLES});
+    const wear = this.clothes, spec = checkSpec(this.listed(raw), {...this.catalogues, wear, anim: this.moves, expressions: this.expressions, strandStyles: STRAND_STYLES});
     spec.wear = dressed(spec.wear, wear, spec.gender);
     return spec;
   }
@@ -65,8 +95,8 @@ export class PersonReader {
 
   /** The state from the packed part of a link or a code. */
   async unpack(packed) {
-    const {text, seed, choices, spec, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices), {wear, hair} = this.catalogues;
-    const gone = [[spec.wear, wear], [spec.hair, hair]].some(([own, all]) => Array.isArray(own) && own.some(o => !all.some(i => i.id === o?.id)));
+    const {text, seed, choices, spec: raw, scene} = await unpackLink(packed), {chips, notes} = this.read(text, seed, choices), {hair} = this.catalogues, spec = this.listed(raw);
+    const gone = [[spec.wear, this.clothes], [spec.hair, hair]].some(([own, all]) => Array.isArray(own) && own.some(o => !all.some(i => i.id === o?.id)));
     if (gone) notes.unshift({level: 'warn', text: 'Something this person wore is not in the wardrobe any more.'});
     const state = {text, seed, choices, spec: this.check(spec)};
     return {...state, chips, notes, scene: checkScene(scene, this.lights), six: this.six(state)};

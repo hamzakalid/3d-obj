@@ -24,6 +24,7 @@ import {BufferGeometry, BufferAttribute} from 'three/webgpu';
 import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import {normalsOf} from '../engine/body.js';
 import {finishNormals, follow} from '../engine/bound.js';
+import {grows, nearestBeard} from '../lib/beard-map.js';
 import {shapeOf} from '../engine/build.js';
 import {atRest, lidsOf} from '../engine/face.js';
 import {Human} from '../engine/human.js';
@@ -47,6 +48,14 @@ async function withoutStrands(library, spec) {
   const index = await library.index('hair'), {style, length, color} = spec.strands;
   const near = nearestHair(style, length, index), hair = (spec.hair ?? []).filter(h => index.find(i => i.id === h.id)?.kind !== 'hair');
   return {...spec, strands: null, hair: near ? [{id: near.id, color}, ...hair] : hair};
+}
+
+/** Nor can a file hold a beard of single hairs, which would be larger than all the rest: it gets the usual beard that is most like it. */
+async function withoutGrown(library, spec) {
+  if (!grows(spec.beard)) return spec;
+  const index = await library.index('hair'), kind = id => index.find(i => i.id === id)?.kind, {color} = spec.beard;
+  const like = nearestBeard(spec.beard).like.filter(kind), hair = (spec.hair ?? []).filter(h => !['beard', 'moustache'].includes(kind(h.id)));
+  return {...spec, beard: null, hair: [...hair, ...like.map(id => (color ? {id, color} : {id}))]};
 }
 
 const numbers = (attribute, size) => {
@@ -196,9 +205,11 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
   now = {clip: spec.animation, time: 1}, root = null, name = 'Character', onStep = () => {}, signal = null} = {}) {
   const human = new Human(library), next = async text => { signal?.throwIfAborted(); if (text) onStep(text); await breath(); };
   human.lively = false; // or loops would not close
+  human.plain = true; // a face that a camera followed stays out of the files: their meshes are read at rest, and they carry face shapes of their own
   try {
     await next('Building the person…');
-    const plain = await withoutStrands(library, spec), calm = face === 'neutral' ? atRest(plain) : plain;
+    const usual = await withoutGrown(library, await withoutStrands(library, spec)), plain = usual.skin?.photo ? {...usual, skin: {...usual.skin, oneSheet: true}} : usual; // see paintSkin()
+    const calm = face === 'neutral' ? atRest(plain) : plain;
     if (calm !== plain) await library.body(plain);
     await human.build(calm);
     const [wear, hair, anim] = await Promise.all(['wear', 'hair', 'anim'].map(f => library.index(f)));
@@ -231,7 +242,7 @@ export async function gather(library, spec, {clips = [], pose = 'rest', names: n
     const meshes = [{...readMesh(human.body, live, lift, {name: names.node('Body'), kind: 'body', layers: human.body.geometry.groups,
       material: once(i => materials.add(human.body.material[i], names.material(bodyKinds[i][0]), bodyKinds[i][1]))}), morphs: bodyMorphs(figure, moves)}];
     for (const {mesh, pak} of figure.worn) {
-      const title = about(wear, mesh.name)?.name ?? mesh.name, {groups = [{}]} = pak.meta, several = new Set(groups.map(g => g.fabric)).size > 1;
+      const title = about(wear, mesh.name)?.name ?? pak.meta.name ?? mesh.name, {groups = [{}]} = pak.meta, several = new Set(groups.map(g => g.fabric)).size > 1;
       const {skinIndex, skinWeight} = pak.arrays, legs = strings || mesh.skeleton === human.body.skeleton ? {}
         : {skeleton: human.body.skeleton, skin: {skinIndex: new BufferAttribute(skinIndex, 4), skinWeight: new BufferAttribute(skinWeight, 4, true)}};
       meshes.push(readMesh(mesh, live, lift, {name: names.node(safeName(title)), kind: 'wear', layers: mesh.geometry.groups, ...legs,

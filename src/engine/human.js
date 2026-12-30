@@ -1,9 +1,11 @@
 // Turns a character spec (docs/DATA.md) into a posed, dressed three.js group.
 import * as THREE from 'three/webgpu';
+import {grows} from '../lib/beard-map.js';
 import {photoOf} from '../lib/photos.js';
 import {Build, LIVE} from './build.js';
 import {together} from './cloth.js';
 import {lidsOf} from './face.js';
+import {Mimic} from './mimic.js';
 import {Life, roomFor} from './life.js';
 import {Player} from './motion.js';
 import {breather} from './pace.js';
@@ -81,11 +83,11 @@ export class Human {
       paints.set(key, this.paints.get(key));
       return paints.get(key);
     };
-    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors}) => ({id, colors, pak: await library.pak(`wear/${id}.pak`)}))).then(together);
+    const clothes = Promise.all((spec.wear ?? []).map(async ({id, colors, design}) => ({id, colors, design, pak: await library.garment({id, design})}))).then(together);
     const all = Promise.all([
-      clothes.then(list => Promise.all(list.map(async w => ({...w, materials: await paint('wear', {id: w.id, colors: w.colors, open: w.open})})))),
-      this.hairOf(spec).then(list => Promise.all(list.map(async ({id, color}) => ({id, color, maps: await paint('hair', {id, color}), pak: await library.pak(`hair/${id}.pak`)})))),
-      clothes.then(list => paint('skin', spec, [spec.skin, spec.skin?.blemishes && spec.seed, spec.ancestry, spec.gender, spec.age, spec.hair, list.some(w => w.pak.meta.hair === 'hide')])),
+      clothes.then(list => Promise.all(list.map(async w => ({...w, materials: await paint('wear', {id: w.id, colors: w.colors, open: w.open, ...(w.design && {design: w.design})})})))),
+      this.hairOf(spec).then(list => Promise.all(list.map(async ({id, color, grow, own}) => (grow ? {id, color, grow, own} : {id, color, maps: await paint('hair', {id, color}), pak: await library.pak(`hair/${id}.pak`)})))),
+      clothes.then(list => paint('skin', spec, [spec.skin, spec.beard, spec.skin?.blemishes && spec.seed, spec.ancestry, spec.gender, spec.age, spec.hair, list.some(w => w.pak.meta.hair === 'hide')])),
       paint('eyes', spec, [spec.eyes, spec.skin?.color]),
       strandy ? import('./strands.js').then(async m => ({...m, scalp: await m.StrandHair.load(library)})) : null
     ]).then(([wear, hair, skin, eyes, strands]) => ({wear, hair, skin, eyes, strands}));
@@ -93,12 +95,13 @@ export class Human {
     return {clothes, all, paints};
   }
 
-  /** The hair to put on. A skin from a photo has the eyebrows on it already. */
+  /** The hair to put on. A skin from a photo has the eyebrows on it already, and a beard of single hairs leaves no room for another one. */
   async hairOf(spec) {
-    const all = spec.hair ?? [];
-    if (!all.length || !await photoOf(spec)) return all;
+    const {beard, hair = []} = spec, photo = await photoOf(spec), own = grows(beard);
+    if (!own && !photo) return hair;
     const kinds = new Map((await this.library.index('hair')).map(h => [h.id, h.kind]));
-    return all.filter(h => kinds.get(h.id) !== 'brows');
+    const list = hair.filter(h => !(photo && kinds.get(h.id) === 'brows') && !(own && ['beard', 'moustache'].includes(kinds.get(h.id))));
+    return own ? [...list, {id: 'beard', color: beard.color, grow: beard, own: photo?.beard ?? null}] : list;
   }
 
   /** Gets a head start on build(spec), even before there is a body. */
@@ -116,8 +119,8 @@ export class Human {
     if (late()) return false;
     const stage = stageOf(this.group), strandy = Boolean(spec.strands && stage?.webgpu);
     const later = job => { if (stage && figure) stage.later(job); else job(); };
-    const worn = JSON.stringify([ids(spec.wear), ids(spec.hair), !spec.skin?.painted && spec.skin?.photo]);
-    const form = JSON.stringify({...spec, skin: null, eyes: null, animation: null, props: null, wear: null, hair: null});
+    const worn = JSON.stringify([ids(spec.wear), ids(spec.hair), spec.beard, !spec.skin?.painted && spec.skin?.photo]);
+    const form = JSON.stringify({...spec, skin: null, eyes: null, animation: null, props: null, wear: null, hair: null, beard: null});
     if (quick && figure && worn === this.worn && form !== this.form) {
       figure.reshape(spec);
       this.form = form;
@@ -200,16 +203,27 @@ export class Human {
     const {life, player, lively} = this, shut = Math.max(...Object.values(lidsOf(this.spec))) > .4, room = roomFor(player.tracks);
     life.update(dt, {...room, talking: this.talking, still: !lively || shut, asleep: room.asleep && !shut});
     player.life = lively ? life : null;
-    player.look = this.figure.look;
+    // A face that was seen on somebody is shown as it was: now by a camera, or in the movement that plays. Lids and lips of their own rest.
+    const seen = this.plain ? null : this.seen ?? player.face, mimic = seen && this.mimicOf(this.figure), shown = mimic?.apply(seen.names, seen.values, seen.amount ?? 1);
+    if (!shown) this.figure.mimic?.rest();
+    player.look = shown ? [...(this.figure.look ?? []).filter(([joint]) => !joint.endsWith('_eye')), ...shown.look] : this.figure.look;
     this.props.prepare();
     player.update(dt);
     this.props.update();
-    const {face} = life;
-    for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = face[name] * (i ? 1 : this.figure.blink); });
+    const {face} = life, own = 1 - (shown ? seen.amount ?? 1 : 0);
+    for (const mesh of this.figure.morphed) LIVE.forEach((name, i) => { mesh.morphTargetInfluences[i] = i ? face[name] * own : (face[name] * own + (shown?.blink ?? 0)) * this.figure.blink; });
     this.group.updateMatrixWorld(true);
     for (const s of this.figure.skirts) s.update(this.props.seat(), dt);
+    if (!this.plain) for (const s of this.figure.sways) s.update(dt);
     for (const h of this.hair) h.update(dt);
     this.strands?.update(dt);
+  }
+
+  /** What moves the face of `figure` as a tracker saw one, once GNM's muscles are known; they are fetched when first asked for. */
+  mimicOf(figure) {
+    if (figure.mimic) return figure.mimic;
+    if (!figure.model.sets?.has('muscles')) return this.library.face('sculpt').catch(() => {}), null;
+    return figure.mimic = new Mimic(figure);
   }
 
   /** Goes back to the pose of the last update(), after others were tried on the body. */

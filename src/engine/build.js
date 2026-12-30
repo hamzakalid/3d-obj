@@ -1,15 +1,17 @@
 // The meshes of one person: body, clothes and hair over one skeleton. A new person is put
 // together out of sight, while the one before is still on the stage.
 import * as THREE from 'three/webgpu';
+import {growBeard} from './beard.js';
 import {normalsOf} from './body.js';
 import {boundGeometry, fitTo, rimOf} from './bound.js';
 import {onChest, separating, toneOf} from './cloth.js';
 import {Contact} from './contact.js';
 import {lidsOf, poseOf, pull, sculpt} from './face.js';
 import {blinkFor, bodyControls, closeLips, faceWeights, seatMouth, strongFeatures} from './figure.js';
-import {Hair} from './hair.js';
+import {Hair, strandColours} from './hair.js';
 import {Outline} from './outline.js';
 import {hangs, heldBy, limbsOf, Skirt} from './skirt.js';
+import {Sway} from './sway.js';
 
 // Movements that run on top of the chosen expression.
 export const LIVE = ['blink', 'talk_a', 'talk_o', 'talk_e'];
@@ -18,6 +20,7 @@ const WAIST = 1.04, FORK = .8, TAIL = .6, LOW = .85, RISES = .3; // metres that 
 const SLIMMER = .012, PRESSED = .028, LINED = .06, HEM = .04, BAND = .04, NARROWER = .012, EDGE = .026, SUNK = .01, OPEN = .004; // metres
 const FOREARM = /_(elbow|hand)/, WIDE = .045; // metres between the arm and a sleeve that has no room in another one
 const SECTORS = 12; // of a turn, in which a waist is measured
+const HALF = 32768; // of 65535: the head has the upper left quarter of the skin's sheet
 const HIDDEN = 6000; // of 65535: what little of a vertex may show for it to count as covered
 
 /** What every body shares: vertex data in drawing order, and the live movements as displacements. */
@@ -138,7 +141,7 @@ const covered = covers => v => covers.some(c => c && (c[v >> 3] >> (v & 7)) & 1)
 export class Build {
   /** `rig` and `player` may already be moving somebody else; nothing of theirs changes before dress(). */
   constructor(model, spec, rig, player) {
-    Object.assign(this, {model, spec, rig, player, hair: [], worn: [], skirts: [], morphed: [], sole: 0, linings: ['skirt', 'shirt'].map(of => new THREE.MeshPhysicalMaterial({name: `lining of a ${of}`}))});
+    Object.assign(this, {model, spec, rig, player, hair: [], worn: [], skirts: [], sways: [], morphed: [], sole: 0, linings: ['skirt', 'shirt'].map(of => new THREE.MeshPhysicalMaterial({name: `lining of a ${of}`}))});
     this.group = new THREE.Group();
     const {V, J, lids} = shapeOf(model, spec);
     this.vertices = V;
@@ -193,10 +196,12 @@ export class Build {
       const mesh = this.addSkinned(geometry, materials, skirt ? skirt.skeleton : this.skeleton, id);
       mesh.userData.wear = {id, colors, pak};
       this.worn.push({mesh, pak});
+      if (pak.arrays.loose) this.sways.push(new Sway(mesh, pak, rig, hangs(pak) ? this.limbs(pak) : [])); // made in the studio: its loose cloth moves
     }
     if (breath && (await breath(), stale())) return false;
     const hidden = cloth.map(w => w.pak.meta.hair).find(rule => rule && rule !== 'keep') ?? 'keep';
     for (const h of hair) {
+      if (h.grow) h.pak = growBeard(model, V, h.grow, h.own, strandColours(h.color ?? '#241c17'), {seed: this.spec.seed});
       if ((hidden === 'hide' || strandy) && h.pak.meta.kind === 'hair') continue;
       const own = new Hair(this, h, V, hidden);
       if (h.pak.meta.followFace) {
@@ -356,18 +361,19 @@ export class Build {
 
     // Skin under clothes is left out, so nothing pokes through.
     const under = covered(paks.map(p => coverOf(p, model, hangs(p) ? () => WAIST : tuckOf(p, paks)))), lined = this.lined(paks), index = [], linings = [[], []];
+    const head = [], isHead = i => a.uv[i * 2] <= HALF && a.uv[i * 2 + 1] <= HALF;
     for (const g of meta.groups) {
-      const start = index.length;
+      const start = index.length, apart = skin.head && g.name === 'skin';
       for (let i = g.start; i < g.start + g.count; i += 3) {
         const three = [triangles[i], triangles[i + 1], triangles[i + 2]], bare = g.name !== 'skin' || !three.every(v => under(v) || lined[v]);
-        if (bare) index.push(a.index[i], a.index[i + 1], a.index[i + 2]);
+        if (bare) (apart && isHead(a.index[i]) && isHead(a.index[i + 1]) && isHead(a.index[i + 2]) ? head : index).push(a.index[i], a.index[i + 1], a.index[i + 2]);
         else if (!three.every(under)) linings[lined[three.find(v => !under(v))] - 1].push(a.index[i], a.index[i + 1], a.index[i + 2]);
       }
       geometry.addGroup(start, index.length - start, geometry.groups.length);
     }
-    linings.forEach((lining, i) => {
-      if (lining.length) geometry.addGroup(index.length, lining.length, meta.groups.length + i);
-      for (const v of lining) index.push(v);
+    [...linings, head].forEach((part, i) => {
+      if (part.length) geometry.addGroup(index.length, part.length, meta.groups.length + i);
+      for (const v of part) index.push(v);
     });
     geometry.setIndex(index);
     this.body = this.addSkinned(geometry, this.bodyMaterials(skin, eyes), this.skeleton, 'body');
@@ -377,7 +383,7 @@ export class Build {
 
   bodyMaterials(skin, eyes) {
     const parts = {skin: skin.material, eyes: eyes.material, mouth: skin.mouth, tongue: skin.tongue};
-    return [...this.model.meta.groups.map(g => parts[g.name]), ...this.linings];
+    return [...this.model.meta.groups.map(g => parts[g.name]), ...this.linings, skin.head ?? skin.material];
   }
 
   /** Gives the parts on show new materials and touches nothing else. Returns the hair materials it replaced. */
@@ -387,6 +393,7 @@ export class Build {
     for (const {mesh} of this.worn) mesh.material = wear.find(w => w.id === mesh.name).materials;
     return this.hair.flatMap(h => {
       const old = h.mesh.material;
+      if (h.item.grow) return []; // its colours are in the mesh, which a new one replaces
       h.item = hair.find(i => i.id === h.item.id);
       h.mesh.material = h.paint();
       return old;
@@ -399,6 +406,8 @@ export class Build {
    */
   reshape(spec) {
     const {model, rig, body, skeleton} = this, {vmap} = model.a;
+    this.mimic?.rest(); // nothing of a tracked face is left on the skin while it is laid anew
+    for (const s of this.sways) s.still(); // nor any swing in the cloth
     const bound = [...this.worn, ...this.hair.map(h => ({mesh: h.mesh, pak: h.item.pak}))];
     this.room ??= bound.map(({mesh, pak}) => {
       const P = fitTo(pak, model, this.vertices), now = mesh.geometry.attributes.position.array;
@@ -406,6 +415,7 @@ export class Build {
       return P;
     });
     const {V, J, lids} = shapeOf(model, spec), {position, normal} = body.geometry.attributes;
+    this.mimic?.forget();
     Object.assign(this, {spec, vertices: V, joints: J, look: poseOf(spec), blink: lids / this.lids});
     rig.setJoints(J);
     const N = normalsOf(V, model.triangles);
@@ -420,6 +430,7 @@ export class Build {
     for (const h of this.hair) h.refit(V);
     for (const {boneInverses} of new Set([skeleton, ...[...this.worn, ...this.hair].map(h => h.mesh.skeleton)])) rig.inverses.forEach((m, i) => boneInverses[i].copy(m));
     for (const s of this.skirts) s.refit(this.limbs(s.pak));
+    for (const s of this.sways) s.refit(hangs(s.pak) ? this.limbs(s.pak) : []);
     this.outline = this.measure();
   }
 

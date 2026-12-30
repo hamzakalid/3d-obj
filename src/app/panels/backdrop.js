@@ -1,12 +1,15 @@
-// Backdrop and light: the roll of paper, the six lights, and whether the room behind them is light or dark.
+// Backdrop and light: the roll of paper, the six lights, whether the room behind them is light or dark, and how fine the picture is drawn.
 import {LIGHTS, PAPERS} from '../../engine/set.js';
 import {controls, radio} from '../controls.js';
 import {h, newId} from '../dom.js';
 import {canvasOf} from '../likeness.js';
 
+const NAMES = {webgpu: 'WebGPU', webgl: 'WebGL'};
+const NO_WEBGPU = 'WebGL is drawing: this browser does not offer WebGPU here. Chrome, Edge and Safari have it in their recent versions, Chrome on Android from Android 12 on. If this page is open inside another app, open it in the browser itself.';
+
 export const panel = {
   id: 'backdrop', name: 'Backdrop and light', tab: 'Backdrop',
-  create({store, viewer, theme, portraits, likeness}) {
+  create({store, viewer, theme, portraits, likeness, picture}) {
     const ui = controls(store), names = [newId('paper'), newId('light')];
 
     // Paper
@@ -42,8 +45,32 @@ export const panel = {
     likeness.addEventListener('complete', draw);
 
     const dark = ui.choice({label: 'Room', options: [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Like my device']], get: () => theme.choice, choose: v => theme.choose(v)});
+
+    // The picture: how many pixels, and what draws them. Both belong to this device, as the room does.
+    const sharp = ui.choice({label: 'Picture', options: [['usual', 'Usual'], ['fine', 'Fine']], get: () => (picture.fine ? 'fine' : 'usual'), choose: v => picture.refine(v === 'fine')});
+    const by = ui.choice({label: 'Drawn by', options: [['webgpu', 'WebGPU'], ['webgl', 'WebGL']], get: () => picture.wanted, choose: v => picture.draw(v)});
+    const size = h('p.soft.note'), engine = h('p.soft.note'), again = h('button.button', {type: 'button', hidden: true, onclick: () => location.reload()}, 'Load again');
+    const newer = by.node.querySelector('input[value=webgpu]');
+    newer.disabled = picture.offered !== 'webgpu' || picture.held;
+    newer.parentNode.classList.toggle('off', newer.disabled);
+    const tell = () => {
+      const {width, height, more} = viewer.stage.pixels, now = picture.drawing, next = picture.wanted;
+      sharp.sync();
+      by.sync();
+      size.textContent = `${width} × ${height} pixels once it stands still. `
+        + (picture.fine ? (more ? 'That asks more of the device and its battery.' : 'On this screen that is as many as usual.')
+          : more ? 'Fine draws more of them, for sharper edges, hair and cloth.' : 'Fine has no more to add on this screen.');
+      engine.textContent = next !== now ? `${NAMES[next]} draws once the page has loaded again.`
+        : now === 'webgpu' ? 'WebGPU is drawing, the newer way. Hair can grow strand by strand with it.'
+          : picture.held ? 'WebGL is drawing, because the address of this page asks for it.'
+            : picture.offered === 'webgpu' ? 'WebGL is drawing, as you chose.' : NO_WEBGPU;
+      again.hidden = next === now;
+    };
+    picture.addEventListener('change', tell);
+    addEventListener('resize', () => { if (open) tell(); });
+    const drawn = h('div.stack.drawn', sharp.node, size, by.node, engine, again);
     return {
-      node: h('div.scroll', h('div.stack', papers, h('fieldset.field', h('legend', 'Light'), h('div.lights', lights)), dark.node)),
+      node: h('div.scroll', h('div.stack', papers, h('fieldset.field', h('legend', 'Light'), h('div.lights', lights)), dark.node, drawn)),
       sync({scene}) {
         stop(); // half of the pictures would be of the last person
         for (const {firstChild: input} of rolls) input.checked = input.value === scene.paper;
@@ -54,9 +81,11 @@ export const panel = {
         own.value = scene.paper;
         for (const {firstChild: input} of lights) input.checked = input.value === scene.light;
         dark.sync();
+        tell();
       },
       shown() {
         open = true;
+        tell();
         draw();
       },
       hidden() {

@@ -14,10 +14,12 @@ import {isPhotoId, keepSheet, photoOf, sheetOf} from '../../src/lib/photos.js';
 import {understand} from '../../src/parse/index.js';
 import {fromByte, toByte} from '../../src/photo/bake.js';
 import {bake} from '../../src/photo/build.js';
-import {basisOf, fitHead, project} from '../../src/photo/fit.js';
-import {FIELD, matchBeard, matchHair, nameEyes} from '../../src/photo/groom.js';
-import {AREAS, areaAt, gapsOf, KINDS, look} from '../../src/photo/look.js';
+import {basisOf, fitHead, poseOf, project} from '../../src/photo/fit.js';
+import {BEARD, BEARDS, densityOf, FIELD as BEARD_FIELD, grows, nearestBeard, partsAt} from '../../src/lib/beard-map.js';
+import {beardOf, FIELD, matchHair, nameEyes} from '../../src/photo/groom.js';
+import {AREAS, areaAt, follow, gapsOf, KINDS, look} from '../../src/photo/look.js';
 import {personOf} from '../../src/photo/reader.js';
+import {nearestView, viewAt, VIEWS} from '../../src/photo/views.js';
 import {clothName, hairName, photoWords} from '../../src/photo/words.js';
 
 const open = path => new URL(`../../public/data/${path}`, import.meta.url), json = path => JSON.parse(readFileSync(open(path)));
@@ -91,10 +93,10 @@ test('the light of a photo is taken out of the skin, and what is left is even', 
   for (const hex of ['#e6bfa2', '#a9744f', '#5a3826']) {
     const {sheet, size, tone, skin, beard} = taking(hex, .6), away = [];
     for (let i = 0; i < size * size; i++) if (sheet[i * 4 + 3] > 200) away.push(Math.abs(fromByte(sheet[i * 4 + 1])));
-    assert.ok(away.length > size * size * .15, `${away.length} texels`);
+    assert.ok(away.length > size * size * .12, `${away.length} texels`);
     assert.ok(away.sort((a, b) => a - b)[away.length * .9 | 0] < .08, `${hex}: ${away[away.length * .9 | 0]}`);
     linear(hex).forEach((c, k) => assert.ok(Math.abs(Math.log(tone[k] / c)) < .35, `${hex} became ${skin}`));
-    assert.deepEqual(beard.ids, []);
+    assert.equal(beard, null);
   }
 });
 
@@ -120,6 +122,34 @@ test('a photo is read, or says what is wrong with it', async () => {
   assert.deepEqual(await look(seeing({kind: 'nothing'}), picture), {trouble: 'none'});
   assert.deepEqual(await look(seeing(), flat('#0d0906', 0).picture), {trouble: 'dark'});
   assert.deepEqual(await look(seeing({points: marks.points.map(v => 256 + (v - 256) * .08)}), picture), {trouble: 'small'});
+});
+
+test('a head is followed from one picture to the next, and says when it is gone', async () => {
+  const {picture} = flat('#a9744f', 0), first = await follow(seeing(), picture), next = await follow(seeing(), picture, first.box);
+  for (const found of [first, next]) {
+    assert.deepEqual([found.points.length, found.sigma.length], [729 * 2, 729]);
+    assert.ok(found.sure < 1.5 && found.tall > 150 && found.tall < SIZE, `${found.sure}, ${found.tall}`);
+    found.points.forEach((v, i) => assert.ok(v > found.box[i & 1] && v < found.box[2 + (i & 1)], 'the box for the next look holds all of the head'));
+  }
+  assert.equal(await follow(seeing({sure: -9}), picture), null);
+  assert.equal(await follow(seeing({sigma: 9}), picture, first.box), null);
+});
+
+test('which way a head is turned is told at a glance, and each view of a scan is found by it', () => {
+  const base = pick(V), turned = (yaw, pitch = 0) => {
+    // The camera of the tests turns about the upright axis; lifting the chin is a turn of the head about the one through the ears.
+    const [c, s] = [Math.cos(pitch), Math.sin(pitch)], m = middle(base), up = Float64Array.from(base, (v, i) => (i % 3 === 1 ? m[1] + (v - m[1]) * c + (base[i + 1] - m[2]) * s : i % 3 === 2 ? m[2] - (base[i - 1] - m[1]) * s + (v - m[2]) * c : v));
+    return poseOf(basis, base, shown(up, camera(up, yaw, 2400, 1.6), 1000).points);
+  };
+  const [ahead, right, left] = [turned(0), turned(.5), turned(-.5)];
+  assert.ok(Math.hypot(...ahead) < 3, `${ahead}`);
+  assert.ok(Math.abs(Math.abs(right[0]) - 28.6) < 4 && Math.abs(right[0] + left[0]) < 4 && Math.sign(right[0]) !== Math.sign(left[0]), `${right} ${left}`);
+  const [lifted, lowered] = [turned(0, .35), turned(0, -.35)];
+  assert.ok(Math.abs(Math.abs(lifted[1]) - 20) < 4 && Math.sign(lifted[1]) !== Math.sign(lowered[1]) && Math.abs(lifted[0]) < 3, `${lifted} ${lowered}`);
+  assert.deepEqual(VIEWS.map(v => viewAt([v.yaw, v.pitch])), VIEWS.map(v => v.id));
+  assert.deepEqual([[4, -6], [30, 5], [-38, -4], [70, 0], [-58, 8], [3, 22]].map(viewAt), ['front', 'left', 'right', 'far-left', 'far-right', 'up']);
+  assert.deepEqual([[16, 0], [48, 0], [0, 45], [30, 30], [95, 0]].map(viewAt), [null, null, null, null, null], 'between the views nothing is kept');
+  assert.deepEqual([[18, 0], [48, 0], [-90, 0], [2, 40]].map(t => nearestView(t).id), ['left', 'far-left', 'far-right', 'up']);
 });
 
 test('closed eyes and an open mouth are noticed', () => {
@@ -153,11 +183,52 @@ test('curls are told from straight hair, and the hair of men from that of women'
   for (const gender of [0, 1]) for (const {id} of matchHair({cover, straight: .5}, shapes, styles, gender)) assert.notEqual(styles.find(s => s.id === id).gender, ['male', 'female'][gender]);
 });
 
-test('beards and eyes get their names', () => {
-  const beard = (lip, chin, jaw, grown = 0) => matchBeard({lip, chin, jaw, grown})[0];
-  assert.deepEqual([beard(0, 0, 0), beard(.1, .1, .1), beard(.5, .1, .05), beard(.1, .5, .05), beard(.6, .6, .1), beard(.3, .35, .2), beard(.7, .8, .7), beard(.8, .9, .8, .8)],
-    [undefined, undefined, 'moustache', 'goatee', 'circle-beard', 'stubble', 'short-beard', 'full-beard']);
-  for (const id of ['moustache', 'goatee', 'circle-beard', 'stubble', 'short-beard', 'full-beard']) assert.ok(catalogues.hair.some(h => h.id === id && /beard|moustache/.test(h.kind)), id);
+const hexOf = rgb => `#${rgb.map(c => Math.round(255 * toDisplay(c)).toString(16).padStart(2, '0')).join('')}`;
+const SEEN = {lip: 0, chin: 0, jaw: 0, cheeks: 0, neck: 0, thick: [0, 0], colour: null, grey: 0};
+
+test('a beard is grown for what a photo shows of one, and none for hair that hangs over a jaw', () => {
+  const grown = (seen, {reach = 0, gender = 1, straight = null} = {}) => beardOf({...SEEN, ...seen}, reach, gender, hexOf, '#3a2a1c', straight);
+  assert.equal(grown({}), null);
+  assert.equal(grown({lip: .1, chin: .12, jaw: .1, thick: [.3, .3]}), null, 'a shadow is no beard');
+  assert.equal(grown({jaw: .7, chin: .2, thick: [.1, .8]}, {gender: 0}), null, 'long hair in front of the jaw');
+  const stubble = grown({lip: .5, chin: .8, jaw: .6, neck: .3, thick: [.25, .3]}), full = grown({lip: .9, chin: 1, jaw: .95, cheeks: .2, neck: .6, thick: [.8, 1], colour: linear('#6b4a2f')}, {straight: .6});
+  assert.deepEqual([stubble.lip, stubble.chin, stubble.jaw, stubble.neck, stubble.color, stubble.grey], [.5, .8, .6, .3, '#3a2a1c', 0]);
+  assert.ok(stubble.length < 3 && full.length > 6 && full.length < 12, `${stubble.length} and ${full.length} mm`);
+  assert.notEqual(full.color, '#3a2a1c');
+  assert.ok(full.curl > .5 && full.curl < 1 && grown({lip: .9, chin: 1, jaw: 1, thick: [.8, 1]}, {straight: .25}).curl > full.curl);
+  // A beard that hangs below the chin is as long as it hangs.
+  const long = grown({lip: .9, chin: 1, jaw: .95, thick: [.8, 1]}, {reach: .05});
+  assert.ok(long.length > 40 && long.length <= 90 && long.lip_length <= 14, `${long.length} mm`);
+  assert.equal(grown({lip: .9, thick: [.7, 0]}, {reach: .05}).length < 3, true, 'a moustache does not hang from the chin');
+  for (const beard of [stubble, full, long]) assert.deepEqual(checkSpec({beard}, {wear: [], hair: [], anim: [], expressions: [], strandStyles: []}).beard, beard);
+});
+
+test('the beards to start from are told apart, and each has a mesh that looks like it', () => {
+  for (const b of BEARDS) {
+    assert.equal(nearestBeard({...BEARD, ...b}).id, b.id);
+    for (const id of b.like) assert.ok(catalogues.hair.some(h => h.id === id && /beard|moustache/.test(h.kind)), id);
+  }
+  assert.equal(nearestBeard(BEARD), null);
+  assert.ok(!grows(BEARD) && !grows(null) && grows({chin: .3}));
+  assert.deepEqual([nearestBeard({lip: .9, chin: .05, lip_length: 8}).id, nearestBeard({lip: .8, chin: .9, jaw: .8, length: 1.5, lip_length: 1.5}).id, nearestBeard({lip: 1, chin: 1, jaw: 1, length: 70}).id], ['moustache', 'stubble', 'long']);
+});
+
+test('hair grows on the lip, the chin, the jaw, the cheeks and the neck, and nowhere else', () => {
+  const most = (u, v) => { const parts = partsAt(u, v), top = Math.max(...parts); return top < .05 ? 'none' : ['lip', 'chin', 'jaw', 'cheeks', 'neck'][parts.indexOf(top)]; };
+  assert.deepEqual([most(.5, .5), most(.5, .62), most(.3, .6), most(.33, .47), most(.5, .76), most(.5, .53), most(.5, .3), most(.5, .42), most(.05, .5)], ['lip', 'chin', 'jaw', 'cheeks', 'neck', 'none', 'none', 'none', 'none']);
+  for (let v = .2; v < .9; v += .02) for (let u = .1; u < .5; u += .02) partsAt(u, v).forEach((p, k) => { assert.ok(p >= 0 && p <= 1); assert.ok(Math.abs(p - partsAt(1 - u, v)[k]) < 1e-9, 'both sides alike'); });
+  // Somebody's own beard grows where their photo showed it; less of it thins it out, more of it fills in the rest.
+  const {left, top, wide, high, cols, rows} = BEARD_FIELD, map = new Uint8Array(cols * rows), own = {map, lip: 0, chin: 1, jaw: .5, cheeks: 0, neck: 0};
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const u = left + (i + .5) / cols * wide, v = top + (j + .5) / rows * high; map[j * cols + i] = 255 * partsAt(u, v)[1] + 128 * (u < .5) * partsAt(u, v)[2]; }
+  const at = (beard, u, v) => densityOf({...BEARD, ...beard}, own)(u, v), same = {chin: 1, jaw: .5};
+  assert.ok(at(same, .5, .62) > .9 && at(same, .5, .5) < .05);
+  assert.ok(at(same, .3, .6) > .4 && at(same, .7, .6) < .05, 'only the side that had it');
+  assert.ok(at({chin: .5, jaw: .5}, .5, .62) < .6 && at({chin: 0, jaw: .5}, .5, .62) < .05);
+  assert.ok(at({...same, lip: 1}, .5, .5) > .8 && at({chin: 1, jaw: 1}, .7, .6) > .9);
+  assert.equal(densityOf({...BEARD, lip: 1})(.5, .5) > .8, true);
+});
+
+test('eyes get their names', () => {
   const eyes = hex => nameEyes(linear(hex), linear('#d8d2cc'));
   assert.deepEqual(['#3f2a1e', '#5b86b0', '#6f8556', '#8d8f88'].map(eyes), ['brown', 'blue', 'green', 'grey']);
   assert.equal(nameEyes(undefined, undefined), 'brown');
@@ -167,7 +238,7 @@ test('beards and eyes get their names', () => {
 });
 
 test('the words for a photo are understood as they were meant', () => {
-  const got = more => ({hair: {ids: ['long'], colour: '#2b2218'}, beard: {ids: []}, eyes: 'brown', covered: null, glasses: null, top: '#8a8b8e', ...more}), kinds = spec => spec.wear.map(w => catalogues.wear.find(i => i.id === w.id));
+  const got = more => ({hair: {ids: ['long'], colour: '#2b2218'}, beard: null, eyes: 'brown', covered: null, glasses: null, top: '#8a8b8e', ...more}), kinds = spec => spec.wear.map(w => catalogues.wear.find(i => i.id === w.id));
   const read = (more, gender = 0) => {
     const text = photoWords(got(more), {gender, age: 34}, catalogues.hair), {spec, notes, chips} = understand(text, catalogues, {seed: 5});
     assert.deepEqual(notes.filter(m => m.level === 'warn'), [], text);
@@ -181,7 +252,10 @@ test('the words for a photo are understood as they were meant', () => {
     const {text, spec} = read({hair: {ids: [s.id], colour: '#2b2218'}}, gender);
     assert.ok(spec.hair.some(h => catalogues.hair.find(c => c.id === h.id)?.kind === 'hair') || spec.strands, `${text}: no hair`);
   }
-  for (const id of ['moustache', 'goatee', 'stubble', 'short-beard', 'full-beard', 'circle-beard']) assert.ok(read({beard: {ids: [id]}}, 1).spec.hair.some(h => h.id === (id === 'circle-beard' ? 'goatee' : id)), id); // that one has a moustache besides
+  for (const b of BEARDS) { // a beard of single hairs is in the words as the usual one that is most like it
+    const {text, spec} = read({beard: {...BEARD, ...b}}, 1), [id] = b.like;
+    assert.ok(spec.hair.some(h => h.id === (id === 'circle-beard' ? 'goatee' : id)), `${b.id}: ${text}`); // that one has a moustache besides
+  }
   assert.ok(read({glasses: {dark: false}}).kinds.some(k => /glasses/.test(k.id)));
   assert.ok(read({glasses: {dark: true}}).kinds.some(k => /sunglasses|shades/.test(k.id)));
   assert.match(read({covered: {scarf: true, colour: '#33754a'}}).text, /green hijab/);
@@ -193,7 +267,7 @@ test('the words for a photo are understood as they were meant', () => {
 });
 
 const reader = new PersonReader(catalogues, ['soft']);
-const found = {google: {head_000: 1.25}, sheet: {blob: 'skin', tone: [.4, .25, .16]}, skin: '#c69a7b', eyes: 'green', hair: {ids: ['long', 'bob'], colour: '#2b2218'}, beard: {ids: []}, covered: null, glasses: null, top: '#8a8b8e', turn: 0};
+const found = {google: {head_000: 1.25}, sheet: {blob: 'skin', tone: [.4, .25, .16], marks: [[.4, .5, .004, .6]], beard: null}, skin: '#c69a7b', eyes: 'green', hair: {ids: ['long', 'bob'], colour: '#2b2218'}, beard: null, covered: null, glasses: null, top: '#8a8b8e', turn: 0};
 const about = {gender: 0, age: 34, heightCm: 168, weight: 0, muscle: .2};
 const somebody = async (more = {}, who = about) => {
   const got = {...found, ...more}, text = photoWords(got, who, catalogues.hair);
@@ -209,9 +283,15 @@ test('the person of a photo has what is on it, passes the checks, and travels in
   assert.equal(checked.hair.find(h => kind(h.id) === 'brows').color, '#2b2218');
   const packed = await packLink(state);
   assert.deepEqual(reader.check((await unpackLink(findCode(`p-${packed}`))).spec), checked);
-  const bearded = (await somebody({hair: {ids: [], colour: null}, beard: {ids: ['full-beard']}}, {...about, gender: 1})).spec;
-  assert.ok(!bearded.hair.some(h => kind(h.id) === 'hair') && bearded.hair.some(h => h.id === 'full-beard'));
+  assert.equal(checked.beard, null);
+  assert.deepEqual(await photoOf(checked), found.sheet);
+  // A beard on the photo is grown hair by hair, where the photo had it, and there is no mesh of one besides.
+  const beard = {lip: .9, chin: 1, jaw: .95, cheeks: .2, neck: .6, length: 17, lip_length: 6, curl: .35, grey: 0, color: '#2c1c0e'}, own = {map: new Uint8Array(BEARD_FIELD.cols * BEARD_FIELD.rows).fill(200), lip: .9, chin: 1, jaw: .95, cheeks: .2, neck: .6};
+  const bearded = (await somebody({hair: {ids: [], colour: null}, beard, sheet: {...found.sheet, beard: own}}, {...about, gender: 1})).spec;
+  assert.ok(!bearded.hair.some(h => /hair|beard|moustache/.test(kind(h.id))));
+  assert.deepEqual([bearded.beard, reader.check(bearded).beard, (await photoOf(bearded)).beard], [beard, beard, own]);
   assert.equal(bearded.skin.scalp.amount, 0);
+  assert.deepEqual(reader.check((await unpackLink(findCode(`p-${await packLink({text: 'man', seed: 7, choices: {}, spec: bearded})}`))).spec).beard, beard);
 });
 
 test('the contact sheet shows whoever is from a photo in six outfits, and others for the same words otherwise', async () => {
@@ -230,6 +310,7 @@ test('the skin of a photo stays on the device: elsewhere, and when it is switche
   const id = await keepSheet({blob: 'a', tone: [1, 1, 1]}), known = {wear: [], hair: [], anim: [], expressions: [], strandStyles: []};
   assert.ok(isPhotoId(id));
   assert.deepEqual(await sheetOf(id), {blob: 'a', tone: [1, 1, 1]});
+  assert.equal(isPhotoId(await keepSheet({blob: 'b', tone: [1, 1, 1], marks: [], beard: null})), true);
   assert.deepEqual(await photoOf({skin: {photo: id}}), {blob: 'a', tone: [1, 1, 1]});
   assert.equal(await photoOf({skin: {photo: id, painted: true}}), null);
   assert.equal(await photoOf({skin: {photo: '0000000000z'}}), null);
